@@ -1,0 +1,8 @@
+# Godot 4 のインポートキャッシュ・ローカル設定
+.godot/
+.import/
+export.cfg
+export_presets.cfg
+
+# エディタバックアップ
+*~
