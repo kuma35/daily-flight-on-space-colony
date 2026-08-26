@@ -1,0 +1,133 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://scripts/vehicle_controller.gd" id="1_script"]
+
+[sub_resource type="BoxShape3D" id="Shape_hull"]
+size = Vector3(1.8, 1.2, 3.2)
+
+[sub_resource type="StandardMaterial3D" id="Material_hull"]
+albedo_color = Color(0.83, 0.84, 0.86, 1)
+metallic = 0.3
+roughness = 0.45
+
+[sub_resource type="StandardMaterial3D" id="Material_nose"]
+albedo_color = Color(0.95, 0.48, 0.16, 1)
+roughness = 0.5
+
+[sub_resource type="StandardMaterial3D" id="Material_glass"]
+albedo_color = Color(0.24, 0.72, 0.78, 1)
+emission_enabled = true
+emission = Color(0.24, 0.72, 0.78, 1)
+emission_energy_multiplier = 0.6
+metallic = 0.6
+roughness = 0.15
+
+[sub_resource type="StandardMaterial3D" id="Material_dark"]
+albedo_color = Color(0.16, 0.17, 0.2, 1)
+roughness = 0.7
+
+[sub_resource type="StandardMaterial3D" id="Material_rotor"]
+albedo_color = Color(0.45, 0.47, 0.5, 1)
+metallic = 0.5
+roughness = 0.35
+
+[sub_resource type="BoxMesh" id="Mesh_hull"]
+size = Vector3(1.8, 0.9, 3.2)
+
+[sub_resource type="BoxMesh" id="Mesh_nose"]
+size = Vector3(1.7, 0.34, 0.5)
+
+[sub_resource type="BoxMesh" id="Mesh_glass"]
+size = Vector3(1.5, 0.5, 1.0)
+
+[sub_resource type="CylinderMesh" id="Mesh_wheel"]
+top_radius = 0.42
+bottom_radius = 0.42
+height = 0.28
+radial_segments = 12
+rings = 1
+
+[sub_resource type="TorusMesh" id="Mesh_rotor"]
+inner_radius = 0.42
+outer_radius = 0.55
+rings = 8
+ring_segments = 12
+
+[node name="Vehicle" type="CharacterBody3D"]
+script = ExtResource("1_script")
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
+shape = SubResource("Shape_hull")
+
+[node name="Body" type="Node3D" parent="."]
+
+[node name="Hull" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.75, 0)
+mesh = SubResource("Mesh_hull")
+surface_material_override/0 = SubResource("Material_hull")
+
+[node name="Nose" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.62, -1.62)
+mesh = SubResource("Mesh_nose")
+surface_material_override/0 = SubResource("Material_nose")
+
+[node name="Canopy" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.42, -0.5)
+mesh = SubResource("Mesh_glass")
+surface_material_override/0 = SubResource("Material_glass")
+
+[node name="WheelFR" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0.95, 0.42, -1.05)
+mesh = SubResource("Mesh_wheel")
+surface_material_override/0 = SubResource("Material_dark")
+
+[node name="WheelFL" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, -0.95, 0.42, -1.05)
+mesh = SubResource("Mesh_wheel")
+surface_material_override/0 = SubResource("Material_dark")
+
+[node name="WheelRR" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, 0.95, 0.42, 1.05)
+mesh = SubResource("Mesh_wheel")
+surface_material_override/0 = SubResource("Material_dark")
+
+[node name="WheelRL" type="MeshInstance3D" parent="Body"]
+transform = Transform3D(0, 1, 0, -1, 0, 0, 0, 0, 1, -0.95, 0.42, 1.05)
+mesh = SubResource("Mesh_wheel")
+surface_material_override/0 = SubResource("Material_dark")
+
+[node name="Rotors" type="Node3D" parent="Body"]
+
+[node name="RotorFR" type="MeshInstance3D" parent="Body/Rotors"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.15, 1.24, -1.3)
+mesh = SubResource("Mesh_rotor")
+surface_material_override/0 = SubResource("Material_rotor")
+
+[node name="RotorFL" type="MeshInstance3D" parent="Body/Rotors"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.15, 1.24, -1.3)
+mesh = SubResource("Mesh_rotor")
+surface_material_override/0 = SubResource("Material_rotor")
+
+[node name="RotorRR" type="MeshInstance3D" parent="Body/Rotors"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 1.15, 1.24, 1.3)
+mesh = SubResource("Mesh_rotor")
+surface_material_override/0 = SubResource("Material_rotor")
+
+[node name="RotorRL" type="MeshInstance3D" parent="Body/Rotors"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -1.15, 1.24, 1.3)
+mesh = SubResource("Mesh_rotor")
+surface_material_override/0 = SubResource("Material_rotor")
+
+[node name="CameraRig" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.4, 0)
+
+[node name="PitchPivot" type="Node3D" parent="CameraRig"]
+
+[node name="SpringArm3D" type="SpringArm3D" parent="CameraRig/PitchPivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.6, 0)
+spring_length = 9.0
+
+[node name="ChaseCamera" type="Camera3D" parent="CameraRig/PitchPivot/SpringArm3D"]
+near = 0.1
+far = 40000.0

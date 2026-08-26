@@ -16,5 +16,8 @@ config/features=PackedStringArray("4.7", "Forward Plus")
 
 [autoload]
 
+ColonyPhysics="*res://scripts/colony_physics.gd"
 GravityState="*res://scripts/gravity_state.gd"
 TimeState="*res://scripts/time_state.gd"
+SceneRouter="*res://scripts/scene_router.gd"
+UiState="*res://scripts/ui_state.gd"

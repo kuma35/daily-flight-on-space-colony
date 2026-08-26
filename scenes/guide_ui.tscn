@@ -2,7 +2,7 @@
 
 [ext_resource type="Script" path="res://scripts/guide.gd" id="1_script"]
 
-[node name="GuideUI" type="CanvasLayer"]
+[node name="GuideUI" type="CanvasLayer" groups=["guide_ui"]]
 script = ExtResource("1_script")
 
 [node name="Panel" type="Panel" parent="."]

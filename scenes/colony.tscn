@@ -1,0 +1,61 @@
+[gd_scene load_steps=13 format=3]
+
+[ext_resource type="Script" path="res://scripts/colony_scene.gd" id="0_scene"]
+[ext_resource type="Script" path="res://scripts/colony_shell.gd" id="1_shell"]
+[ext_resource type="Script" path="res://scripts/colony_lighting.gd" id="1b_light"]
+[ext_resource type="Script" path="res://scripts/colony_props.gd" id="1c_props"]
+[ext_resource type="PackedScene" path="res://scenes/player.tscn" id="2_player"]
+[ext_resource type="PackedScene" path="res://scenes/vehicle.tscn" id="2b_vehicle"]
+[ext_resource type="PackedScene" path="res://scenes/guide_ui.tscn" id="3_guide"]
+[ext_resource type="PackedScene" path="res://scenes/clock_ui.tscn" id="4_clock"]
+[ext_resource type="PackedScene" path="res://scenes/colony_hud.tscn" id="5_hud"]
+[ext_resource type="PackedScene" path="res://scenes/help_ui_colony.tscn" id="6_help"]
+[ext_resource type="PackedScene" path="res://scenes/menu_ui.tscn" id="7_menu"]
+
+[sub_resource type="Environment" id="Environment_colony"]
+background_mode = 1
+background_color = Color(0.62, 0.74, 0.83, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.82, 0.86, 0.92, 1)
+ambient_light_energy = 0.6
+fog_enabled = true
+fog_light_color = Color(0.86, 0.89, 0.91, 1)
+fog_density = 5e-05
+
+[node name="Colony" type="Node3D"]
+script = ExtResource("0_scene")
+
+[node name="ColonyShell" type="Node3D" parent="."]
+script = ExtResource("1_shell")
+
+[node name="ColonyProps" type="Node3D" parent="."]
+script = ExtResource("1c_props")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_colony")
+
+[node name="Lighting" type="Node3D" parent="."]
+script = ExtResource("1b_light")
+
+[node name="SunLight" type="DirectionalLight3D" parent="Lighting"]
+transform = Transform3D(1, 0, 0, 0, 0.5, 0.866, 0, -0.866, 0.5, 0, 0, 0)
+light_energy = 1.6
+shadow_enabled = true
+directional_shadow_max_distance = 300.0
+
+[node name="Player" parent="." instance=ExtResource("2_player")]
+transform = Transform3D(0, -1, 0, 0, 0, 1, -1, 0, 0, 0, 0, -3000)
+
+[node name="Vehicle" parent="." instance=ExtResource("2b_vehicle")]
+transform = Transform3D(0, -1, 0, 0, 0, 1, -1, 0, 0, 12, -8, -3000)
+
+[node name="GuideUI" parent="." instance=ExtResource("3_guide")]
+intro_line = "外に出た。地面が向こうまで続いて、そのまま頭の上へ立ち上がっている。"
+
+[node name="ClockUI" parent="." instance=ExtResource("4_clock")]
+
+[node name="ColonyHUD" parent="." instance=ExtResource("5_hud")]
+
+[node name="HelpUIColony" parent="." instance=ExtResource("6_help")]
+
+[node name="MenuUI" parent="." instance=ExtResource("7_menu")]

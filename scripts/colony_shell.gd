@@ -1,0 +1,306 @@
+extends Node3D
+## Generates the colony inner wall.
+##
+## JP: 半径3000m・長さ30kmの円筒の内側を、60度ずつ6枚のセクタメッシュとして生成する。
+## 陸地3枚と採光窓3枚が交互に並ぶ(SPEC.md 8.7)。
+##
+## 手置きせずスクリプトで作るのは Phase 2 の colony_view.gd と同じ方針。
+## 当たり判定は持たせない。地面との接触は ColonyPhysics.constrain_to_shell() が数式で解く。
+## 18.8km x 30km ぶんの ConcavePolygonShape3D を作るのは無駄なため。
+
+## セクタ1枚あたりの円周方向の分割数。120分割で 0.5度 = 26m。
+## JP: 平らな三角形は弦なので、面の中央が理想の円より内側(=上)に来る。
+## 60分割(1度=52m)では 11cm ずれ、足元が地面に埋まって見えた。120分割なら 2.9cm に収まる。
+const CIRCUM_SEGMENTS := 120
+## 軸方向の分割数。100分割で 300m。
+const AXIAL_SEGMENTS := 100
+
+## 陸地セクタのインデックス。0 が部屋のある陸地A(θ = -30〜+30度)。
+const LAND_SECTORS := [0, 2, 4]
+const WINDOW_SECTORS := [1, 3, 5]
+
+## 部屋の周囲に密に置く畑・林のパッチ数と、その広がり(m)。
+const NEAR_PATCHES := 1200
+const NEAR_RANGE := 2500.0
+## 全周にまばらに置くパッチ数。遠景用なので1枚を大きくする。
+const FAR_PATCHES := 1600
+
+## パッチの円周方向の幅(m)。層ごとに固定する。
+## JP: 板を円筒の曲率に沿って曲げてあるので、幅を変えると曲率が合わなくなる。
+## そのため幅は固定し、長さ(軸方向)だけインスタンスごとに伸縮させる。
+## 円筒は軸方向にはまっすぐなので、そちらは伸ばしても曲率のずれが出ない。
+const NEAR_PATCH_WIDTH := 60.0
+const FAR_PATCH_WIDTH := 110.0
+## 曲げた板の幅方向の分割数。
+const PATCH_SEGMENTS := 8
+## 夜の街明かりの数。
+const LIGHT_COUNT := 900
+## 乱数の種。起動ごとに配置が変わらないよう固定する。
+const SCATTER_SEED := 20260827
+
+## 地面から浮かせる高さ(m)。板が内壁のポリゴンに埋もれないだけの最小限にする。
+## JP: 以前は板を平らなまま置いていたので、幅120mだと端が円弧から 0.6m ずれ、
+## それを隠すために 0.8m 持ち上げていた。すると**その上を歩いたときに緑の面が
+## 腰の高さに来て、下半身が隠れて沈み込んだように見えた**。
+## 板を曲率に沿って曲げたので、この高さは内壁のポリゴンとの差(2.9cm)を
+## 上回るだけでよくなった(2.9cm に少し余裕を足して 10cm)。
+const PATCH_LIFT := 0.10
+const LIGHT_LIFT := 0.10
+
+var _window_material: StandardMaterial3D
+var _light_material: StandardMaterial3D
+
+
+func _ready() -> void:
+	_build_sectors()
+	_scatter_patches()
+	_scatter_lights()
+
+
+# --- 内壁本体 -------------------------------------------------------------
+
+func _build_sectors() -> void:
+	for index in ColonyPhysics.SECTOR_COUNT:
+		var is_land: bool = index in LAND_SECTORS
+		var mesh_instance := MeshInstance3D.new()
+		mesh_instance.name = ("Land%d" % index) if is_land else ("Window%d" % index)
+		mesh_instance.mesh = _build_sector_mesh(index, is_land)
+		mesh_instance.material_override = _land_material() if is_land else _make_window_material()
+		# JP: 内壁は自分自身に影を落とす意味がないうえ、30km 先まで影を計算させたくない。
+		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mesh_instance)
+
+
+## セクタ1枚ぶんの円筒面を張る。
+## JP: 法線は中心軸を向く(内側から見るため)。頂点カラーで大きなむらを入れておくと、
+## テクスチャ無しでも遠景が単色の帯にならずに済む。
+func _build_sector_mesh(index: int, is_land: bool) -> ArrayMesh:
+	var start_deg := index * ColonyPhysics.SECTOR_DEGREES - ColonyPhysics.SECTOR_DEGREES * 0.5
+	var half_length := ColonyPhysics.LENGTH * 0.5
+
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+
+	for ci in CIRCUM_SEGMENTS + 1:
+		var deg := start_deg + ColonyPhysics.SECTOR_DEGREES * float(ci) / CIRCUM_SEGMENTS
+		for ai in AXIAL_SEGMENTS + 1:
+			var axial := lerpf(-half_length, half_length, float(ai) / AXIAL_SEGMENTS)
+			var pos := ColonyPhysics.surface_position(deg, axial)
+			vertices.append(pos)
+			normals.append(ColonyPhysics.up_at(pos))
+			colors.append(_surface_color(deg, axial, is_land))
+
+	var stride := AXIAL_SEGMENTS + 1
+	for ci in CIRCUM_SEGMENTS:
+		for ai in AXIAL_SEGMENTS:
+			var v0 := ci * stride + ai
+			var v1 := v0 + 1
+			var v2 := v0 + stride
+			var v3 := v2 + 1
+			indices.append_array([v0, v2, v1, v1, v2, v3])
+
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+## 頂点カラー。ゆるやかなむらを2つの正弦波で作る。
+## JP: ノイズテクスチャを使わないのは、この規模では波2本で足りるため。
+func _surface_color(deg: float, axial: float, is_land: bool) -> Color:
+	var arc := deg_to_rad(deg) * ColonyPhysics.RADIUS
+	var n := 0.5
+	n += 0.25 * sin(arc * 0.0042 + axial * 0.0013)
+	n += 0.25 * sin(arc * 0.0131 - axial * 0.00037)
+	if is_land:
+		return Color(0.20, 0.33, 0.15).lerp(Color(0.42, 0.55, 0.24), n)
+	return Color(0.16, 0.30, 0.42).lerp(Color(0.28, 0.48, 0.60), n)
+
+
+func _land_material() -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.vertex_color_use_as_albedo = true
+	material.roughness = 0.95
+	return material
+
+
+## 採光窓(河)のマテリアル。emission の強さは時刻に連動させる。
+func _make_window_material() -> StandardMaterial3D:
+	if _window_material == null:
+		_window_material = StandardMaterial3D.new()
+		_window_material.vertex_color_use_as_albedo = true
+		_window_material.roughness = 0.15
+		_window_material.metallic = 0.3
+		_window_material.emission_enabled = true
+		_window_material.emission = Color(0.75, 0.86, 1.0)
+	return _window_material
+
+
+# --- 装飾 -----------------------------------------------------------------
+
+## 畑(明るい黄緑)と林(濃い緑)のパッチを散らす。
+## JP: 板が多いので MultiMesh でまとめる。板は内壁の曲率に沿って曲げてあるので、
+## 地面から 5cm 浮かせるだけで済む。長辺は軸方向(X)に取り、そちらだけ伸縮させる。
+func _scatter_patches() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = SCATTER_SEED
+	_add_patch_layer(rng, "NearPatches", NEAR_PATCHES, [0], NEAR_RANGE, NEAR_PATCH_WIDTH, 100.0, 400.0)
+	_add_patch_layer(
+		rng, "FarPatches", FAR_PATCHES, LAND_SECTORS, ColonyPhysics.LENGTH * 0.5,
+		FAR_PATCH_WIDTH, 400.0, 1200.0
+	)
+
+
+func _add_patch_layer(
+	rng: RandomNumberGenerator,
+	node_name: String,
+	count: int,
+	sectors: Array,
+	axial_range: float,
+	width: float,
+	min_length: float,
+	max_length: float,
+) -> void:
+	var multimesh := MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.use_colors = true
+	multimesh.mesh = _curved_patch_mesh(width)
+	multimesh.instance_count = count
+
+	var half_sector: float = ColonyPhysics.SECTOR_DEGREES * 0.5
+	for i in count:
+		var sector: int = sectors[rng.randi() % sectors.size()]
+		var deg := sector * ColonyPhysics.SECTOR_DEGREES + rng.randf_range(-half_sector, half_sector)
+		var axial := rng.randf_range(-axial_range, axial_range)
+		var length := rng.randf_range(min_length, max_length)
+		var pos := ColonyPhysics.surface_position(deg, axial, PATCH_LIFT)
+		# JP: 幅(Z)は 1.0 のまま。曲げた形が崩れるので伸縮させない。
+		multimesh.set_instance_transform(i, _surface_transform(pos, length, 1.0))
+		# JP: 田畑(明るい黄緑)と雑木林(濃い緑)を混ぜる。一様な緑だと平面に見えてしまう。
+		var is_field := rng.randf() < 0.55
+		var base := Color(0.55, 0.66, 0.26) if is_field else Color(0.16, 0.27, 0.13)
+		multimesh.set_instance_color(i, base.lerp(Color(0.35, 0.45, 0.20), rng.randf() * 0.5))
+
+	var instance := MultiMeshInstance3D.new()
+	instance.name = node_name
+	instance.multimesh = multimesh
+	instance.material_override = _land_material()
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(instance)
+
+
+## 内壁の曲率に沿って曲げた板。MultiMesh の元メッシュに使う。
+##
+## JP: ローカル系は Y が上・X が軸方向・Z が円周方向。長さ方向(X)は ±0.5 にしてあり、
+## インスタンス側で実寸に伸ばす。円周方向(Z)は曲げてあるぶん伸縮できないので実寸で作る。
+## 曲率はコロニーのどこでも同じなので、1つ作れば全インスタンスで使い回せる。
+##
+## 中心から円周方向に z だけ離れた点は、接平面から R(1-cos(z/R)) だけ中心軸側へ持ち上がる。
+## 幅110mなら端で 0.5m。以前はこれを平らな板で近似していたので、
+## ずれを隠すために板ごと 0.8m 浮かせる必要があった。
+func _curved_patch_mesh(width: float) -> ArrayMesh:
+	var radius: float = ColonyPhysics.RADIUS
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+
+	for i in PATCH_SEGMENTS + 1:
+		var offset := lerpf(-width * 0.5, width * 0.5, float(i) / PATCH_SEGMENTS)
+		var phi := offset / radius
+		var lift := radius * (1.0 - cos(phi))
+		var across := radius * sin(phi)
+		var normal := Vector3(0.0, cos(phi), -sin(phi))
+		for side in [-0.5, 0.5]:
+			vertices.append(Vector3(side, lift, across))
+			normals.append(normal)
+
+	for i in PATCH_SEGMENTS:
+		var v0 := i * 2
+		indices.append_array([v0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3])
+
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = indices
+
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
+## 夜の街明かり。陸地セクタに散らし、部屋の周囲に多めに割り振る。
+func _scatter_lights() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = SCATTER_SEED + 1
+
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(1.0, 1.0)
+
+	var multimesh := MultiMesh.new()
+	multimesh.transform_format = MultiMesh.TRANSFORM_3D
+	multimesh.mesh = plane
+	multimesh.instance_count = LIGHT_COUNT
+
+	var half_sector: float = ColonyPhysics.SECTOR_DEGREES * 0.5
+	for i in LIGHT_COUNT:
+		var near_home := rng.randf() < 0.45
+		var sector: int = 0 if near_home else LAND_SECTORS[rng.randi() % LAND_SECTORS.size()]
+		var deg := sector * ColonyPhysics.SECTOR_DEGREES + rng.randf_range(-half_sector, half_sector)
+		var reach := NEAR_RANGE if near_home else ColonyPhysics.LENGTH * 0.5
+		var axial := rng.randf_range(-reach, reach)
+		var size := rng.randf_range(6.0, 14.0)
+		var pos := ColonyPhysics.surface_position(deg, axial, LIGHT_LIFT)
+		multimesh.set_instance_transform(i, _surface_transform(pos, size, size))
+
+	_light_material = StandardMaterial3D.new()
+	_light_material.albedo_color = Color(1.0, 0.93, 0.78)
+	_light_material.emission_enabled = true
+	_light_material.emission = Color(1.0, 0.90, 0.68)
+	_light_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+
+	var instance := MultiMeshInstance3D.new()
+	instance.name = "StreetLights"
+	instance.multimesh = multimesh
+	instance.material_override = _light_material
+	instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(instance)
+
+
+## 内壁上の点に、面に沿った板を置くための変換を作る。
+## JP: PlaneMesh は XZ 平面に寝ていて法線が +Y なので、Y を上、X を軸方向、
+## Z をスピンワードに割り当てる。この順で右手系になる。
+func _surface_transform(pos: Vector3, axial_size: float, circum_size: float) -> Transform3D:
+	var up := ColonyPhysics.up_at(pos)
+	var spinward := ColonyPhysics.spinward_at(pos)
+	var basis := Basis(Vector3(axial_size, 0.0, 0.0), up, spinward * circum_size)
+	return Transform3D(basis, pos)
+
+
+# --- 時刻連動 -------------------------------------------------------------
+#
+# JP: 時刻は自分では読まない。照明スクリプト(colony_lighting.gd)から呼ばれる。
+# colony_view.gd と同じインターフェイスに揃えてあるので、駆動側は共通にできる。
+
+## 採光窓の明るさを設定する。intensity はミラーが開いている度合い (0.0〜1.0)。
+## JP: 昼夜はミラーの開閉で作られる(SPEC.md 7.3)ので、夜は窓の光が消える。
+func set_window_glow(intensity: float, tint: Color) -> void:
+	if _window_material == null:
+		return
+	_window_material.emission = tint.lerp(Color(0.75, 0.86, 1.0), 0.5)
+	_window_material.emission_energy_multiplier = lerpf(0.05, 2.5, intensity)
+
+
+## 街明かりの強さ。窓が暗いほど明るくする。
+func set_street_lights(intensity: float) -> void:
+	if _light_material == null:
+		return
+	_light_material.emission_energy_multiplier = lerpf(0.0, 1.6, intensity)

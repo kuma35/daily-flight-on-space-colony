@@ -1,0 +1,70 @@
+extends CanvasLayer
+## 画面左上のハンバーガーメニュー。
+##
+## JP: 屋内・屋外の両シーンに同じものを置く。表示設定は UiState が持っているので、
+## シーンをまたいでもチェックの状態が保たれる。
+##
+## 開いている間はマウスカーソルを出す。閉じたらまたキャプチャに戻す。
+## その間ゲーム側の操作は UiState.accepts_input() で止まる。
+
+@onready var hamburger: Button = $HamburgerButton
+@onready var panel: PanelContainer = $Panel
+@onready var help_check: CheckBox = $Panel/Margin/Items/HelpCheck
+@onready var message_check: CheckBox = $Panel/Margin/Items/MessageCheck
+@onready var reset_button: Button = $Panel/Margin/Items/ResetButton
+@onready var quit_button: Button = $Panel/Margin/Items/QuitButton
+
+
+func _ready() -> void:
+	hamburger.pressed.connect(_toggle)
+	help_check.toggled.connect(UiState.set_help_visible)
+	message_check.toggled.connect(UiState.set_messages_visible)
+	reset_button.pressed.connect(_on_reset)
+	quit_button.pressed.connect(_on_quit)
+	UiState.changed.connect(_apply)
+
+	help_check.button_pressed = UiState.help_visible
+	message_check.button_pressed = UiState.messages_visible
+	_apply()
+	_set_open(false)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	# JP: Esc はメニューを閉じる。開いていなければ各コントローラのマウス解放に流す。
+	if event.physical_keycode == KEY_ESCAPE and panel.visible:
+		_set_open(false)
+		get_viewport().set_input_as_handled()
+
+
+func _toggle() -> void:
+	_set_open(not panel.visible)
+
+
+func _set_open(open: bool) -> void:
+	panel.visible = open
+	UiState.set_menu_open(open)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED
+
+
+## 表示設定を実際のノードに反映する。
+## JP: 対象はシーンごとに名前が違う(HelpUI / HelpUIColony)ので、
+## ノード名ではなくグループで拾う。
+func _apply() -> void:
+	for node in get_tree().get_nodes_in_group("help_ui"):
+		node.visible = UiState.help_visible
+	for node in get_tree().get_nodes_in_group("guide_ui"):
+		node.visible = UiState.messages_visible
+
+
+## 初期位置に戻す。何が初期位置かはシーンごとに違うのでシーンのルートに任せる。
+func _on_reset() -> void:
+	_set_open(false)
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("reset_to_start"):
+		scene.reset_to_start()
+
+
+func _on_quit() -> void:
+	get_tree().quit()

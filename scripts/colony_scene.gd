@@ -1,0 +1,115 @@
+extends Node3D
+## 屋外(コロニー内部)シーンのルート。
+##
+## JP: このシーンでは重力が回転由来になることを宣言し、ロボットとビークルの
+## 乗り換えを取り持つ(SPEC.md 8.11)。シーン側が自分で重力ソースを名乗ることで、
+## colony.tscn を単体で起動しても正しい重力で動く(開発中の確認に効く)。
+
+## 降りたときにビークルの横へ立たせる距離(m)。
+const DISMOUNT_OFFSET := 2.6
+
+@onready var player: CharacterBody3D = $Player
+@onready var vehicle: CharacterBody3D = $Vehicle
+@onready var hud = $ColonyHUD
+@onready var guide = $GuideUI
+@onready var lighting = $Lighting
+@onready var props = $ColonyProps
+
+var riding := false
+
+
+func _enter_tree() -> void:
+	GravityState.set_source(GravityState.Source.COLONY)
+
+
+func _exit_tree() -> void:
+	# JP: 屋内へ戻るときに固定重力へ戻す。
+	GravityState.set_source(GravityState.Source.FIXED)
+
+
+func _ready() -> void:
+	_snap_to_shell(vehicle)
+	_set_riding(false)
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	if not UiState.accepts_input():
+		return
+	match event.physical_keycode:
+		KEY_G:
+			_toggle_ride()
+		KEY_E:
+			# JP: 部屋の出口は描画しない方針なので、場所を問わず E だけで切り替える。
+			if not SceneRouter.busy:
+				SceneRouter.go_indoor()
+
+
+## 屋外へ出たときの状態を作る。部屋の上空に、ビークルに乗って浮いた状態で現れる。
+## JP: 出口を描かない代わりに、外へ出た瞬間から探検を始められるようにする(SPEC.md 8.13)。
+func spawn_in_vehicle(spawn: Transform3D) -> void:
+	vehicle.global_transform = spawn
+	vehicle.velocity = Vector3.ZERO
+	if vehicle.mode != vehicle.Mode.DRONE:
+		vehicle.toggle_mode()
+	_set_riding(true)
+
+
+func _toggle_ride() -> void:
+	if riding:
+		if not vehicle.can_dismount():
+			guide.show_line("空中では降りられない。着陸してからだ。")
+			return
+		vehicle.settle()
+		_place_player_beside_vehicle()
+		_set_riding(false)
+	else:
+		if player.global_position.distance_to(vehicle.global_position) > 200.0:
+			guide.show_line("ビークルが遠い。あそこまで戻らないと。")
+			return
+		_set_riding(true)
+
+
+func _set_riding(value: bool) -> void:
+	riding = value
+	player.set_active(not value)
+	vehicle.set_active(value)
+	var body: CharacterBody3D = vehicle if value else player
+	hud.track(body)
+	# JP: 太陽の向きは機体の位置での「上」を基準に組み立てるので、追従先も差し替える。
+	lighting.follow(body)
+
+
+## 初期位置に戻す(メニューの「初期位置に戻す」から呼ばれる)。
+## JP: 屋外の初期位置は「部屋の上空にビークルで浮いている」状態(SPEC.md 8.13)。
+## ロボットで降りていた場合もビークルに乗り直す。
+func reset_to_start() -> void:
+	spawn_in_vehicle(ColonyPhysics.surface_transform(
+		SceneRouter.OUTDOOR_SPAWN_ANGLE,
+		SceneRouter.OUTDOOR_SPAWN_AXIAL,
+		SceneRouter.OUTDOOR_SPAWN_ALTITUDE
+	))
+	vehicle.center_view()
+	guide.show_line("出発地点に戻ってきた。")
+
+
+## 内壁の上にきちんと載せ直す。
+## JP: シーンに手で書いた座標は半径がぴったり 3000 にならない。ビークルは操縦していない間
+## 物理を止めているので、そのずれが直らないまま残る。開始時に一度だけ整えておく。
+func _snap_to_shell(body: CharacterBody3D) -> void:
+	var pos := body.global_position
+	body.global_transform = ColonyPhysics.surface_transform(
+		ColonyPhysics.angle_deg_at(pos), pos.x
+	)
+
+
+## 降りた位置をビークルの真横にする。
+## JP: 同じ座標に出すとロボットが車体に埋まるので、内壁に沿った横方向へずらす。
+func _place_player_beside_vehicle() -> void:
+	var side := vehicle.global_transform.basis.x.normalized()
+	var pos := vehicle.global_position + side * DISMOUNT_OFFSET
+	player.global_position = ColonyPhysics.surface_position(
+		ColonyPhysics.angle_deg_at(pos), pos.x
+	)
+	player.velocity = Vector3.ZERO

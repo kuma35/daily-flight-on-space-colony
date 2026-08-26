@@ -1,0 +1,57 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/colony_hud.gd" id="1_script"]
+
+[node name="ColonyHUD" type="CanvasLayer"]
+script = ExtResource("1_script")
+
+[node name="Panel" type="PanelContainer" parent="."]
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 20.0
+offset_top = -260.0
+offset_right = 260.0
+offset_bottom = -140.0
+grow_vertical = 0
+
+[node name="Margin" type="MarginContainer" parent="Panel"]
+theme_override_constants/margin_left = 14
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 14
+theme_override_constants/margin_bottom = 10
+
+[node name="Grid" type="GridContainer" parent="Panel/Margin"]
+theme_override_constants/h_separation = 16
+theme_override_constants/v_separation = 2
+columns = 2
+
+[node name="ModeKey" type="Label" parent="Panel/Margin/Grid"]
+text = "モード"
+
+[node name="ModeValue" type="Label" parent="Panel/Margin/Grid"]
+text = "徒歩"
+
+[node name="SpeedKey" type="Label" parent="Panel/Margin/Grid"]
+text = "速度"
+
+[node name="SpeedValue" type="Label" parent="Panel/Margin/Grid"]
+text = "0 km/h"
+
+[node name="AltitudeKey" type="Label" parent="Panel/Margin/Grid"]
+text = "高度"
+
+[node name="AltitudeValue" type="Label" parent="Panel/Margin/Grid"]
+text = "0 m"
+
+[node name="GravityKey" type="Label" parent="Panel/Margin/Grid"]
+text = "体感重力"
+
+[node name="GravityValue" type="Label" parent="Panel/Margin/Grid"]
+text = "1.00 G"
+
+[node name="HeadingKey" type="Label" parent="Panel/Margin/Grid"]
+text = "進行方向"
+
+[node name="HeadingValue" type="Label" parent="Panel/Margin/Grid"]
+text = "停止"

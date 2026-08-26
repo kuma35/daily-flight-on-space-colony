@@ -1,0 +1,257 @@
+extends CharacterBody3D
+## コロニー内を移動するビークル。
+##
+## JP: 地上では車輪で走り、空中ではドローンのように飛ぶ二態(SPEC.md 8.10)。
+## 操作系はロボットと揃えてある(↑↓ で前後、←→ で旋回、マウスは見回し専用)。
+##
+## Godot の VehicleBody3D は Y-up 前提が強く、向きの変わる重力に載せにくいので使わない。
+## CharacterBody3D で速度を自前で積分し、地面との接触は
+## ColonyPhysics.constrain_to_shell() に任せる。
+
+signal mode_changed(mode: Mode)
+
+enum Mode { GROUND, DRONE }
+
+## 走行時の最高速度(m/s)。30 m/s = 108 km/h。
+const GROUND_SPEED := 30.0
+## 走行時の後退速度(m/s)。
+const GROUND_BACK_SPEED := 12.0
+## 走行時の加速・減速(m/s^2)。
+const GROUND_ACCEL := 14.0
+## 走行時の旋回の速さ(度/秒)。
+const GROUND_TURN_DEG := 70.0
+
+## 飛行時の推力(m/s^2)。抗力とのつり合いで最高速度が決まる。
+const DRONE_THRUST := 20.0
+## ブースト時の推力(m/s^2)。
+const DRONE_BOOST_THRUST := 37.5
+## 飛行時の抗力係数(1/s)。最高速度 = 推力 / 抗力係数。
+## JP: 20/0.25 = 80 m/s、ブーストで 37.5/0.25 = 150 m/s になる。
+const DRONE_DRAG := 0.25
+## 上昇・下降の加速度(m/s^2)。
+const DRONE_LIFT_ACCEL := 12.0
+## 飛行時の旋回の速さ(度/秒)。
+const DRONE_TURN_DEG := 60.0
+## この高度を超えたら着陸扱いをやめる(m)。
+const LANDED_ALTITUDE := 0.2
+
+const MOUSE_SENSITIVITY := 0.003
+const PITCH_LIMIT_DEG := 80.0
+## キーボードでの視点操作の速さ(度/秒)。W=見下ろす S=仰ぎ見る、A/D でパン、C で正面に戻す。
+const LOOK_SPEED_DEG := 90.0
+
+@onready var camera_rig: Node3D = $CameraRig
+@onready var pitch_pivot: Node3D = $CameraRig/PitchPivot
+@onready var chase_camera: Camera3D = $CameraRig/PitchPivot/SpringArm3D/ChaseCamera
+@onready var rotors: Node3D = $Body/Rotors
+
+var mode: Mode = Mode.GROUND
+var on_ground := false
+## 操縦されているか。ロボットに乗り換えている間は false になり、その場に停まる。
+var active := false
+
+## ローターの回転角(見た目のみ)。
+var _rotor_spin := 0.0
+
+
+func _ready() -> void:
+	set_active(false)
+
+
+## 操縦の対象にするかどうか。
+## JP: 非アクティブのときは入力も物理も止め、その場に置いたままにする(SPEC.md 8.11)。
+func set_active(value: bool) -> void:
+	active = value
+	chase_camera.current = value
+	set_physics_process(value)
+	set_process(value)
+	set_process_unhandled_input(value)
+	if not value:
+		velocity = Vector3.ZERO
+
+
+## HUD に出す移動モード名。
+func mode_name() -> String:
+	return "飛行" if mode == Mode.DRONE else "走行"
+
+
+## 乗り換えてよいか。空中で降りると落下してしまうので接地時に限る。
+## JP: 飛行モードのまま着地している場合も許し、降りるときに走行モードへ戻す。
+## F を押してから G を押させるのは手間なだけなので。
+func can_dismount() -> bool:
+	return on_ground and ColonyPhysics.altitude_at(global_position) < LANDED_ALTITUDE
+
+
+## 降りられる状態に整える。
+func settle() -> void:
+	if mode == Mode.DRONE:
+		toggle_mode()
+	velocity = Vector3.ZERO
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		camera_rig.rotate_y(-event.relative.x * MOUSE_SENSITIVITY)
+		pitch_pivot.rotate_x(-event.relative.y * MOUSE_SENSITIVITY)
+		var limit := deg_to_rad(PITCH_LIMIT_DEG)
+		pitch_pivot.rotation.x = clampf(pitch_pivot.rotation.x, -limit, limit)
+	elif event is InputEventKey and event.pressed and not event.echo and UiState.accepts_input():
+		if event.physical_keycode == KEY_F:
+			toggle_mode()
+		elif event.physical_keycode == KEY_C:
+			center_view()
+		elif event.physical_keycode == KEY_ESCAPE:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif event is InputEventMouseButton and event.pressed and UiState.accepts_input():
+		# JP: メニューを開いている間は再キャプチャしない。ボタンが押せなくなるため。
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## 視点を正面に戻す。
+func center_view() -> void:
+	camera_rig.rotation.y = 0.0
+	pitch_pivot.rotation.x = 0.0
+
+
+## メニューを開いている間はキー入力を無視する。
+func _key(code: Key) -> bool:
+	return UiState.accepts_input() and Input.is_physical_key_pressed(code)
+
+
+## W/S でチルト(W=見下ろす / S=仰ぎ見る)、A/D でパン(首を振る)。
+## JP: 機体は一切動かさない。カメラリグを回すだけなので、進む向きは正面のまま変わらない。
+## コロニーは頭上にも地面が続くので、飛びながら仰ぎ見られると効く。
+func _process_look(delta: float) -> void:
+	var tilt := 0.0
+	# JP: W で見下ろし、S で見上げる。ユーザーの指定によりこの向きにしている。
+	if _key(KEY_W):
+		tilt -= 1.0
+	if _key(KEY_S):
+		tilt += 1.0
+	var pan := 0.0
+	if _key(KEY_A):
+		pan += 1.0
+	if _key(KEY_D):
+		pan -= 1.0
+	if pan != 0.0:
+		camera_rig.rotate_y(pan * deg_to_rad(LOOK_SPEED_DEG) * delta)
+	if tilt != 0.0:
+		var limit := deg_to_rad(PITCH_LIMIT_DEG)
+		pitch_pivot.rotation.x = clampf(
+			pitch_pivot.rotation.x + tilt * deg_to_rad(LOOK_SPEED_DEG) * delta, -limit, limit
+		)
+
+
+func toggle_mode() -> void:
+	mode = Mode.GROUND if mode == Mode.DRONE else Mode.DRONE
+	mode_changed.emit(mode)
+
+
+func _process(delta: float) -> void:
+	# JP: ローターは飛行中だけ回す。見た目だけの処理で挙動には関わらない。
+	var target_speed := 22.0 if mode == Mode.DRONE else 0.0
+	_rotor_spin = fmod(_rotor_spin + target_speed * delta, TAU)
+	rotors.rotation.y = _rotor_spin
+
+
+func _physics_process(delta: float) -> void:
+	var up := GravityState.get_up(global_position)
+	up_direction = up
+	ColonyPhysics.align_to_up(self, up)
+	_process_look(delta)
+
+	if mode == Mode.DRONE:
+		_process_drone(delta, up)
+	else:
+		_process_ground(delta, up)
+
+	move_and_slide()
+
+	if GravityState.source == GravityState.Source.COLONY:
+		on_ground = ColonyPhysics.constrain_to_shell(self) or is_on_floor()
+		# JP: 走行中は河を渡れない。飛行中は自由(SPEC.md 8.9)。
+		if mode == Mode.GROUND:
+			ColonyPhysics.constrain_to_land(self)
+	else:
+		on_ground = is_on_floor()
+
+
+# --- 走行 -----------------------------------------------------------------
+
+func _process_ground(delta: float, up: Vector3) -> void:
+	_turn(delta, GROUND_TURN_DEG)
+	velocity += GravityState.get_acceleration(global_position, velocity) * delta
+
+	var vertical := velocity.dot(up)
+	var forward := -global_transform.basis.z
+	var along := velocity.dot(forward)
+	var input := _forward_input()
+
+	# JP: 車輪なので横滑りはしない。速度は常に正面方向へ揃える。
+	var target := 0.0
+	if input > 0.0:
+		target = GROUND_SPEED
+	elif input < 0.0:
+		target = -GROUND_BACK_SPEED
+	along = move_toward(along, target, GROUND_ACCEL * delta)
+
+	velocity = forward * along + up * vertical
+
+
+# --- 飛行 -----------------------------------------------------------------
+
+## ドローン飛行。
+## JP: ホバリングは自動で、遠心力ぶんの推力を常に出している。
+## **コリオリは打ち消さない。** 上昇するとスピンワードへ流され、円周を高速で回ると
+## 重さが変わる。これを体感させるのが Phase 3 の狙いなので、自動補正は入れない(SPEC.md 8.10)。
+func _process_drone(delta: float, up: Vector3) -> void:
+	_turn(delta, DRONE_TURN_DEG)
+
+	# JP: 見かけの加速度のうち、遠心力ぶんだけをホバリング推力で相殺する。残るのはコリオリ。
+	var residual := (
+		GravityState.get_acceleration(global_position, velocity)
+		- ColonyPhysics.static_gravity_at(global_position)
+	)
+	velocity += residual * delta
+
+	var thrust := DRONE_BOOST_THRUST if _key(KEY_SHIFT) else DRONE_THRUST
+	var input := _forward_input()
+	if input != 0.0:
+		velocity += -global_transform.basis.z * input * thrust * delta
+
+	var lift := 0.0
+	if _key(KEY_SPACE):
+		lift += 1.0
+	if _key(KEY_CTRL):
+		lift -= 1.0
+	if lift != 0.0:
+		velocity += up * lift * DRONE_LIFT_ACCEL * delta
+
+	# JP: 空気抗力。入力を離せば止まるが、コリオリは持続的な力なので終端速度ぶんの
+	# 横流れは残る(10 m/s 上昇なら 1.14 / 0.25 = 4.6 m/s)。
+	velocity -= velocity * DRONE_DRAG * delta
+
+	# JP: 中心軸より内側へは行けない。
+	if ColonyPhysics.radius_at(global_position) < 1.0 and velocity.dot(up) > 0.0:
+		velocity -= up * velocity.dot(up)
+
+
+# --- 共通 -----------------------------------------------------------------
+
+func _turn(delta: float, speed_deg: float) -> void:
+	var turn := 0.0
+	if _key(KEY_LEFT):
+		turn += 1.0
+	if _key(KEY_RIGHT):
+		turn -= 1.0
+	if turn != 0.0:
+		rotate_object_local(Vector3.UP, turn * deg_to_rad(speed_deg) * delta)
+
+
+func _forward_input() -> float:
+	var input := 0.0
+	if _key(KEY_UP):
+		input += 1.0
+	if _key(KEY_DOWN):
+		input -= 1.0
+	return input

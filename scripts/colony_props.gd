@@ -1,0 +1,312 @@
+extends Node3D
+## Buildings, roads and bridges on the land sector.
+##
+## JP: 陸地セクタA(部屋のある区画)の郊外の居住区と、採光窓セクタに架かる橋を生成する
+## (SPEC.md 8.8 / 8.9)。内壁と同じくスクリプト生成で、シーンには手置きしない。
+##
+## 内壁の地面そのものは当たり判定を持たない(数式で解く)が、ここで作る建物と橋は
+## 通常の StaticBody3D を持つ。数が知れているので普通にコライダを置いてよい。
+
+## 部屋に対応する家の位置。陸地セクタAの中央。
+const HOME_ANGLE := 0.0
+const HOME_AXIAL := 0.0
+
+## 住宅を散らす範囲。家を中心とした軸方向の広がり(m)と円周方向の広がり(度)。
+const DISTRICT_AXIAL := 1000.0
+const DISTRICT_ANGLE := 9.5
+const HOUSE_COUNT := 48
+const SCATTER_SEED := 20260828
+
+## 道の見た目。
+const ROAD_WIDTH := 9.0
+const ROAD_LIFT := 0.12
+## 円周方向の道の分割数。内壁(colony_shell.gd の CIRCUM_SEGMENTS)と同じ刻みにする。
+## JP: 刻みがずれると、道と内壁で三角形の中央の膨らみ方が変わって道が地面に潜る。
+const RING_ROAD_SEGMENTS := 120
+## 軸方向の道を通す円周方向の位置(度)。
+const AXIAL_ROAD_ANGLES := [-6.0, 0.0, 6.0]
+const AXIAL_ROAD_REACH := 1200.0
+
+## 橋。幅は ColonyPhysics.BRIDGE_HALF_WIDTH の2倍にそろえる。
+const BRIDGE_LIFT := 0.15
+const BRIDGE_SEGMENTS := 90
+const RAILING_HEIGHT := 1.2
+const RAILING_THICKNESS := 0.35
+
+var _wall_material: StandardMaterial3D
+var _roof_material: StandardMaterial3D
+var _home_material: StandardMaterial3D
+var _home_roof_material: StandardMaterial3D
+var _road_material: StandardMaterial3D
+var _deck_material: StandardMaterial3D
+var _railing_material: StandardMaterial3D
+
+
+func _ready() -> void:
+	_make_materials()
+	_build_roads()
+	_build_bridges()
+	_build_home()
+	_build_district()
+
+
+func _make_materials() -> void:
+	_wall_material = _flat(Color(0.86, 0.84, 0.79), 0.85)
+	_roof_material = _flat(Color(0.36, 0.30, 0.28), 0.9)
+	_home_material = _flat(Color(0.80, 0.78, 0.72), 0.85)
+	_home_roof_material = _flat(Color(0.86, 0.42, 0.22), 0.8)
+	_road_material = _flat(Color(0.30, 0.30, 0.32), 0.95)
+	_deck_material = _flat(Color(0.55, 0.55, 0.58), 0.8)
+	_railing_material = _flat(Color(0.75, 0.55, 0.32), 0.7)
+
+
+func _flat(color: Color, roughness: float) -> StandardMaterial3D:
+	var material := StandardMaterial3D.new()
+	material.albedo_color = color
+	material.roughness = roughness
+	return material
+
+
+# --- 家と住宅 -------------------------------------------------------------
+
+## 部屋に対応する家。上空から見て自分の家が分かるよう、屋根を目立つ色にする。
+func _build_home() -> void:
+	var home := Node3D.new()
+	home.name = "Home"
+	home.transform = ColonyPhysics.surface_transform(HOME_ANGLE, HOME_AXIAL)
+	add_child(home)
+
+	# JP: 部屋は10m立方なので、外から見た家もそれに合わせる。
+	# 玄関は描かない。屋内へは場所を問わず E で切り替える方針のため(SPEC.md 8.13)。
+	# 屋根だけ色を変えて、上空から自分の家がどれか見分けられるようにしている。
+	home.add_child(_box("Walls", Vector3(11.0, 6.0, 11.0), Vector3(0, 3.0, 0), _home_material, true))
+	home.add_child(_box("Roof", Vector3(12.4, 0.8, 12.4), Vector3(0, 6.4, 0), _home_roof_material, true))
+
+
+## まばらな住宅。家から離れるほど数を減らす。
+func _build_district() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = SCATTER_SEED
+	for i in HOUSE_COUNT:
+		# JP: 中心ほど密になるよう、一様乱数を2乗して原点へ寄せている。
+		var axial_t := rng.randf_range(-1.0, 1.0)
+		var angle_t := rng.randf_range(-1.0, 1.0)
+		var axial := HOME_AXIAL + signf(axial_t) * axial_t * axial_t * DISTRICT_AXIAL
+		var deg := HOME_ANGLE + signf(angle_t) * angle_t * angle_t * DISTRICT_ANGLE
+		# JP: 家のすぐ隣に建てない。
+		if absf(axial - HOME_AXIAL) < 30.0 and absf(deg - HOME_ANGLE) < 0.6:
+			continue
+
+		var width := rng.randf_range(7.0, 13.0)
+		var depth := rng.randf_range(7.0, 13.0)
+		var height := rng.randf_range(4.0, 9.0)
+		var house := Node3D.new()
+		house.name = "House%d" % i
+		house.transform = ColonyPhysics.surface_transform(
+			deg, axial, 0.0, rng.randf_range(-180.0, 180.0)
+		)
+		house.add_child(_box(
+			"Walls", Vector3(width, height, depth), Vector3(0, height * 0.5, 0), _wall_material, true
+		))
+		house.add_child(_box(
+			"Roof", Vector3(width + 1.2, 0.7, depth + 1.2), Vector3(0, height + 0.35, 0),
+			_roof_material, true
+		))
+		add_child(house)
+
+
+## 箱ひとつ。solid なら当たり判定も付ける。
+func _box(
+	node_name: String, size: Vector3, offset: Vector3, material: Material, solid: bool
+) -> Node3D:
+	var mesh_instance := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh_instance.mesh = mesh
+	mesh_instance.material_override = material
+	mesh_instance.position = offset
+	if not solid:
+		mesh_instance.name = node_name
+		return mesh_instance
+
+	var body := StaticBody3D.new()
+	body.name = node_name
+	var shape := CollisionShape3D.new()
+	shape.name = "Shape"
+	var box := BoxShape3D.new()
+	box.size = size
+	shape.shape = box
+	shape.position = offset
+	body.add_child(shape)
+	body.add_child(mesh_instance)
+	return body
+
+
+# --- 道 -------------------------------------------------------------------
+
+func _build_roads() -> void:
+	# JP: 円周方向の道。橋とつながるよう陸地セクタを端から端まで通す。
+	var half: float = ColonyPhysics.SECTOR_DEGREES * 0.5
+	for sector: int in ColonyPhysics.LAND_SECTORS:
+		var center: float = sector * ColonyPhysics.SECTOR_DEGREES
+		_add_arc_strip(
+			"RingRoad%d" % sector, center - half, center + half,
+			ColonyPhysics.BRIDGE_AXIAL, ROAD_WIDTH, ROAD_LIFT, RING_ROAD_SEGMENTS,
+				_road_material, false
+		)
+	# JP: 軸方向の道。こちらを走ってもコリオリは効かない(SPEC.md 8.3 帰結4)。
+	for i in AXIAL_ROAD_ANGLES.size():
+		_add_axial_strip(
+			"AxialRoad%d" % i, AXIAL_ROAD_ANGLES[i],
+			-AXIAL_ROAD_REACH, AXIAL_ROAD_REACH, ROAD_WIDTH, ROAD_LIFT, _road_material
+		)
+
+
+# --- 橋 -------------------------------------------------------------------
+
+## 各採光窓セクタに1本ずつ架ける。
+## JP: 内壁に沿った円弧なので長さは弧長ぶん(60度で 3142m)ある。
+## 徒歩だと片道13分かかるが、「歩いてでも行ける」ことに意味がある。
+func _build_bridges() -> void:
+	var half: float = ColonyPhysics.SECTOR_DEGREES * 0.5
+	var width: float = ColonyPhysics.BRIDGE_HALF_WIDTH * 2.0
+	for sector in [1, 3, 5]:
+		var center: float = sector * ColonyPhysics.SECTOR_DEGREES
+		var from_deg := center - half
+		var to_deg := center + half
+		_add_arc_strip(
+			"BridgeDeck%d" % sector, from_deg, to_deg, ColonyPhysics.BRIDGE_AXIAL,
+			width, BRIDGE_LIFT, BRIDGE_SEGMENTS, _deck_material, true
+		)
+		for side in [-1.0, 1.0]:
+			_add_arc_railing(
+				"BridgeRail%d_%d" % [sector, int(side)], from_deg, to_deg,
+				ColonyPhysics.BRIDGE_AXIAL + side * ColonyPhysics.BRIDGE_HALF_WIDTH, side
+			)
+
+
+## 橋の手すり。橋桁の縁に立てる垂直な板。
+## JP: 落ちないための当たり判定も兼ねる。法線は橋の内側を向かせる。
+func _add_arc_railing(
+	node_name: String, from_deg: float, to_deg: float, axial: float, side: float
+) -> void:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+
+	for i in BRIDGE_SEGMENTS + 1:
+		var deg := lerpf(from_deg, to_deg, float(i) / BRIDGE_SEGMENTS)
+		vertices.append(ColonyPhysics.surface_position(deg, axial, BRIDGE_LIFT))
+		vertices.append(ColonyPhysics.surface_position(deg, axial, BRIDGE_LIFT + RAILING_HEIGHT))
+		# JP: 板の面は軸方向を向く。手すりの内側(橋の中央側)へ。
+		var inward := Vector3(-side, 0.0, 0.0)
+		normals.append(inward)
+		normals.append(inward)
+
+	for i in BRIDGE_SEGMENTS:
+		var v0 := i * 2
+		if side < 0.0:
+			indices.append_array([v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2])
+		else:
+			indices.append_array([v0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3])
+
+	_add_strip_node(node_name, vertices, normals, indices, _railing_material, true)
+
+
+# --- 帯メッシュ -----------------------------------------------------------
+
+## 内壁に沿った円弧状の帯を張る。道と橋の両方に使う。
+## JP: 幅は軸方向(X)に取る。円筒は X 方向にはまっすぐなので、帯は平らでよい。
+func _add_arc_strip(
+	node_name: String,
+	from_deg: float,
+	to_deg: float,
+	axial_center: float,
+	width: float,
+	altitude: float,
+	segments: int,
+	material: Material,
+	solid: bool,
+) -> void:
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+	var half_width := width * 0.5
+
+	for i in segments + 1:
+		var deg := lerpf(from_deg, to_deg, float(i) / segments)
+		for side in [-1.0, 1.0]:
+			var pos := ColonyPhysics.surface_position(deg, axial_center + side * half_width, altitude)
+			vertices.append(pos)
+			normals.append(ColonyPhysics.up_at(pos))
+
+	for i in segments:
+		var v0 := i * 2
+		indices.append_array([v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2])
+
+	_add_strip_node(node_name, vertices, normals, indices, material, solid)
+
+
+## 軸方向にまっすぐな帯を張る。
+func _add_axial_strip(
+	node_name: String,
+	deg: float,
+	from_axial: float,
+	to_axial: float,
+	width: float,
+	altitude: float,
+	material: Material,
+) -> void:
+	# JP: 幅は円周方向に取る。曲率の影響が出ないよう角度に換算する。
+	var half_deg := rad_to_deg(width * 0.5 / ColonyPhysics.RADIUS)
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var indices := PackedInt32Array()
+
+	for i in 2:
+		var axial := from_axial if i == 0 else to_axial
+		for side in [-1.0, 1.0]:
+			var pos := ColonyPhysics.surface_position(deg + side * half_deg, axial, altitude)
+			vertices.append(pos)
+			normals.append(ColonyPhysics.up_at(pos))
+	indices.append_array([0, 1, 2, 1, 3, 2])
+
+	_add_strip_node(node_name, vertices, normals, indices, material, false)
+
+
+func _add_strip_node(
+	node_name: String,
+	vertices: PackedVector3Array,
+	normals: PackedVector3Array,
+	indices: PackedInt32Array,
+	material: Material,
+	solid: bool,
+) -> void:
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_INDEX] = indices
+
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
+	var mesh_instance := MeshInstance3D.new()
+	mesh_instance.mesh = mesh
+	mesh_instance.material_override = material
+	mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+	if not solid:
+		mesh_instance.name = node_name
+		add_child(mesh_instance)
+		return
+
+	# JP: 橋は歩いて渡るので当たり判定が要る。板からそのまま三角形コライダを作る。
+	var body := StaticBody3D.new()
+	body.name = node_name
+	var shape := CollisionShape3D.new()
+	shape.name = "Shape"
+	shape.shape = mesh.create_trimesh_shape()
+	body.add_child(shape)
+	body.add_child(mesh_instance)
+	add_child(body)

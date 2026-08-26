@@ -221,12 +221,16 @@ surface_material_override/0 = SubResource("Material_joint")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 1.6, 0)
 
 [node name="SpringArm3D" type="SpringArm3D" parent="CameraRig/PitchPivot"]
-transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 0, 0.3, 0)
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.3, 0)
 spring_length = 4.0
 
 [node name="ThirdPersonCamera" type="Camera3D" parent="CameraRig/PitchPivot/SpringArm3D"]
+near = 0.1
+far = 40000.0
 current = true
 
 [node name="FirstPersonCamera" type="Camera3D" parent="CameraRig/PitchPivot"]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, -0.2)
+near = 0.1
+far = 40000.0
 current = false

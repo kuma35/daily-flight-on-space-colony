@@ -48,6 +48,8 @@ func _process(delta: float) -> void:
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey or not event.pressed or event.echo:
 		return
+	if not UiState.accepts_input():
+		return
 	match event.physical_keycode:
 		KEY_P:
 			paused = not paused

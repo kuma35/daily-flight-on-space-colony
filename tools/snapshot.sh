@@ -79,7 +79,11 @@ COMMIT="$(git rev-parse --short HEAD)"
 SUBJECT="$(git log -1 --format=%s)"
 TODAY="$(date +%Y-%m-%d)"
 # JP: 操作一覧はゲーム内表示から抜き出す。README と二重に管理しないため。
-CONTROLS="$(sed -n '/^text = "/,/"$/p' scenes/help_ui.tscn | sed 's/^text = "//; s/"$//')"
+CONTROLS="$(for f in scenes/help_ui.tscn scenes/help_ui_colony.tscn; do
+	[ -f "$f" ] || continue
+	sed -n '/^text = "/,/"$/p' "$f" | sed 's/^text = "//; s/"$//'
+	echo
+done)"
 
 {
 	echo "# daily-life-on-space-colony — ${PHASE} スナップショット"

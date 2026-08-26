@@ -1,0 +1,49 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/menu_ui.gd" id="1_script"]
+
+[node name="MenuUI" type="CanvasLayer"]
+layer = 10
+script = ExtResource("1_script")
+
+[node name="HamburgerButton" type="Button" parent="."]
+anchors_preset = 0
+offset_left = 20.0
+offset_top = 20.0
+offset_right = 64.0
+offset_bottom = 58.0
+tooltip_text = "メニュー"
+text = "☰"
+
+[node name="Panel" type="PanelContainer" parent="."]
+visible = false
+anchors_preset = 0
+offset_left = 20.0
+offset_top = 64.0
+offset_right = 250.0
+offset_bottom = 216.0
+
+[node name="Margin" type="MarginContainer" parent="Panel"]
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 10
+
+[node name="Items" type="VBoxContainer" parent="Panel/Margin"]
+theme_override_constants/separation = 6
+
+[node name="HelpCheck" type="CheckBox" parent="Panel/Margin/Items"]
+button_pressed = true
+text = "操作説明を表示"
+
+[node name="MessageCheck" type="CheckBox" parent="Panel/Margin/Items"]
+button_pressed = true
+text = "メッセージを表示"
+
+[node name="Separator" type="HSeparator" parent="Panel/Margin/Items"]
+
+[node name="ResetButton" type="Button" parent="Panel/Margin/Items"]
+text = "初期位置に戻す"
+
+[node name="QuitButton" type="Button" parent="Panel/Margin/Items"]
+text = "ゲームを終了"

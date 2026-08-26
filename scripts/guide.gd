@@ -1,7 +1,9 @@
 extends CanvasLayer
 ## 案内役のセリフ表示。1st step では実体を持たず、画面下部のテキストのみで案内する。
 
-const INTRO_LINE := "ここは僕の部屋…のはずなんだけど、なんだか様子が変だ。"
+## シーン開始時のセリフ。屋内・屋外でそれぞれ設定できるよう、
+## インスタンス側から差し替えられるようにしてある。
+@export_multiline var intro_line := "ここは僕の部屋…のはずなんだけど、なんだか様子が変だ。"
 
 const GRAVITY_LINES := {
 	GravityState.GravityMode.NORMAL: "重力が戻った。地面をしっかり歩ける。",
@@ -24,10 +26,13 @@ const PHASE_LINES := {
 func _ready() -> void:
 	GravityState.gravity_changed.connect(_on_gravity_changed)
 	TimeState.phase_changed.connect(_on_phase_changed)
-	show_line(INTRO_LINE)
+	show_line(intro_line)
 
 
 func _on_gravity_changed(_gravity_vector: Vector3) -> void:
+	# JP: 重力切替は屋内のデバッグ機能。屋外では回転が重力を決めるので反応しない。
+	if GravityState.source != GravityState.Source.FIXED:
+		return
 	var line: String = GRAVITY_LINES.get(GravityState.current_mode, "")
 	if line != "":
 		show_line(line)
