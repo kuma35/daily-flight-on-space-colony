@@ -17,3 +17,4 @@ config/features=PackedStringArray("4.7", "Forward Plus")
 [autoload]
 
 GravityState="*res://scripts/gravity_state.gd"
+TimeState="*res://scripts/time_state.gd"

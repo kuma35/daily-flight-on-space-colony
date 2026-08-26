@@ -1,9 +1,10 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=6 format=3]
 
 [ext_resource type="PackedScene" path="res://scenes/room.tscn" id="1_room"]
 [ext_resource type="PackedScene" path="res://scenes/player.tscn" id="2_player"]
 [ext_resource type="PackedScene" path="res://scenes/guide_ui.tscn" id="3_guide"]
 [ext_resource type="PackedScene" path="res://scenes/help_ui.tscn" id="4_help"]
+[ext_resource type="PackedScene" path="res://scenes/clock_ui.tscn" id="5_clock"]
 
 [node name="Main" type="Node3D"]
 
@@ -15,3 +16,5 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 3)
 [node name="GuideUI" parent="." instance=ExtResource("3_guide")]
 
 [node name="HelpUI" parent="." instance=ExtResource("4_help")]
+
+[node name="ClockUI" parent="." instance=ExtResource("5_clock")]

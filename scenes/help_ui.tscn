@@ -19,5 +19,6 @@ theme_override_constants/margin_bottom = 10
 [node name="Label" type="Label" parent="Panel/Margin"]
 text = "[操作]  ↑ 前進   ↓ 後退(あとずさる)   ← → その場旋回   マウス 見回し
 　　　　Space 上昇(押し続けで加速)   Ctrl 下降(無重力)   V 視点切替(三人称⇔一人称)
-　　　　1 通常重力   2 低重力   3 無重力   Esc マウス解放"
+　　　　1 通常重力   2 低重力   3 無重力   Esc マウス解放
+　　　　P 時間の停止/再開   , . 時間の速さ   T 次の時間帯へ"
 autowrap_mode = 3
