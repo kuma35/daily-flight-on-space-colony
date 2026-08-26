@@ -1,0 +1,23 @@
+[gd_scene format=3]
+
+[node name="HelpUI" type="CanvasLayer"]
+
+[node name="Panel" type="PanelContainer" parent="."]
+anchors_preset = 10
+anchor_right = 1.0
+offset_left = 20.0
+offset_top = 20.0
+offset_right = -20.0
+grow_horizontal = 2
+
+[node name="Margin" type="MarginContainer" parent="Panel"]
+theme_override_constants/margin_left = 16
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_bottom = 10
+
+[node name="Label" type="Label" parent="Panel/Margin"]
+text = "[操作]  ↑ 前進   ↓ 後退(あとずさる)   ← → その場旋回   マウス 見回し
+　　　　Space 上昇(押し続けで加速)   Ctrl 下降(無重力)   V 視点切替(三人称⇔一人称)
+　　　　1 通常重力   2 低重力   3 無重力   Esc マウス解放"
+autowrap_mode = 3

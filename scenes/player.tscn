@@ -1,4 +1,4 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=20 format=3]
 
 [ext_resource type="Script" path="res://scripts/player_controller.gd" id="1_script"]
 
@@ -6,12 +6,59 @@
 radius = 0.4
 height = 1.8
 
-[sub_resource type="CapsuleMesh" id="CapsuleMesh_body"]
-radius = 0.4
-height = 1.8
+[sub_resource type="StandardMaterial3D" id="Material_armor"]
+albedo_color = Color(0.42, 0.66, 0.92, 1)
 
-[sub_resource type="StandardMaterial3D" id="Material_body"]
-albedo_color = Color(0.35, 0.65, 0.95, 1)
+[sub_resource type="StandardMaterial3D" id="Material_joint"]
+albedo_color = Color(0.36, 0.38, 0.44, 1)
+
+[sub_resource type="StandardMaterial3D" id="Material_accent"]
+albedo_color = Color(0.95, 0.6, 0.25, 1)
+
+[sub_resource type="StandardMaterial3D" id="Material_visor"]
+albedo_color = Color(0.25, 0.85, 0.95, 1)
+emission_enabled = true
+emission = Color(0.3, 0.9, 1, 1)
+emission_energy_multiplier = 1.5
+
+[sub_resource type="BoxMesh" id="BoxMesh_head"]
+size = Vector3(0.3, 0.26, 0.28)
+
+[sub_resource type="BoxMesh" id="BoxMesh_visor"]
+size = Vector3(0.24, 0.08, 0.04)
+
+[sub_resource type="BoxMesh" id="BoxMesh_neck"]
+size = Vector3(0.12, 0.06, 0.12)
+
+[sub_resource type="BoxMesh" id="BoxMesh_chest"]
+size = Vector3(0.52, 0.44, 0.3)
+
+[sub_resource type="BoxMesh" id="BoxMesh_backpack"]
+size = Vector3(0.34, 0.3, 0.14)
+
+[sub_resource type="BoxMesh" id="BoxMesh_pelvis"]
+size = Vector3(0.4, 0.2, 0.26)
+
+[sub_resource type="BoxMesh" id="BoxMesh_shoulder"]
+size = Vector3(0.16, 0.16, 0.18)
+
+[sub_resource type="BoxMesh" id="BoxMesh_upper_arm"]
+size = Vector3(0.13, 0.32, 0.14)
+
+[sub_resource type="BoxMesh" id="BoxMesh_lower_arm"]
+size = Vector3(0.11, 0.3, 0.12)
+
+[sub_resource type="BoxMesh" id="BoxMesh_hand"]
+size = Vector3(0.13, 0.12, 0.15)
+
+[sub_resource type="BoxMesh" id="BoxMesh_thigh"]
+size = Vector3(0.18, 0.4, 0.2)
+
+[sub_resource type="BoxMesh" id="BoxMesh_shin"]
+size = Vector3(0.16, 0.38, 0.18)
+
+[sub_resource type="BoxMesh" id="BoxMesh_foot"]
+size = Vector3(0.19, 0.1, 0.28)
 
 [node name="Player" type="CharacterBody3D"]
 script = ExtResource("1_script")
@@ -20,10 +67,153 @@ script = ExtResource("1_script")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
 shape = SubResource("CapsuleShape3D_body")
 
-[node name="MeshInstance3D" type="MeshInstance3D" parent="."]
-transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.9, 0)
-mesh = SubResource("CapsuleMesh_body")
-surface_material_override/0 = SubResource("Material_body")
+[node name="Body" type="Node3D" parent="."]
+
+[node name="Hips" type="Node3D" parent="Body"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.88, 0)
+
+[node name="PelvisMesh" type="MeshInstance3D" parent="Body/Hips"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.08, 0)
+mesh = SubResource("BoxMesh_pelvis")
+surface_material_override/0 = SubResource("Material_armor")
+
+[node name="Chest" type="Node3D" parent="Body/Hips"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.18, 0)
+
+[node name="ChestMesh" type="MeshInstance3D" parent="Body/Hips/Chest"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.22, 0)
+mesh = SubResource("BoxMesh_chest")
+surface_material_override/0 = SubResource("Material_armor")
+
+[node name="BackpackMesh" type="MeshInstance3D" parent="Body/Hips/Chest"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.22, 0.22)
+mesh = SubResource("BoxMesh_backpack")
+surface_material_override/0 = SubResource("Material_accent")
+
+[node name="Neck" type="Node3D" parent="Body/Hips/Chest"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.44, 0)
+
+[node name="NeckMesh" type="MeshInstance3D" parent="Body/Hips/Chest/Neck"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.03, 0)
+mesh = SubResource("BoxMesh_neck")
+surface_material_override/0 = SubResource("Material_joint")
+
+[node name="Head" type="Node3D" parent="Body/Hips/Chest/Neck"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.06, 0)
+
+[node name="HeadMesh" type="MeshInstance3D" parent="Body/Hips/Chest/Neck/Head"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.13, 0)
+mesh = SubResource("BoxMesh_head")
+surface_material_override/0 = SubResource("Material_armor")
+
+[node name="VisorMesh" type="MeshInstance3D" parent="Body/Hips/Chest/Neck/Head"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.15, -0.15)
+mesh = SubResource("BoxMesh_visor")
+surface_material_override/0 = SubResource("Material_visor")
+
+[node name="ShoulderR" type="Node3D" parent="Body/Hips/Chest"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.3, 0.38, 0)
+
+[node name="ShoulderMesh" type="MeshInstance3D" parent="Body/Hips/Chest/ShoulderR"]
+mesh = SubResource("BoxMesh_shoulder")
+surface_material_override/0 = SubResource("Material_joint")
+
+[node name="UpperArmMesh" type="MeshInstance3D" parent="Body/Hips/Chest/ShoulderR"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.18, 0)
+mesh = SubResource("BoxMesh_upper_arm")
+surface_material_override/0 = SubResource("Material_armor")
+
+[node name="ElbowR" type="Node3D" parent="Body/Hips/Chest/ShoulderR"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.34, 0)
+
+[node name="LowerArmMesh" type="MeshInstance3D" parent="Body/Hips/Chest/ShoulderR/ElbowR"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.15, 0)
+mesh = SubResource("BoxMesh_lower_arm")
+surface_material_override/0 = SubResource("Material_joint")
+
+[node name="HandR" type="Node3D" parent="Body/Hips/Chest/ShoulderR/ElbowR"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.3, 0)
+
+[node name="HandMesh" type="MeshInstance3D" parent="Body/Hips/Chest/ShoulderR/ElbowR/HandR"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.06, 0)
+mesh = SubResource("BoxMesh_hand")
+surface_material_override/0 = SubResource("Material_joint")
+
+[node name="ShoulderL" type="Node3D" parent="Body/Hips/Chest"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.3, 0.38, 0)
+
+[node name="ShoulderMesh" type="MeshInstance3D" parent="Body/Hips/Chest/ShoulderL"]
+mesh = SubResource("BoxMesh_shoulder")
+surface_material_override/0 = SubResource("Material_joint")
+
+[node name="UpperArmMesh" type="MeshInstance3D" parent="Body/Hips/Chest/ShoulderL"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.18, 0)
+mesh = SubResource("BoxMesh_upper_arm")
+surface_material_override/0 = SubResource("Material_armor")
+
+[node name="ElbowL" type="Node3D" parent="Body/Hips/Chest/ShoulderL"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.34, 0)
+
+[node name="LowerArmMesh" type="MeshInstance3D" parent="Body/Hips/Chest/ShoulderL/ElbowL"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.15, 0)
+mesh = SubResource("BoxMesh_lower_arm")
+surface_material_override/0 = SubResource("Material_joint")
+
+[node name="HandL" type="Node3D" parent="Body/Hips/Chest/ShoulderL/ElbowL"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.3, 0)
+
+[node name="HandMesh" type="MeshInstance3D" parent="Body/Hips/Chest/ShoulderL/ElbowL/HandL"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.06, 0)
+mesh = SubResource("BoxMesh_hand")
+surface_material_override/0 = SubResource("Material_joint")
+
+[node name="LegR" type="Node3D" parent="Body/Hips"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.13, 0, 0)
+
+[node name="ThighMesh" type="MeshInstance3D" parent="Body/Hips/LegR"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.2, 0)
+mesh = SubResource("BoxMesh_thigh")
+surface_material_override/0 = SubResource("Material_armor")
+
+[node name="KneeR" type="Node3D" parent="Body/Hips/LegR"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.4, 0)
+
+[node name="ShinMesh" type="MeshInstance3D" parent="Body/Hips/LegR/KneeR"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.19, 0)
+mesh = SubResource("BoxMesh_shin")
+surface_material_override/0 = SubResource("Material_armor")
+
+[node name="AnkleR" type="Node3D" parent="Body/Hips/LegR/KneeR"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.38, 0)
+
+[node name="FootMesh" type="MeshInstance3D" parent="Body/Hips/LegR/KneeR/AnkleR"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.05, -0.04)
+mesh = SubResource("BoxMesh_foot")
+surface_material_override/0 = SubResource("Material_joint")
+
+[node name="LegL" type="Node3D" parent="Body/Hips"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, -0.13, 0, 0)
+
+[node name="ThighMesh" type="MeshInstance3D" parent="Body/Hips/LegL"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.2, 0)
+mesh = SubResource("BoxMesh_thigh")
+surface_material_override/0 = SubResource("Material_armor")
+
+[node name="KneeL" type="Node3D" parent="Body/Hips/LegL"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.4, 0)
+
+[node name="ShinMesh" type="MeshInstance3D" parent="Body/Hips/LegL/KneeL"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.19, 0)
+mesh = SubResource("BoxMesh_shin")
+surface_material_override/0 = SubResource("Material_armor")
+
+[node name="AnkleL" type="Node3D" parent="Body/Hips/LegL/KneeL"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.38, 0)
+
+[node name="FootMesh" type="MeshInstance3D" parent="Body/Hips/LegL/KneeL/AnkleL"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -0.05, -0.04)
+mesh = SubResource("BoxMesh_foot")
+surface_material_override/0 = SubResource("Material_joint")
 
 [node name="CameraRig" type="Node3D" parent="."]
 
