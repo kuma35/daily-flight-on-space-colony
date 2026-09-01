@@ -99,7 +99,9 @@ func _build_sector_mesh(index: int, is_land: bool) -> ArrayMesh:
 			var v1 := v0 + 1
 			var v2 := v0 + stride
 			var v3 := v2 + 1
-			indices.append_array([v0, v2, v1, v1, v2, v3])
+			# JP: 内側(中心軸の側)から見て表になる向きに張る。逆に張ると
+			# 背面カリングで内壁がまるごと消え、背景の霧だけが見える(SPEC.md 8.22)。
+			indices.append_array([v0, v1, v2, v1, v3, v2])
 
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -122,7 +124,10 @@ func _surface_color(deg: float, axial: float, is_land: bool) -> Color:
 	n += 0.25 * sin(arc * 0.0131 - axial * 0.00037)
 	if is_land:
 		return Color(0.20, 0.33, 0.15).lerp(Color(0.42, 0.55, 0.24), n)
-	return Color(0.16, 0.30, 0.42).lerp(Color(0.28, 0.48, 0.60), n)
+	# JP: 採光窓(河)は暫定で空色にしてある。陸地と一目で区別できることを優先した。
+	# 実際の色はミラーの構造と河の構造(水深・流れ・向こうに透ける採光窓)で決まるので、
+	# 詰めるのは今後の課題(SPEC.md 9章)。
+	return Color(0.35, 0.60, 0.88).lerp(Color(0.55, 0.78, 0.97), n)
 
 
 func _land_material() -> StandardMaterial3D:
@@ -130,6 +135,15 @@ func _land_material() -> StandardMaterial3D:
 	material.vertex_color_use_as_albedo = true
 	material.roughness = 0.95
 	return material
+
+
+## 採光窓(河)の発光色。
+## JP: 地の色(頂点カラー)をいくら青くしても、emission が白く強いと足し込みで白飛びして
+## 見た目が変わらない。河を空色に見せるには emission も空色に寄せる必要がある。
+const RIVER_EMISSION := Color(0.40, 0.68, 1.0)
+## 採光窓の emission の強さの上限。
+## JP: 2.5 だと albedo が完全に埋もれるので、色が読める範囲まで落としてある。
+const RIVER_GLOW_MAX := 0.9
 
 
 ## 採光窓(河)のマテリアル。emission の強さは時刻に連動させる。
@@ -140,7 +154,7 @@ func _make_window_material() -> StandardMaterial3D:
 		_window_material.roughness = 0.15
 		_window_material.metallic = 0.3
 		_window_material.emission_enabled = true
-		_window_material.emission = Color(0.75, 0.86, 1.0)
+		_window_material.emission = RIVER_EMISSION
 	return _window_material
 
 
@@ -224,7 +238,7 @@ func _curved_patch_mesh(width: float) -> ArrayMesh:
 
 	for i in PATCH_SEGMENTS:
 		var v0 := i * 2
-		indices.append_array([v0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3])
+		indices.append_array([v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2])
 
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
@@ -295,8 +309,9 @@ func _surface_transform(pos: Vector3, axial_size: float, circum_size: float) -> 
 func set_window_glow(intensity: float, tint: Color) -> void:
 	if _window_material == null:
 		return
-	_window_material.emission = tint.lerp(Color(0.75, 0.86, 1.0), 0.5)
-	_window_material.emission_energy_multiplier = lerpf(0.05, 2.5, intensity)
+	# JP: 時刻の色みは少しだけ混ぜる。混ぜすぎると空色でなくなるので 0.15 に留める。
+	_window_material.emission = RIVER_EMISSION.lerp(tint, 0.15)
+	_window_material.emission_energy_multiplier = lerpf(0.03, RIVER_GLOW_MAX, intensity)
 
 
 ## 街明かりの強さ。窓が暗いほど明るくする。

@@ -45,10 +45,16 @@ const LAND_COLOR_DISTANCE := 2200.0
 const GROVE_COLOR := Color(0.15, 0.26, 0.15)
 ## 田畑のパッチの色
 const PADDY_COLOR := Color(0.44, 0.53, 0.26)
-## 採光窓の地の色。光っていない夜はこの色になるので暗く取る
-const WINDOW_COLOR := Color(0.22, 0.26, 0.33)
+## 採光窓(河)の地の色。暫定で空色にしてある。屋外(colony_shell.gd)と揃えて、
+## 陸地と一目で区別できることを優先した。実際の色はミラーと河の構造で決まるので今後の課題。
+## JP: 夜は emission が消えてこの色そのものになるため、やや沈めた空色にしている。
+const WINDOW_COLOR := Color(0.34, 0.52, 0.72)
+## 採光窓(河)の発光色。屋外(colony_shell.gd)と揃える。
+## JP: emission が白く強いと albedo が白飛びして地の色が見えなくなるので、
+## 発光そのものを空色に寄せ、強さも色が読める範囲まで落としてある。
+const RIVER_EMISSION := Color(0.40, 0.68, 1.0)
 ## 採光窓が最も明るいときの emission の強さ
-const WINDOW_GLOW_MAX := 2.5
+const WINDOW_GLOW_MAX := 0.9
 
 ## 時刻に応じて明るさを変えるため、採光窓のマテリアルを保持しておく
 var _window_materials: Array[StandardMaterial3D] = []
@@ -65,7 +71,8 @@ func _ready() -> void:
 ## 光の強さと色は照明側(sky_lighting.gd)が一元管理しているので、そこから渡してもらう。
 func set_window_glow(level: float, color: Color) -> void:
 	for material in _window_materials:
-		material.emission = color
+		# JP: 時刻の色みは少しだけ混ぜる。混ぜすぎると空色でなくなるので 0.15 に留める。
+		material.emission = RIVER_EMISSION.lerp(color, 0.15)
 		material.emission_energy_multiplier = level * WINDOW_GLOW_MAX
 
 
@@ -262,6 +269,6 @@ func _window_material() -> StandardMaterial3D:
 	material.albedo_color = WINDOW_COLOR
 	material.roughness = 0.4
 	material.emission_enabled = true
-	material.emission = Color(1.0, 1.0, 1.0)
+	material.emission = RIVER_EMISSION
 	material.emission_energy_multiplier = 0.0
 	return material
