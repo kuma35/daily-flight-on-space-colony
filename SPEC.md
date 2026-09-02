@@ -968,6 +968,7 @@ Autoload の順序は `ColonyPhysics` → `GravityState` → `TimeState` → `Sc
 無かった**。ビークルには追従カメラ (`ChaseCamera`) しか持たせておらず、`_unhandled_input()`
 も `F` と `C` しか見ていない。屋外へ出ると搭乗状態で始まるので、外では `V` が
 まったく効かないように見えていた(降りて歩けばロボット側の `V` は効く)。
+修正はユーザーの実機確認済み(2026-09-02)。
 
 - `vehicle.tscn` の `CameraRig/PitchPivot` に `CockpitCamera` を足した。位置は
   キャノピーの内側 (機体ローカルで y=1.45 / z=-0.4)。**箱の内側は背面カリングで抜ける**ので
