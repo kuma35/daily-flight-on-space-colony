@@ -29,6 +29,7 @@ func _physics_process(_delta: float) -> bool:
 	_report("ロボット 一人称", _player, _player.first_person_camera)
 	_vehicle.set_active(true)
 	_report("ビークル 追従", _vehicle, _vehicle.chase_camera)
+	_report("ビークル 一人称(操縦席)", _vehicle, _vehicle.cockpit_camera)
 
 	_stage = 0
 	_looking = true
@@ -44,7 +45,7 @@ const LOOK_LABELS := ["W", "S", "A", "D"]
 func _process_look_stage() -> void:
 	var index := _stage / 30
 	if index >= LOOK_KEYS.size():
-		quit()
+		_process_view_stage()
 		return
 	var phase := _stage % 30
 	if phase == 0:
@@ -59,6 +60,46 @@ func _process_look_stage() -> void:
 		print("  %s を押した → 上下 %+.2f (正=見上げ)  左右 %+.2f (正=右)" % [
 			LOOK_LABELS[index], cam.dot(body.y), cam.dot(body.x)])
 	_stage += 1
+
+
+## JP: `V` を実際に押して、有効なカメラが切り替わるかを見る。
+## ロボットとビークルの両方でやる。ビークルは操作一覧に載っていながら
+## 実装が漏れていたことがあるので、キー入力から確かめる。
+##
+## 一方だけを active にしてから押す。Camera3D.current はビューポートに1つしか
+## 立たないので、両方が入力を受け取っていると後勝ちで判定がずれるため。
+func _process_view_stage() -> void:
+	var phase := _stage - LOOK_KEYS.size() * 30
+	if phase == 0:
+		print("\n-- V による視点切替 (実キーを押して測る) --")
+		_player.set_active(false)
+		_vehicle.set_active(true)
+		_press(KEY_V, true)
+	elif phase == 10:
+		_press(KEY_V, false)
+	elif phase == 20:
+		_print_view("ビークル", _vehicle, _vehicle.cockpit_camera)
+		_vehicle.set_active(false)
+		_player.set_active(true)
+		_press(KEY_V, true)
+	elif phase == 30:
+		_press(KEY_V, false)
+	elif phase >= 40:
+		_print_view("ロボット", _player, _player.first_person_camera)
+		quit()
+		return
+	_stage += 1
+
+
+## JP: 判定は「コントローラの状態」と「ビューポートが実際に使うカメラ」の両方を見る。
+## 状態だけだとカメラの差し替え漏れを見逃す。
+func _print_view(label: String, body: Node, first: Camera3D) -> void:
+	var active_camera := root.get_camera_3d()
+	var ok: bool = body.is_first_person and active_camera == first
+	print("  %s: V を1回押した → 一人称フラグ %s / 使用カメラ %s  → %s" % [
+		label, body.is_first_person,
+		"一人称" if active_camera == first else str(active_camera),
+		"OK" if ok else "NG(切り替わっていない)"])
 
 
 func _press(key: Key, pressed: bool) -> void:

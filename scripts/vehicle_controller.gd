@@ -43,12 +43,17 @@ const LOOK_SPEED_DEG := 90.0
 @onready var camera_rig: Node3D = $CameraRig
 @onready var pitch_pivot: Node3D = $CameraRig/PitchPivot
 @onready var chase_camera: Camera3D = $CameraRig/PitchPivot/SpringArm3D/ChaseCamera
+## 操縦席(一人称)のカメラ。キャノピーの内側に置いてある。
+## JP: 箱の内側からは背面カリングでキャノピーが抜けるので、視界は塞がらない。
+@onready var cockpit_camera: Camera3D = $CameraRig/PitchPivot/CockpitCamera
 @onready var rotors: Node3D = $Body/Rotors
 
 var mode: Mode = Mode.GROUND
 var on_ground := false
 ## 操縦されているか。ロボットに乗り換えている間は false になり、その場に停まる。
 var active := false
+## 一人称(操縦席)から見ているか。ロボット側と同じく `V` で切り替える。
+var is_first_person := false
 
 ## ローターの回転角(見た目のみ)。
 var _rotor_spin := 0.0
@@ -62,11 +67,14 @@ func _ready() -> void:
 ## JP: 非アクティブのときは入力も物理も止め、その場に置いたままにする(SPEC.md 8.11)。
 func set_active(value: bool) -> void:
 	active = value
-	chase_camera.current = value
 	set_physics_process(value)
 	set_process(value)
 	set_process_unhandled_input(value)
-	if not value:
+	if value:
+		_apply_camera()
+	else:
+		chase_camera.current = false
+		cockpit_camera.current = false
 		velocity = Vector3.ZERO
 
 
@@ -98,6 +106,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed and not event.echo and UiState.accepts_input():
 		if event.physical_keycode == KEY_F:
 			toggle_mode()
+		elif event.physical_keycode == KEY_V:
+			toggle_view()
 		elif event.physical_keycode == KEY_C:
 			center_view()
 		elif event.physical_keycode == KEY_ESCAPE:
@@ -105,6 +115,19 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event is InputEventMouseButton and event.pressed and UiState.accepts_input():
 		# JP: メニューを開いている間は再キャプチャしない。ボタンが押せなくなるため。
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## 三人称(追従)⇔ 一人称(操縦席)を切り替える。
+## JP: ロボット側と同じ `V`。屋外の操作一覧に載せてあるのにビークルだけ未実装だった。
+func toggle_view() -> void:
+	is_first_person = not is_first_person
+	_apply_camera()
+
+
+## 現在の視点に合わせて有効なカメラを選ぶ。
+func _apply_camera() -> void:
+	cockpit_camera.current = is_first_person
+	chase_camera.current = not is_first_person
 
 
 ## 視点を正面に戻す。

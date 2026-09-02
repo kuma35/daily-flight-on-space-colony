@@ -131,3 +131,8 @@ spring_length = 9.0
 [node name="ChaseCamera" type="Camera3D" parent="CameraRig/PitchPivot/SpringArm3D"]
 near = 0.1
 far = 40000.0
+
+[node name="CockpitCamera" type="Camera3D" parent="CameraRig/PitchPivot"]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.05, -0.4)
+near = 0.1
+far = 40000.0
