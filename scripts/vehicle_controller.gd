@@ -75,6 +75,8 @@ func set_active(value: bool) -> void:
 	else:
 		chase_camera.current = false
 		cockpit_camera.current = false
+		# JP: 降りたあとは外から眺めることになるので、隠していたローターを戻す。
+		rotors.visible = true
 		velocity = Vector3.ZERO
 
 
@@ -128,6 +130,9 @@ func toggle_view() -> void:
 func _apply_camera() -> void:
 	cockpit_camera.current = is_first_person
 	chase_camera.current = not is_first_person
+	# JP: ローターは機体の周りを公転しているので、一人称だと正面を横切って邪魔になる。
+	# 当面は一人称のあいだ丸ごと消す(SPEC.md 8.23)。
+	rotors.visible = not is_first_person
 
 
 ## 視点を正面に戻す。
