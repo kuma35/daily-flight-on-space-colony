@@ -46,6 +46,7 @@ const LOOK_SPEED_DEG := 90.0
 ## 操縦席(一人称)のカメラ。キャノピーの内側に置いてある。
 ## JP: 箱の内側からは背面カリングでキャノピーが抜けるので、視界は塞がらない。
 @onready var cockpit_camera: Camera3D = $CameraRig/PitchPivot/CockpitCamera
+@onready var body: Node3D = $Body
 @onready var rotors: Node3D = $Body/Rotors
 
 var mode: Mode = Mode.GROUND
@@ -75,8 +76,8 @@ func set_active(value: bool) -> void:
 	else:
 		chase_camera.current = false
 		cockpit_camera.current = false
-		# JP: 降りたあとは外から眺めることになるので、隠していたローターを戻す。
-		rotors.visible = true
+		# JP: 降りたあとは外から眺めることになるので、隠していた車体を戻す。
+		body.visible = true
 		velocity = Vector3.ZERO
 
 
@@ -130,9 +131,9 @@ func toggle_view() -> void:
 func _apply_camera() -> void:
 	cockpit_camera.current = is_first_person
 	chase_camera.current = not is_first_person
-	# JP: ローターは機体の周りを公転しているので、一人称だと正面を横切って邪魔になる。
-	# 当面は一人称のあいだ丸ごと消す(SPEC.md 8.23)。
-	rotors.visible = not is_first_person
+	# JP: 一人称のあいだは車体を丸ごと消す。キャノピーやローターが視界に入って
+	# 邪魔になるため(SPEC.md 8.23)。当たり判定とカメラは Body の外なので影響しない。
+	body.visible = not is_first_person
 
 
 ## 視点を正面に戻す。
