@@ -4,7 +4,7 @@ extends Node
 ## JP: 自転する円筒の内部にいる物体が受ける見かけの加速度(遠心力とコリオリ力)を求める。
 ## 状態は持たず計算だけを行う Autoload シングルトン。見た目の処理も持たない。
 ##
-## 座標系は SPEC.md 8.3 の通り:
+## 座標系は CLAUDE.md 8.3 の通り:
 ##   - 円筒軸は X 方向。内壁部は x ∈ [-15000, +15000]
 ##   - 断面は YZ 平面。内壁は r = 3000
 ##   - 「上」は中心軸の向き。部屋の足元は (0, 0, -3000) 付近
@@ -18,7 +18,7 @@ const SURFACE_GRAVITY := 9.81
 ## 角速度(rad/s)。sqrt(SURFACE_GRAVITY / RADIUS) = 0.057184
 const OMEGA := 0.05718445
 ## 角速度ベクトルの向き。
-## JP: 太陽は +X 側にあるものとし、そこから見て時計回りになる向きを取る(SPEC.md 8.3)。
+## JP: 太陽は +X 側にあるものとし、そこから見て時計回りになる向きを取る(CLAUDE.md 8.3)。
 const AXIS := Vector3(-1.0, 0.0, 0.0)
 ## 角速度ベクトル Ω。
 const SPIN := Vector3(-OMEGA, 0.0, 0.0)
@@ -76,7 +76,7 @@ func spinward_at(pos: Vector3) -> Vector3:
 
 ## 回転座標系での見かけの加速度(m/s^2)。
 ## JP: 遠心力は位置だけ、コリオリ力は速度だけで決まる。
-## SPEC.md 8.3 の a = ω^2 * r_perp + (-2 * Ω × v) をそのまま実装している。
+## CLAUDE.md 8.3 の a = ω^2 * r_perp + (-2 * Ω × v) をそのまま実装している。
 func acceleration_at(pos: Vector3, vel: Vector3) -> Vector3:
 	var centrifugal := radial_at(pos) * (OMEGA * OMEGA)
 	var coriolis := SPIN.cross(vel) * -2.0
@@ -124,7 +124,7 @@ func align_to_up(node: Node3D, up: Vector3) -> void:
 ## 内壁を突き抜けないよう押し戻す。接地していれば true を返す。
 ##
 ## JP: 内壁は 18.8km x 30km ある。この全面に ConcavePolygonShape3D を持たせるのは無駄なので、
-## 地面との当たり判定だけは数式で解く(SPEC.md 8.7)。建物・橋などは通常のコライダを持つ。
+## 地面との当たり判定だけは数式で解く(CLAUDE.md 8.7)。建物・橋などは通常のコライダを持つ。
 ## ground_offset は「原点から足元までの距離」。ロボットは原点が足元なので 0。
 func constrain_to_shell(body: CharacterBody3D, ground_offset := 0.0) -> bool:
 	_constrain_axial(body)
@@ -155,7 +155,7 @@ func is_land(angle_deg: float) -> bool:
 ##
 ## JP: 地面との当たり判定を数式で解いている都合上、放っておくと採光窓セクタの
 ## 水面も陸地と同じように歩けてしまう。そこで採光窓セクタに入れるのは
-## 橋の幅(x = BRIDGE_AXIAL ± BRIDGE_HALF_WIDTH)の中だけに限る(SPEC.md 8.9)。
+## 橋の幅(x = BRIDGE_AXIAL ± BRIDGE_HALF_WIDTH)の中だけに限る(CLAUDE.md 8.9)。
 ##
 ## 押し戻す向きは、補正量の小さいほうを選ぶ。こうすると
 ##   - 橋の上から横へ外れた → 橋へ戻される
@@ -198,7 +198,7 @@ func _angle_difference_deg(a: float, b: float) -> float:
 
 
 ## 軸方向を内壁部の範囲に留める。
-## JP: 両端のベイブロックは Phase 3 では作らないので、そこで止める(SPEC.md 8.2)。
+## JP: 両端のベイブロックは Phase 3 では作らないので、そこで止める(CLAUDE.md 8.2)。
 func _constrain_axial(body: CharacterBody3D) -> void:
 	var half := LENGTH * 0.5
 	var x := body.global_position.x
@@ -209,7 +209,7 @@ func _constrain_axial(body: CharacterBody3D) -> void:
 
 
 ## 円周方向の角度(度)。-Z を 0 度とし、スピンワード方向を正とする。
-## JP: セクタの割り当て(SPEC.md 8.7)を求めるのに使う。
+## JP: セクタの割り当て(CLAUDE.md 8.7)を求めるのに使う。
 func angle_deg_at(pos: Vector3) -> float:
 	# JP: 足元 (0,0,-3000) が 0 度。そこからスピンワード(-Y)へ進むと正になるよう取る。
 	return rad_to_deg(atan2(-pos.y, -pos.z))

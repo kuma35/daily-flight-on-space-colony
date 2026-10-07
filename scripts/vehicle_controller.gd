@@ -1,7 +1,7 @@
 extends CharacterBody3D
 ## コロニー内を移動するビークル。
 ##
-## JP: 地上では車輪で走り、空中ではドローンのように飛ぶ二態(SPEC.md 8.10)。
+## JP: 地上では車輪で走り、空中ではドローンのように飛ぶ二態(CLAUDE.md 8.10)。
 ## 操作系はロボットと揃えてある(↑↓ で前後、←→ で旋回、マウスは見回し専用)。
 ##
 ## Godot の VehicleBody3D は Y-up 前提が強く、向きの変わる重力に載せにくいので使わない。
@@ -65,7 +65,7 @@ func _ready() -> void:
 
 
 ## 操縦の対象にするかどうか。
-## JP: 非アクティブのときは入力も物理も止め、その場に置いたままにする(SPEC.md 8.11)。
+## JP: 非アクティブのときは入力も物理も止め、その場に置いたままにする(CLAUDE.md 8.11)。
 func set_active(value: bool) -> void:
 	active = value
 	set_physics_process(value)
@@ -132,7 +132,7 @@ func _apply_camera() -> void:
 	cockpit_camera.current = is_first_person
 	chase_camera.current = not is_first_person
 	# JP: 一人称のあいだは車体を丸ごと消す。キャノピーやローターが視界に入って
-	# 邪魔になるため(SPEC.md 8.23)。当たり判定とカメラは Body の外なので影響しない。
+	# 邪魔になるため(CLAUDE.md 8.23)。当たり判定とカメラは Body の外なので影響しない。
 	body.visible = not is_first_person
 
 
@@ -198,7 +198,7 @@ func _physics_process(delta: float) -> void:
 
 	if GravityState.source == GravityState.Source.COLONY:
 		on_ground = ColonyPhysics.constrain_to_shell(self) or is_on_floor()
-		# JP: 走行中は河を渡れない。飛行中は自由(SPEC.md 8.9)。
+		# JP: 走行中は河を渡れない。飛行中は自由(CLAUDE.md 8.9)。
 		if mode == Mode.GROUND:
 			ColonyPhysics.constrain_to_land(self)
 	else:
@@ -232,7 +232,7 @@ func _process_ground(delta: float, up: Vector3) -> void:
 ## ドローン飛行。
 ## JP: ホバリングは自動で、遠心力ぶんの推力を常に出している。
 ## **コリオリは打ち消さない。** 上昇するとスピンワードへ流され、円周を高速で回ると
-## 重さが変わる。これを体感させるのが Phase 3 の狙いなので、自動補正は入れない(SPEC.md 8.10)。
+## 重さが変わる。これを体感させるのが Phase 3 の狙いなので、自動補正は入れない(CLAUDE.md 8.10)。
 func _process_drone(delta: float, up: Vector3) -> void:
 	_turn(delta, DRONE_TURN_DEG)
 

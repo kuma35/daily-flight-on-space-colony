@@ -113,7 +113,7 @@ done)"
 	echo
 	echo "## 含まれていないもの"
 	echo
-	echo "開発用のドキュメント(\`SPEC.md\`)と git 履歴は含まない。"
+	echo "開発用のドキュメント(\`CLAUDE.md\`)と git 履歴は含まない。"
 	echo "仕様や判断の経緯は元リポジトリを参照。"
 } > "${DEST}/README.md"
 
@@ -137,4 +137,4 @@ rm -rf "${DEST}/.godot"
 
 echo "作成しました: ${DEST}"
 echo "起動: ${GODOT} --path ${DEST}"
-echo "SPEC.md の「10.1 成果スナップショット」の表に ${PHASE} / ${TODAY} / ${COMMIT} を追記してください。"
+echo "CLAUDE.md の「10.1 成果スナップショット」の表に ${PHASE} / ${TODAY} / ${COMMIT} を追記してください。"

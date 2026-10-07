@@ -2,7 +2,7 @@ extends Node3D
 ## 屋外(コロニー内部)シーンのルート。
 ##
 ## JP: このシーンでは重力が回転由来になることを宣言し、ロボットとビークルの
-## 乗り換えを取り持つ(SPEC.md 8.11)。シーン側が自分で重力ソースを名乗ることで、
+## 乗り換えを取り持つ(CLAUDE.md 8.11)。シーン側が自分で重力ソースを名乗ることで、
 ## colony.tscn を単体で起動しても正しい重力で動く(開発中の確認に効く)。
 
 ## 降りたときにビークルの横へ立たせる距離(m)。
@@ -47,7 +47,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 
 ## 屋外へ出たときの状態を作る。部屋の上空に、ビークルに乗って浮いた状態で現れる。
-## JP: 出口を描かない代わりに、外へ出た瞬間から探検を始められるようにする(SPEC.md 8.13)。
+## JP: 出口を描かない代わりに、外へ出た瞬間から探検を始められるようにする(CLAUDE.md 8.13)。
 func spawn_in_vehicle(spawn: Transform3D) -> void:
 	vehicle.global_transform = spawn
 	vehicle.velocity = Vector3.ZERO
@@ -82,7 +82,7 @@ func _set_riding(value: bool) -> void:
 
 
 ## 初期位置に戻す(メニューの「初期位置に戻す」から呼ばれる)。
-## JP: 屋外の初期位置は「部屋の上空にビークルで浮いている」状態(SPEC.md 8.13)。
+## JP: 屋外の初期位置は「部屋の上空にビークルで浮いている」状態(CLAUDE.md 8.13)。
 ## ロボットで降りていた場合もビークルに乗り直す。
 func reset_to_start() -> void:
 	spawn_in_vehicle(ColonyPhysics.surface_transform(
