@@ -1,5 +1,5 @@
 extends SceneTree
-## JP: colony_physics.gd の数値が CLAUDE.md 8.3 の表と合うか確かめる使い捨てスクリプト。
+## JP: colony_physics.gd の数値が SPEC.md 8.3 の表と合うか確かめる使い捨てスクリプト。
 ## godot4 --headless --script res://tools/checks/physics_check.gd --path .
 
 func _initialize() -> void:

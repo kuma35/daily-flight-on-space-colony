@@ -6,7 +6,7 @@ extends Node
 ## 屋内(FIXED)は Phase 1 からのデバッグ機能そのままで、キー入力で重力ベクトルを切り替える。
 ## 屋外(COLONY)は場所ごとに重力の向きも強さも変わるので、定数では表せない。
 ## そこで利用側は gravity_vector を直接見るのではなく get_acceleration() / get_up() を
-## 呼ぶようにし、屋内・屋外で同じコントローラが使えるようにしている(CLAUDE.md 8.5)。
+## 呼ぶようにし、屋内・屋外で同じコントローラが使えるようにしている(SPEC.md 8.5)。
 
 signal gravity_changed(gravity_vector: Vector3)
 
