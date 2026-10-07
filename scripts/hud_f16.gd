@@ -1,0 +1,308 @@
+@tool
+extends Control
+## F-16 style head-up display, drawn in 2D over the 3D view.
+##
+## JP: F-16 の HUD を参考にした飛行用の HUD(AIRCRAFT.md)。描くだけで、値は外から入れる。
+## どう動かすか(どの値をどう計算して入れるか)はフライトモデルを作るときに決める。
+##
+## 入力はすべて SI(m/s・m・度)で受け取り、表示の単位は `units` で切り替える。
+## 既定は F-16 と同じノット・フィート。色は `color_preset` で緑・アンバー・赤・任意色から選ぶ。
+##
+## 表示するもの:
+## - 速度テープ(左)。下に `C`(較正対気速度の意。今は区別していない)
+## - 高度テープ(右)。**電波高度**のみ(コロニーでは気圧高度は模擬しない)。下に `R`
+## - 方位テープ(上)。磁気方位は無いので、電波標識による方位を想定した値を入れる
+## - ピッチスケール。正は実線、負は破線で外端が下がる。速度ベクトルを中心に左右に並ぶ
+## - ベロシティベクタ(FPM、飛行経路マーカー)。機軸から見た速度の向き
+## - ボアサイト(機軸の十字)
+## - バンク角スケール(下)
+## - G・最大G・マッハ・モード表示(左)
+##
+## ピッチスケールと速度ベクトルは景色と重なるように、3D カメラと同じ透視投影
+## (縦の画角 `vertical_fov_deg` と tan)で置く。カメラの FOV を変えたらここも合わせる。
+## そのためボアサイト(機軸)は**画面の中央**、つまりカメラの正面に置く。HUD の枠は
+## ボアサイトが枠の上寄りに来るようにずらす(F-16 と同じく速度ベクトルが通常その下に来るため)。
+
+enum Units { IMPERIAL, METRIC }
+## 線と文字の色。CUSTOM のときは `custom_color` を使う。
+enum ColorPreset { GREEN, AMBER, RED, CUSTOM }
+
+const PRESET_COLORS := {
+	ColorPreset.GREEN: Color(0.35, 1.0, 0.5, 0.95),
+	ColorPreset.AMBER: Color(1.0, 0.75, 0.2, 0.95),
+	ColorPreset.RED: Color(1.0, 0.3, 0.25, 0.95),
+}
+
+const MS_TO_KT := 1.943844
+const M_TO_FT := 3.280840
+const MS_TO_KMH := 3.6
+
+@export var units: Units = Units.IMPERIAL
+@export var color_preset: ColorPreset = ColorPreset.GREEN
+@export var custom_color := Color(1.0, 1.0, 1.0, 0.95)
+## 3D カメラの縦の画角(度)。ピッチスケールの間隔をこれに合わせる。
+@export var vertical_fov_deg := 70.0
+## HUD の枠の大きさ。画面の短辺に対する割合。
+@export_range(0.3, 1.0) var hud_scale := 0.75
+
+@export_group("Flight data (SI)")
+## 対気速度 (m/s)。
+@export var airspeed := 120.0
+## 電波高度 (m)。地面(内壁)からの高さ。
+@export var radar_altitude := 300.0
+## 方位 (度, 0〜360)。
+@export var heading_deg := 0.0
+## ピッチ角 (度, 機首上げが正)。
+@export var pitch_deg := 0.0
+## ロール角 (度, 右翼下げが正)。
+@export var roll_deg := 0.0
+## 機軸(ボアサイト)から見た速度ベクトルの向き (度)。x は右、y は上が正。
+@export var fpm_offset_deg := Vector2(0, -3)
+@export var g_load := 1.0
+@export var max_g := 1.0
+@export var mach := 0.35
+@export var mode_text := "NAV"
+
+var _font: Font
+var hud_color := Color()  # 今描いている色。color_preset から決める
+var _s := 0.0          # HUD の枠の一辺 (px)
+var _rect := Rect2()   # HUD の枠
+var _bore := Vector2() # ボアサイトの位置
+var _focal := 1.0      # 投影の焦点距離 (px)。角度 a の点は中央から focal * tan(a) 離れる
+var _lw := 2.0         # 線の太さ
+var _fs := 16          # 文字の大きさ
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
+func _process(_delta: float) -> void:
+	queue_redraw()
+
+
+func _draw() -> void:
+	_font = get_theme_default_font()
+	hud_color = PRESET_COLORS.get(color_preset, custom_color)
+	_s = minf(size.x, size.y) * hud_scale
+	# ボアサイトは画面の中央(カメラの正面)。枠はボアサイトが上から 42% の位置に来るよう置く。
+	_bore = size * 0.5
+	_rect = Rect2(Vector2(_bore.x - _s * 0.5, _bore.y - _s * 0.42), Vector2(_s, _s))
+	_focal = size.y * 0.5 / tan(deg_to_rad(vertical_fov_deg) * 0.5)
+	_lw = maxf(1.5, _s / 420.0)
+	_fs = int(maxf(11.0, _s / 42.0))
+
+	var fpm := _fpm_position()
+	_draw_pitch_ladder(fpm)
+	_draw_boresight()
+	_draw_fpm(fpm)
+	_draw_speed_tape()
+	_draw_altitude_tape()
+	_draw_heading_tape()
+	_draw_bank_scale()
+	_draw_data_block()
+
+
+# --- ピッチスケールと速度ベクトル -----------------------------------------
+
+func _fpm_position() -> Vector2:
+	var p := _bore + Vector2(_project(fpm_offset_deg.x), -_project(fpm_offset_deg.y))
+	# JP: 枠からはみ出す場合は枠の内側に留める(F-16 では留めた上で X を重ねる。未実装)。
+	var inner := _rect.grow(-_s * 0.06)
+	return p.clamp(inner.position, inner.end)
+
+
+func _draw_pitch_ladder(fpm: Vector2) -> void:
+	var roll := deg_to_rad(roll_deg)
+	# ピッチスケールは速度ベクトルを左右の中心にして並ぶ。回転後の座標系での x を求める。
+	var center_x := (fpm - _bore).rotated(roll).x
+	var gap := _s * 0.05
+	var w := _s * 0.11
+	var tip := _s * 0.02
+	# 描いてよい範囲。左右のテープの内側、方位テープの下からバンク角スケールの上まで。
+	var clip := Rect2(_rect.position + Vector2(_s * 0.24, _s * 0.1), Vector2(_s * 0.52, _s * 0.72))
+
+	draw_set_transform(_bore, -roll)
+	for a in range(-90, 91, 5):
+		if absf(a - pitch_deg) > 80.0:
+			continue
+		var y := -_project(a - pitch_deg)
+		var mid := Vector2(center_x, y)
+		# JP: 線の両端が範囲に収まるものだけ描く(テープに重なって読みにくくなるため)。
+		var reach := Vector2(gap + w + _s * 0.05, 0)
+		if not (clip.has_point(_bore + (mid - reach).rotated(-roll)) and clip.has_point(_bore + (mid + reach).rotated(-roll))):
+			continue
+		if a == 0:
+			for side in [-1.0, 1.0]:
+				draw_line(mid + Vector2(gap * side, 0), mid + Vector2((gap + w * 2.2) * side, 0), hud_color, _lw, true)
+			continue
+		var drop := 0.0
+		if a < 0:
+			# JP: 負のピッチは外端が下がる(角度の半分だけ傾ける)。背面でも上下を見分けるため。
+			drop = w * tan(deg_to_rad(absf(a) * 0.5))
+		for side in [-1.0, 1.0]:
+			var inner := mid + Vector2(gap * side, 0)
+			var outer := mid + Vector2((gap + w) * side, drop)
+			if a > 0:
+				draw_line(inner, outer, hud_color, _lw, true)
+				# 外端の爪は水平線の方(下)を向く。
+				draw_line(outer, outer + Vector2(0, tip), hud_color, _lw, true)
+			else:
+				draw_dashed_line(inner, outer, hud_color, _lw, _s * 0.018, true, true)
+				draw_line(outer, outer - Vector2(0, tip), hud_color, _lw, true)
+			var label_pos := outer + Vector2(side * _s * 0.035, 0)
+			_text(label_pos, str(absi(a)), HORIZONTAL_ALIGNMENT_CENTER)
+	draw_set_transform(Vector2.ZERO, 0.0)
+
+
+func _draw_boresight() -> void:
+	var r := _s * 0.018
+	draw_line(_bore + Vector2(-r, 0), _bore + Vector2(r, 0), hud_color, _lw, true)
+	draw_line(_bore + Vector2(0, -r), _bore + Vector2(0, r), hud_color, _lw, true)
+
+
+func _draw_fpm(p: Vector2) -> void:
+	var r := _s * 0.016
+	draw_arc(p, r, 0.0, TAU, 20, hud_color, _lw, true)
+	draw_line(p + Vector2(r, 0), p + Vector2(r * 2.4, 0), hud_color, _lw, true)
+	draw_line(p - Vector2(r, 0), p - Vector2(r * 2.4, 0), hud_color, _lw, true)
+	draw_line(p - Vector2(0, r), p - Vector2(0, r * 1.9), hud_color, _lw, true)
+
+
+# --- テープ -----------------------------------------------------------------
+
+func _draw_speed_tape() -> void:
+	var value: float
+	var minor: float
+	var major: float
+	var span: float
+	if units == Units.IMPERIAL:
+		value = airspeed * MS_TO_KT
+		minor = 10.0
+		major = 50.0
+		span = 120.0
+	else:
+		value = airspeed * MS_TO_KMH
+		minor = 20.0
+		major = 100.0
+		span = 240.0
+	var x := _rect.position.x + _s * 0.17
+	_draw_tape(Vector2(x, _rect.position.y + _s * 0.5), value, minor, major, span, -1.0)
+	_text(Vector2(x - _s * 0.05, _rect.position.y + _s * 0.78), "C", HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _draw_altitude_tape() -> void:
+	var value: float
+	var minor: float
+	var major: float
+	var span: float
+	if units == Units.IMPERIAL:
+		value = radar_altitude * M_TO_FT
+		minor = 100.0
+		major = 500.0
+		span = 1200.0
+	else:
+		value = radar_altitude
+		minor = 50.0
+		major = 200.0
+		span = 480.0
+	var x := _rect.end.x - _s * 0.17
+	_draw_tape(Vector2(x, _rect.position.y + _s * 0.5), value, minor, major, span, 1.0)
+	_text(Vector2(x + _s * 0.05, _rect.position.y + _s * 0.78), "R", HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## 縦の目盛りテープ。anchor は目盛り線の付け根の中央。outward は数字を置く側(-1 左, 1 右)。
+## 目盛りは中央へ向けて伸び、現在値は外側の箱に出す。
+func _draw_tape(anchor: Vector2, value: float, minor: float, major: float, span: float, outward: float) -> void:
+	var height := _s * 0.42
+	var px_per_unit := height / span
+	var box_h := _fs * 1.6
+	var first := floorf((value - span * 0.5) / minor) * minor
+	var v := first
+	while v <= value + span * 0.5:
+		var y := anchor.y - (v - value) * px_per_unit
+		if absf(y - anchor.y) <= height * 0.5 and v >= 0.0:
+			var is_major := is_zero_approx(fmod(v, major))
+			var tick_len := _s * (0.025 if is_major else 0.014)
+			draw_line(Vector2(anchor.x, y), Vector2(anchor.x - outward * tick_len, y), hud_color, _lw, true)
+			# 箱に隠れる数字は描かない。
+			if is_major and absf(y - anchor.y) > box_h * 0.8:
+				_text(Vector2(anchor.x + outward * _s * 0.045, y), str(int(v)), HORIZONTAL_ALIGNMENT_CENTER)
+		v += minor
+	# 現在値の箱と、目盛りを指す三角。
+	var box_w := _s * 0.085
+	var box_center := Vector2(anchor.x + outward * (_s * 0.012 + box_w * 0.5), anchor.y)
+	var box := Rect2(box_center - Vector2(box_w, box_h) * 0.5, Vector2(box_w, box_h))
+	draw_rect(box, hud_color, false, _lw, true)
+	draw_line(Vector2(anchor.x, anchor.y), Vector2(anchor.x + outward * _s * 0.012, anchor.y - _s * 0.008), hud_color, _lw, true)
+	draw_line(Vector2(anchor.x, anchor.y), Vector2(anchor.x + outward * _s * 0.012, anchor.y + _s * 0.008), hud_color, _lw, true)
+	_text(box_center, str(int(round(value))), HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _draw_heading_tape() -> void:
+	var y := _rect.position.y + _s * 0.06
+	var half_w := _s * 0.2
+	var span := 50.0
+	var px_per_deg := half_w * 2.0 / span
+	var first := floorf((heading_deg - span * 0.5) / 5.0) * 5.0
+	var h := first
+	while h <= heading_deg + span * 0.5:
+		var x := size.x * 0.5 + (h - heading_deg) * px_per_deg
+		if absf(x - size.x * 0.5) <= half_w:
+			var is_major := is_zero_approx(fmod(h, 10.0))
+			var tick_len := _s * (0.02 if is_major else 0.011)
+			draw_line(Vector2(x, y), Vector2(x, y + tick_len), hud_color, _lw, true)
+			if is_major:
+				var label := int(round(fposmod(h, 360.0) / 10.0)) % 36
+				_text(Vector2(x, y - _fs * 0.7), "%02d" % label, HORIZONTAL_ALIGNMENT_CENTER)
+		h += 5.0
+	# 中央の指標(下から上を指す三角)。
+	var c := Vector2(size.x * 0.5, y + _s * 0.035)
+	draw_line(c, c + Vector2(-_s * 0.01, _s * 0.015), hud_color, _lw, true)
+	draw_line(c, c + Vector2(_s * 0.01, _s * 0.015), hud_color, _lw, true)
+
+
+func _draw_bank_scale() -> void:
+	var center := Vector2(size.x * 0.5, _rect.end.y - _s * 0.2)
+	var r := _s * 0.11
+	for a in [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60]:
+		# 画面の角度は +X から時計回り。真下が 90 度。
+		var dir := Vector2.RIGHT.rotated(deg_to_rad(90.0 + a))
+		var tick_len := _s * (0.025 if a % 30 == 0 else 0.014)
+		draw_line(center + dir * r, center + dir * (r + tick_len), hud_color, _lw, true)
+	# 指針は「地面の方向」を指す。ピッチスケールと同じ向きに回るので、右へ傾くと右へ動く。
+	var p_dir := Vector2.RIGHT.rotated(deg_to_rad(90.0 - roll_deg))
+	var p := center + p_dir * (r - _s * 0.005)
+	var side := p_dir.orthogonal() * _s * 0.01
+	draw_line(p, p - p_dir * _s * 0.02 + side, hud_color, _lw, true)
+	draw_line(p, p - p_dir * _s * 0.02 - side, hud_color, _lw, true)
+
+
+func _draw_data_block() -> void:
+	var left := _rect.position.x + _s * 0.06
+	# G は速度テープの上。
+	_text(Vector2(left, _rect.position.y + _s * 0.2), "%.1f" % g_load, HORIZONTAL_ALIGNMENT_LEFT)
+	var y := _rect.position.y + _s * 0.84
+	var step := _fs * 1.3
+	_text(Vector2(left, y), mode_text, HORIZONTAL_ALIGNMENT_LEFT)
+	_text(Vector2(left, y + step), "%.2f" % mach, HORIZONTAL_ALIGNMENT_LEFT)
+	_text(Vector2(left, y + step * 2.0), "%.1f" % max_g, HORIZONTAL_ALIGNMENT_LEFT)
+
+
+## 機軸から角度 deg だけ離れた方向が、画面の中央から何 px 離れて見えるか。
+func _project(deg: float) -> float:
+	return _focal * tan(deg_to_rad(deg))
+
+
+# --- 文字 -------------------------------------------------------------------
+
+## pos を基準に文字を置く。縦は pos.y が文字の中心になるように合わせる。
+func _text(pos: Vector2, text: String, align: HorizontalAlignment) -> void:
+	var w := _font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, _fs).x
+	var x := pos.x
+	if align == HORIZONTAL_ALIGNMENT_CENTER:
+		x -= w * 0.5
+	elif align == HORIZONTAL_ALIGNMENT_RIGHT:
+		x -= w
+	var baseline := pos.y + (_font.get_ascent(_fs) - _font.get_descent(_fs)) * 0.5
+	draw_string(_font, Vector2(x, baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1, _fs, hud_color)
