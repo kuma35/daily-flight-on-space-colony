@@ -4,7 +4,7 @@ extends SceneTree
 ##
 ##   DISPLAY=:0 godot4 --path . --script res://tools/checks/render_check.gd --resolution 800x500
 ##
-## SPEC.md 8.22 の「巻き順が逆で内壁がまるごと消える」を検出するために置いた。
+## 元プロジェクトの SPEC.md 8.22 の「巻き順が逆で内壁がまるごと消える」を検出するために置いた。
 ## 頂点カラーやマテリアルを読むだけでは表裏の誤りは分からず、描いてみるしかない。
 
 ## 出力する PNG の置き場所。空文字なら保存しない。
@@ -87,7 +87,7 @@ func _report() -> void:
 		])
 	if not _shots.all(func(s): return s["ok"]):
 		print("  無彩色に近い灰色なら、内壁が描かれず背景と霧だけが見えている。")
-		print("  マテリアルの cull_mode を CULL_DISABLED にして映るなら巻き順が逆(SPEC.md 8.22)。")
+		print("  マテリアルの cull_mode を CULL_DISABLED にして映るなら巻き順が逆(元プロジェクトの SPEC.md 8.22)。")
 	if SHOT_PATH != "":
 		print("  1枚目のスクリーンショット: %s" % ProjectSettings.globalize_path(SHOT_PATH))
 

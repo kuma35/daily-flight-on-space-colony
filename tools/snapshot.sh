@@ -3,16 +3,17 @@
 #
 # JP: 起動に必要なファイルだけをリリース用フォルダにコピーし、版の情報と操作一覧を
 #     書いた README.md を生成して、単体で起動できることを確認する。
-#     フェイズ終了ごと(または大きな区切りと判断したとき)に実行する。
+#     ユーザーが希望したときに実行する。
 #
 # 使い方: tools/snapshot.sh [-f] <フェイズ名> [一行説明]
-#   例:   tools/snapshot.sh phase2 "昼夜サイクルを追加"
+#   例:   tools/snapshot.sh hud-f16 "F-16 風 HUD を追加"
 #
 # -f を付けると上書き等の確認を省く(端末以外から実行する場合に必要)。
 
 set -euo pipefail
 
-RELEASE_ROOT="${HOME}/work/daily-life-on-space-colony-releases"
+# 元プロジェクト(daily-life-on-space-colony)の保存先とは分ける。同名のフェイズを上書きしないため。
+RELEASE_ROOT="${HOME}/work/daily-flight-on-space-colony-releases"
 GODOT="${GODOT:-godot4}"
 # 起動に必要なものだけ。ドキュメントと git 履歴は含めない。
 TARGETS=(project.godot scenes scripts)
@@ -22,7 +23,7 @@ FORCE=0
 usage() {
 	cat >&2 <<'USAGE'
 使い方: tools/snapshot.sh [-f] <フェイズ名> [一行説明]
-  例:   tools/snapshot.sh phase2 "昼夜サイクルを追加"
+  例:   tools/snapshot.sh hud-f16 "F-16 風 HUD を追加"
 
   -f  上書き等の確認を省く
 USAGE
@@ -86,7 +87,7 @@ CONTROLS="$(for f in scenes/help_ui.tscn scenes/help_ui_colony.tscn; do
 done)"
 
 {
-	echo "# daily-life-on-space-colony — ${PHASE} スナップショット"
+	echo "# daily-flight-on-space-colony — ${PHASE} スナップショット"
 	echo
 	echo "${PHASE} 完了時点の、そのまま起動できる状態を保存したもの。"
 	[ -n "$SUMMARY" ] && { echo; echo "${SUMMARY}"; }
@@ -137,4 +138,4 @@ rm -rf "${DEST}/.godot"
 
 echo "作成しました: ${DEST}"
 echo "起動: ${GODOT} --path ${DEST}"
-echo "CLAUDE.md の「10.1 成果スナップショット」の表に ${PHASE} / ${TODAY} / ${COMMIT} を追記してください。"
+echo "CLAUDE.md の「成果スナップショット」の表に ${PHASE} / ${TODAY} / ${COMMIT} を追記してください。"

@@ -3,7 +3,7 @@ extends RefCounted
 ##
 ## JP: 時刻ごとの光のキーフレームと、その補間。
 ## 屋内(sky_lighting.gd)と屋外(colony_lighting.gd)で同じ色調を使うために切り出した。
-## Phase 2 で調整した色をそのまま持ってきている(SPEC.md 7.5)。
+## Phase 2 で調整した色をそのまま持ってきている(元プロジェクトの SPEC.md 7.5)。
 ##
 ## class_name は付けない。グローバルクラスのキャッシュが未生成の初回起動で
 ## パースエラーになることがあるため、利用側は preload して使う。

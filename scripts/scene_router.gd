@@ -2,7 +2,7 @@ extends Node
 ## 屋内と屋外のシーンを行き来する Autoload シングルトン。
 ##
 ## JP: 部屋(main.tscn)とコロニー内部(colony.tscn)は別シーンで、ドアで切り替える
-## (SPEC.md 8.13)。TimeState / GravityState / ColonyPhysics は Autoload なので、
+## (元プロジェクトの SPEC.md 8.13)。TimeState / GravityState / ColonyPhysics は Autoload なので、
 ## 時刻はシーンをまたいで保たれる。
 ##
 ## 暗転用の CanvasLayer は自分で持つ。Autoload なのでシーンが入れ替わっても消えない。

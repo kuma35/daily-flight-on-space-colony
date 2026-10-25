@@ -316,7 +316,7 @@ func _fin(node_name: String, outline: Array, thickness: float, pos: Vector3, mat
 
 ## 凸多角形を y 方向に厚み thickness で押し出す。side = -1 で x を反転した鏡像を作る。
 ## JP: 鏡像にすると頂点の回る向きが逆になり、面の表裏(巻き順)が反転して消える
-## (SPEC.md 8.22)。符号付き面積で向きをそろえてから三角形を張る。
+## (元プロジェクトの SPEC.md 8.22)。符号付き面積で向きをそろえてから三角形を張る。
 func _extrude(st: SurfaceTool, outline: Array, thickness: float, side: float) -> void:
 	var pts: Array[Vector2] = []
 	for p in outline:

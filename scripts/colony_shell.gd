@@ -2,7 +2,7 @@ extends Node3D
 ## Generates the colony inner wall.
 ##
 ## JP: 半径3000m・長さ30kmの円筒の内側を、60度ずつ6枚のセクタメッシュとして生成する。
-## 陸地3枚と採光窓3枚が交互に並ぶ(SPEC.md 8.7)。
+## 陸地3枚と採光窓3枚が交互に並ぶ(元プロジェクトの SPEC.md 8.7)。
 ##
 ## 手置きせずスクリプトで作るのは Phase 2 の colony_view.gd と同じ方針。
 ## 当たり判定は持たせない。地面との接触は ColonyPhysics.constrain_to_shell() が数式で解く。
@@ -100,7 +100,7 @@ func _build_sector_mesh(index: int, is_land: bool) -> ArrayMesh:
 			var v2 := v0 + stride
 			var v3 := v2 + 1
 			# JP: 内側(中心軸の側)から見て表になる向きに張る。逆に張ると
-			# 背面カリングで内壁がまるごと消え、背景の霧だけが見える(SPEC.md 8.22)。
+			# 背面カリングで内壁がまるごと消え、背景の霧だけが見える(元プロジェクトの SPEC.md 8.22)。
 			indices.append_array([v0, v1, v2, v1, v3, v2])
 
 	var arrays := []
@@ -126,7 +126,7 @@ func _surface_color(deg: float, axial: float, is_land: bool) -> Color:
 		return Color(0.20, 0.33, 0.15).lerp(Color(0.42, 0.55, 0.24), n)
 	# JP: 採光窓(河)は暫定で空色にしてある。陸地と一目で区別できることを優先した。
 	# 実際の色はミラーの構造と河の構造(水深・流れ・向こうに透ける採光窓)で決まるので、
-	# 詰めるのは今後の課題(SPEC.md 9章)。
+	# 詰めるのは今後の課題(元プロジェクトの SPEC.md 9章)。
 	return Color(0.35, 0.60, 0.88).lerp(Color(0.55, 0.78, 0.97), n)
 
 
@@ -305,7 +305,7 @@ func _surface_transform(pos: Vector3, axial_size: float, circum_size: float) -> 
 # colony_view.gd と同じインターフェイスに揃えてあるので、駆動側は共通にできる。
 
 ## 採光窓の明るさを設定する。intensity はミラーが開いている度合い (0.0〜1.0)。
-## JP: 昼夜はミラーの開閉で作られる(SPEC.md 7.3)ので、夜は窓の光が消える。
+## JP: 昼夜はミラーの開閉で作られる(元プロジェクトの SPEC.md 7.3)ので、夜は窓の光が消える。
 func set_window_glow(intensity: float, tint: Color) -> void:
 	if _window_material == null:
 		return
