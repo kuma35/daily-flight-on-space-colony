@@ -18,7 +18,7 @@ git show 8602e48:AIRCRAFT.md   # 元プロジェクトの AIRCRAFT.md(このプ�
 
 ## このプロジェクト
 
-- flight-in-colony ブランチ
+- flight-in-colony ブランチ上で開発
 
 ## 元プロジェクト
 
