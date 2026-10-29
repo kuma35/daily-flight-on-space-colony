@@ -25,19 +25,16 @@ var current_mode: GravityMode = GravityMode.NORMAL
 var gravity_vector: Vector3 = NORMAL_GRAVITY
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
+func _unhandled_input(event: InputEvent) -> void:
 	# JP: 重力切替は屋内のデバッグ機能。屋外では回転が重力を決めるので受け付けない。
 	if source != Source.FIXED or not UiState.accepts_input():
 		return
-	if not event is InputEventKey or not event.pressed:
-		return
-	match event.physical_keycode:
-		KEY_1:
-			set_mode(GravityMode.NORMAL)
-		KEY_2:
-			set_mode(GravityMode.LOW)
-		KEY_3:
-			set_mode(GravityMode.ZERO)
+	if event.is_action_pressed(&"gravity_normal"):
+		set_mode(GravityMode.NORMAL)
+	elif event.is_action_pressed(&"gravity_low"):
+		set_mode(GravityMode.LOW)
+	elif event.is_action_pressed(&"gravity_zero"):
+		set_mode(GravityMode.ZERO)
 
 
 ## 重力の供給元を切り替える。シーン遷移時に呼ぶ。

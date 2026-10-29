@@ -45,20 +45,17 @@ func _process(delta: float) -> void:
 	advance(delta * BASE_TIME_RATE * time_scale)
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed or event.echo:
-		return
+func _unhandled_input(event: InputEvent) -> void:
 	if not UiState.accepts_input():
 		return
-	match event.physical_keycode:
-		KEY_P:
-			paused = not paused
-		KEY_COMMA:
-			_shift_scale(-1)
-		KEY_PERIOD:
-			_shift_scale(1)
-		KEY_T:
-			jump_to_next_phase()
+	if event.is_action_pressed(&"time_pause"):
+		paused = not paused
+	elif event.is_action_pressed(&"time_slower"):
+		_shift_scale(-1)
+	elif event.is_action_pressed(&"time_faster"):
+		_shift_scale(1)
+	elif event.is_action_pressed(&"time_next_phase"):
+		jump_to_next_phase()
 
 
 ## 指定したゲーム内秒数だけ時間を進める。日付の繰り上がりもここで処理する。

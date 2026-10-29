@@ -106,15 +106,14 @@ func _unhandled_input(event: InputEvent) -> void:
 		pitch_pivot.rotate_x(-event.relative.y * MOUSE_SENSITIVITY)
 		var limit := deg_to_rad(PITCH_LIMIT_DEG)
 		pitch_pivot.rotation.x = clampf(pitch_pivot.rotation.x, -limit, limit)
-	elif event is InputEventKey and event.pressed and not event.echo and UiState.accepts_input():
-		if event.physical_keycode == KEY_F:
-			toggle_mode()
-		elif event.physical_keycode == KEY_V:
-			toggle_view()
-		elif event.physical_keycode == KEY_C:
-			center_view()
-		elif event.physical_keycode == KEY_ESCAPE:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif UiState.accepts_input() and event.is_action_pressed(&"toggle_flight_mode"):
+		toggle_mode()
+	elif UiState.accepts_input() and event.is_action_pressed(&"toggle_view"):
+		toggle_view()
+	elif UiState.accepts_input() and event.is_action_pressed(&"center_view"):
+		center_view()
+	elif UiState.accepts_input() and event.is_action_pressed(&"menu_escape"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseButton and event.pressed and UiState.accepts_input():
 		# JP: メニューを開いている間は再キャプチャしない。ボタンが押せなくなるため。
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -142,25 +141,20 @@ func center_view() -> void:
 	pitch_pivot.rotation.x = 0.0
 
 
-## メニューを開いている間はキー入力を無視する。
-func _key(code: Key) -> bool:
-	return UiState.accepts_input() and Input.is_physical_key_pressed(code)
-
-
 ## W/S でチルト(W=見下ろす / S=仰ぎ見る)、A/D でパン(首を振る)。
 ## JP: 機体は一切動かさない。カメラリグを回すだけなので、進む向きは正面のまま変わらない。
 ## コロニーは頭上にも地面が続くので、飛びながら仰ぎ見られると効く。
 func _process_look(delta: float) -> void:
 	var tilt := 0.0
 	# JP: W で見下ろし、S で見上げる。ユーザーの指定によりこの向きにしている。
-	if _key(KEY_W):
+	if InputActions.pressed(&"look_down"):
 		tilt -= 1.0
-	if _key(KEY_S):
+	if InputActions.pressed(&"look_up"):
 		tilt += 1.0
 	var pan := 0.0
-	if _key(KEY_A):
+	if InputActions.pressed(&"look_left"):
 		pan += 1.0
-	if _key(KEY_D):
+	if InputActions.pressed(&"look_right"):
 		pan -= 1.0
 	if pan != 0.0:
 		camera_rig.rotate_y(pan * deg_to_rad(LOOK_SPEED_DEG) * delta)
@@ -243,15 +237,15 @@ func _process_drone(delta: float, up: Vector3) -> void:
 	)
 	velocity += residual * delta
 
-	var thrust := DRONE_BOOST_THRUST if _key(KEY_SHIFT) else DRONE_THRUST
+	var thrust := DRONE_BOOST_THRUST if InputActions.pressed(&"boost") else DRONE_THRUST
 	var input := _forward_input()
 	if input != 0.0:
 		velocity += -global_transform.basis.z * input * thrust * delta
 
 	var lift := 0.0
-	if _key(KEY_SPACE):
+	if InputActions.pressed(&"ascend"):
 		lift += 1.0
-	if _key(KEY_CTRL):
+	if InputActions.pressed(&"descend"):
 		lift -= 1.0
 	if lift != 0.0:
 		velocity += up * lift * DRONE_LIFT_ACCEL * delta
@@ -269,9 +263,9 @@ func _process_drone(delta: float, up: Vector3) -> void:
 
 func _turn(delta: float, speed_deg: float) -> void:
 	var turn := 0.0
-	if _key(KEY_LEFT):
+	if InputActions.pressed(&"turn_left"):
 		turn += 1.0
-	if _key(KEY_RIGHT):
+	if InputActions.pressed(&"turn_right"):
 		turn -= 1.0
 	if turn != 0.0:
 		rotate_object_local(Vector3.UP, turn * deg_to_rad(speed_deg) * delta)
@@ -279,8 +273,8 @@ func _turn(delta: float, speed_deg: float) -> void:
 
 func _forward_input() -> float:
 	var input := 0.0
-	if _key(KEY_UP):
+	if InputActions.pressed(&"move_forward"):
 		input += 1.0
-	if _key(KEY_DOWN):
+	if InputActions.pressed(&"move_back"):
 		input -= 1.0
 	return input

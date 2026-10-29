@@ -8,14 +8,12 @@ func _enter_tree() -> void:
 	GravityState.set_source(GravityState.Source.FIXED)
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed or event.echo:
-		return
+func _unhandled_input(event: InputEvent) -> void:
 	if not UiState.accepts_input():
 		return
 	# JP: 部屋の出口は描画しない方針なので、場所を問わず E だけで外へ出る。
 	# 外へ出るとビークルに乗って部屋の上空に現れる(元プロジェクトの SPEC.md 8.13)。
-	if event.physical_keycode == KEY_E and not SceneRouter.busy:
+	if event.is_action_pressed(&"enter_exit") and not SceneRouter.busy:
 		SceneRouter.go_outdoor()
 
 

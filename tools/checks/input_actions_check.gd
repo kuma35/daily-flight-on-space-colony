@@ -1,0 +1,78 @@
+extends SceneTree
+## JP: InputActions の割り当て表を確かめる(headless で動く)。
+##
+##   godot4 --headless --path . --script res://tools/checks/input_actions_check.gd
+##
+## 表のすべてのアクションが InputMap にあり、表のキーを実際に押したとき
+## アクションとして反応すること、メニューを開いている間は pressed() が false になることを見る。
+## 同じ物理キーを2つのアクションへ割り当てていないかも見る(意図せぬ衝突を防ぐ)。
+
+var _failed := 0
+
+
+func _process(_delta: float) -> bool:
+	var actions = root.get_node("InputActions")
+
+	var seen := {}
+	for action in actions.BINDINGS:
+		_expect("アクション %s が登録されている" % action, InputMap.has_action(action), true)
+		for keycode in actions.BINDINGS[action]:
+			_expect("キー %s は %s だけに割り当て" % [OS.get_keycode_string(keycode), action],
+				seen.has(keycode), false)
+			seen[keycode] = action
+
+	# JP: 表のキーを押したら、そのアクションが押された扱いになる(実機と同じ経路)。
+	var ui = root.get_node("UiState")
+	for action in actions.BINDINGS:
+		var keycode: Key = actions.BINDINGS[action][0]
+		_send(keycode, true)
+		_expect("%s: キーを押すと pressed()" % action, actions.pressed(action), true)
+		ui.set_menu_open(true)
+		_expect("%s: メニュー中は pressed() が false" % action, actions.pressed(action), false)
+		ui.set_menu_open(false)
+		_send(keycode, false)
+		_expect("%s: 離すと false" % action, actions.pressed(action), false)
+
+	# JP: 物理キーだけで登録したアクションは修飾キーを無視する(旧コードの physical_keycode 判定と同じ)。
+	# Ctrl+W でも look_down が押された扱いになる。意図した挙動なので、変わったら気づけるよう固定しておく。
+	var ctrl_w := InputEventKey.new()
+	ctrl_w.physical_keycode = KEY_W
+	ctrl_w.ctrl_pressed = true
+	ctrl_w.pressed = true
+	Input.parse_input_event(ctrl_w)
+	Input.flush_buffered_events()
+	_expect("Ctrl+W でも look_down", actions.pressed(&"look_down"), true)
+	var released := ctrl_w.duplicate()
+	released.pressed = false
+	Input.parse_input_event(released)
+	Input.flush_buffered_events()
+
+	# JP: スクリプトが参照するアクション名が表にあるか(綴り違いは実行時に false が返るだけで気づけない)。
+	var regex := RegEx.create_from_string("(?:is_action_pressed|pressed)\\(&\"([a-z_]+)\"")
+	var dir := DirAccess.open("res://scripts")
+	for file_name in dir.get_files():
+		if not file_name.ends_with(".gd"):
+			continue
+		var text := FileAccess.get_file_as_string("res://scripts/" + file_name)
+		for m in regex.search_all(text):
+			var name := StringName(m.get_string(1))
+			_expect("%s が参照する %s は表にある" % [file_name, name], actions.BINDINGS.has(name), true)
+
+	print("入力アクションのチェック: %s" % ("OK" if _failed == 0 else "NG %d 件" % _failed))
+	quit(0 if _failed == 0 else 1)
+	return true
+
+
+func _send(keycode: Key, pressed: bool) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = keycode
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	# JP: parse_input_event() の結果は即時に is_action_pressed() へ反映される。
+	Input.flush_buffered_events()
+
+
+func _expect(label: String, actual: Variant, expected: Variant) -> void:
+	if actual != expected:
+		_failed += 1
+		print("  NG %s  (実際 %s / 期待 %s)" % [label, actual, expected])

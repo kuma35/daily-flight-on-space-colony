@@ -29,11 +29,9 @@ func _ready() -> void:
 	_set_open(false)
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed or event.echo:
-		return
+func _unhandled_input(event: InputEvent) -> void:
 	# JP: Esc はメニューを閉じる。開いていなければ各コントローラのマウス解放に流す。
-	if event.physical_keycode == KEY_ESCAPE and panel.visible:
+	if event.is_action_pressed(&"menu_escape") and panel.visible:
 		_set_open(false)
 		get_viewport().set_input_as_handled()
 

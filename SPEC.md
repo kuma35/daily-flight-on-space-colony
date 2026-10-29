@@ -53,6 +53,12 @@ git show 8602e48:AIRCRAFT.md   # 元プロジェクトの AIRCRAFT.md(このプ�
 
 ## 開発原則(2026-10-28 決定)
 
+- **操作入力はアクション化する**(2026-10-30 決定。Android を見据えて)。キー名ではなくアクション名で入力を読み、
+  割り当ては `scripts/input_actions.gd`(Autoload `InputActions`)の表だけに置く。物理キーで割り当てる。
+  イベント処理は `_unhandled_input` + `is_action_pressed`、押しっぱなしの判定は `InputActions.pressed(action)`
+  (メニュー中は false)。タッチボタンやゲームパッドは、表に足すか、同じアクション名の `InputEventAction` を `Input.parse_input_event()` で流し込む
+  (`Input.action_press()` はイベントを発生させず、`_unhandled_input` で受けるアクションに届かない)。
+  確認は `tools/checks/input_actions_check.gd`。`scripts/hud_preview.gd`(プレビュー用ツール)のキー直書きは、開発用なので残している。
 - **動作・実行は、元プロジェクトとそのフォルダを一切参照せず独立する**(2026-10-30 決定)。
   開発中に元プロジェクトのファイルを参照するのは構わない。実行時のファイルは `res://` と `user://` だけを使う。
   確認は `tools/checks/standalone_check.sh`(参照の検索、実行に必要なファイルだけを別の場所へ置いての起動、strace)。
@@ -86,6 +92,30 @@ git show 8602e48:AIRCRAFT.md   # 元プロジェクトの AIRCRAFT.md(このプ�
 - 河と海は原則省く。小さな川や湖沼程度なら、地形の一部として取り込んでもよい。
 - 公開を予定している。そのため地理データも、フリーで使えるライセンスのものに限る
   (利用条件は取り込む前に確認する)。
+
+## 実機確認待ち(ユーザー確認の一覧)
+
+Claude は headless のチェックと、`DISPLAY=:0` での描画チェック(画面は Claude には見えるが、ユーザーは見ていない)までを確認した。
+**ユーザーが実機で触って確かめるべき項目**をここに残す。確認したら `[x]` にして日付を書く。
+2026-10-30 時点は、ユーザーが出先(リモート)で、画面やファイルを直接見られなかった。
+
+実機の起動: `godot4 --path .`(部屋から始まる。`E` で屋外へ)。
+
+### 2026-10-30 コミット分(入力のアクション化・段階 0・名称変更)
+
+- [ ] **操作がアクション化の前と同じに動く**(実装: [scripts/input_actions.gd](scripts/input_actions.gd))
+  - 部屋: `↑↓` 前後、`←→` 旋回、`Space` 上昇、`Ctrl` 下降(無重力時)、`W` `S` `A` `D` 視点、`V` 一人称、`C` 正面、`1` `2` `3` 重力切替、`E` で屋外へ
+  - 屋外: ロボットとビークルで同じ操作、`G` 乗り換え、`F` 走行⇔飛行、`Shift` ブースト、`E` で部屋へ戻る
+  - 時間: `P` 一時停止、`,` `.` 速さ、`T` 次の時間帯へ
+  - `Esc`: メニューが開いていれば閉じる、無ければマウスを解放。メニュー中は他の操作が効かない
+  - 自動チェックの対象: [tools/checks/input_actions_check.gd](tools/checks/input_actions_check.gd)、walk / vehicle / camera / menu / door_walk(前後で出力一致を確認済み)
+- [ ] **挙動が変わった点(意図した改善)**: `V` `C` `1` `2` `3` を押しっぱなしにしても、繰り返し反応しなくなった(旧コードは繰り返していた)
+- [ ] **プロジェクト名の変更**: ウィンドウタイトルが「Daily Flight on Space Colony」。保存先は `~/.local/share/godot/app_userdata/Daily Flight on Space Colony/`([project.godot](project.godot))
+- [ ] **独立性**: `tools/checks/standalone_check.sh` を実行して OK が出る([tools/checks/standalone_check.sh](tools/checks/standalone_check.sh))
+- [ ] **計測値が自分の環境でも近い値になる**: `DISPLAY=:0 godot4 --path . --script res://tools/checks/perf_baseline.gd --resolution 1280x720`
+  (Claude の値は「段階 0 の結果」参照。[tools/checks/perf_baseline.gd](tools/checks/perf_baseline.gd))
+- [ ] **見た目**: `DISPLAY=:0 godot4 --path . --script res://tools/checks/render_check.gd --resolution 800x500` で、
+  陸地が緑・河(採光窓)が青に見える(Claude の実行では OK)
 
 ## 開発計画(2026-10-28)
 

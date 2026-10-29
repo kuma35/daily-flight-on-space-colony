@@ -84,13 +84,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		pitch_pivot.rotate_x(-event.relative.y * MOUSE_SENSITIVITY)
 		var clamped_x := clampf(pitch_pivot.rotation.x, deg_to_rad(-PITCH_LIMIT_DEG), deg_to_rad(PITCH_LIMIT_DEG))
 		pitch_pivot.rotation.x = clamped_x
-	elif event is InputEventKey and event.pressed and UiState.accepts_input():
-		if event.physical_keycode == KEY_V:
-			toggle_view()
-		elif event.physical_keycode == KEY_C:
-			center_view()
-		elif event.physical_keycode == KEY_ESCAPE:
-			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif UiState.accepts_input() and event.is_action_pressed(&"toggle_view"):
+		toggle_view()
+	elif UiState.accepts_input() and event.is_action_pressed(&"center_view"):
+		center_view()
+	elif UiState.accepts_input() and event.is_action_pressed(&"menu_escape"):
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseButton and event.pressed and UiState.accepts_input():
 		# JP: メニューを開いている間は再キャプチャしない。ボタンが押せなくなるため。
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -113,11 +112,6 @@ func toggle_view() -> void:
 func center_view() -> void:
 	camera_rig.rotation.y = 0.0
 	pitch_pivot.rotation.x = 0.0
-
-
-## メニューを開いている間はキー入力を無視する。
-func _key(code: Key) -> bool:
-	return UiState.accepts_input() and Input.is_physical_key_pressed(code)
 
 
 func _physics_process(delta: float) -> void:
@@ -152,14 +146,14 @@ func _physics_process(delta: float) -> void:
 func _process_look(delta: float) -> void:
 	var tilt := 0.0
 	# JP: W で見下ろし、S で見上げる。ユーザーの指定によりこの向きにしている。
-	if _key(KEY_W):
+	if InputActions.pressed(&"look_down"):
 		tilt -= 1.0
-	if _key(KEY_S):
+	if InputActions.pressed(&"look_up"):
 		tilt += 1.0
 	var pan := 0.0
-	if _key(KEY_A):
+	if InputActions.pressed(&"look_left"):
 		pan += 1.0
-	if _key(KEY_D):
+	if InputActions.pressed(&"look_right"):
 		pan -= 1.0
 	if pan != 0.0:
 		camera_rig.rotate_y(pan * deg_to_rad(LOOK_SPEED_DEG) * delta)
@@ -176,9 +170,9 @@ func _process_look(delta: float) -> void:
 ## カプセル形状はこの回転で変わらないため、コリジョンへの影響はない。
 func _process_turn(delta: float) -> void:
 	var turn := 0.0
-	if _key(KEY_LEFT):
+	if InputActions.pressed(&"turn_left"):
 		turn += 1.0
-	if _key(KEY_RIGHT):
+	if InputActions.pressed(&"turn_right"):
 		turn -= 1.0
 	if turn != 0.0:
 		rotate_object_local(Vector3.UP, turn * deg_to_rad(TURN_SPEED_DEG) * delta)
@@ -192,7 +186,7 @@ func _process_walking_movement(delta: float, up: Vector3) -> void:
 	var vertical := velocity.dot(up)
 
 	# JP: 押している間ずっと上向きに加速する。離せば重力に任せて減速・落下する。
-	if _key(KEY_SPACE):
+	if InputActions.pressed(&"ascend"):
 		vertical = minf(vertical + JUMP_ACCEL * delta, MAX_JUMP_SPEED)
 
 	velocity = _get_forward_velocity() + up * vertical
@@ -202,9 +196,9 @@ func _process_walking_movement(delta: float, up: Vector3) -> void:
 ## JP: 入力を離しても速度が残り、そのまま進み続ける(慣性)。
 func _process_zero_gravity_movement(delta: float, up: Vector3) -> void:
 	var accel_dir := -global_transform.basis.z * _get_forward_input()
-	if _key(KEY_SPACE):
+	if InputActions.pressed(&"ascend"):
 		accel_dir += up
-	if _key(KEY_CTRL):
+	if InputActions.pressed(&"descend"):
 		accel_dir -= up
 	if accel_dir.length() == 0.0:
 		return
@@ -232,9 +226,9 @@ func _get_forward_velocity() -> Vector3:
 
 func _get_forward_input() -> float:
 	var input := 0.0
-	if _key(KEY_UP):
+	if InputActions.pressed(&"move_forward"):
 		input += 1.0
-	if _key(KEY_DOWN):
+	if InputActions.pressed(&"move_back"):
 		input -= 1.0
 	return input
 
@@ -242,6 +236,6 @@ func _get_forward_input() -> float:
 func _has_move_input() -> bool:
 	return (
 		_get_forward_input() != 0.0
-		or _key(KEY_SPACE)
-		or _key(KEY_CTRL)
+		or InputActions.pressed(&"ascend")
+		or InputActions.pressed(&"descend")
 	)

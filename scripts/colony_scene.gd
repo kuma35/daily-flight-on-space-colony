@@ -32,18 +32,15 @@ func _ready() -> void:
 	_set_riding(false)
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	if not event is InputEventKey or not event.pressed or event.echo:
-		return
+func _unhandled_input(event: InputEvent) -> void:
 	if not UiState.accepts_input():
 		return
-	match event.physical_keycode:
-		KEY_G:
-			_toggle_ride()
-		KEY_E:
-			# JP: 部屋の出口は描画しない方針なので、場所を問わず E だけで切り替える。
-			if not SceneRouter.busy:
-				SceneRouter.go_indoor()
+	if event.is_action_pressed(&"swap_vehicle"):
+		_toggle_ride()
+	elif event.is_action_pressed(&"enter_exit"):
+		# JP: 部屋の出口は描画しない方針なので、場所を問わず E だけで切り替える。
+		if not SceneRouter.busy:
+			SceneRouter.go_indoor()
 
 
 ## 屋外へ出たときの状態を作る。部屋の上空に、ビークルに乗って浮いた状態で現れる。
