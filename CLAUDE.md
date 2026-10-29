@@ -21,6 +21,7 @@
 詳細と理由は `SPEC.md`(開発原則・飛行・地形・公開の方針・景観の見せ方・開発計画)と `AIRCRAFT.md` にある。
 次のセッションで却下済みの案を再提案しないよう、要点だけここに置く。
 
+- **動作・実行は元プロジェクトとそのフォルダを一切参照せず独立する**(2026-10-30)。開発中の参照は可。確認は `tools/checks/standalone_check.sh`。
 - **物理は尊重する**。重い処理は計測してから、設定(個別項目のみ)で簡略化できるようにする。先回りして簡略版を作らない。
 - **PC 先行**。目標は約 24fps(約 41.7ms)。Android は PC が形になってから。Android の目標フレームレートは保留。
 - **機体は F-16(Block 52 程度)のみ**。シミュレーター寄り、フライ・バイ・ワイヤを再現、最初は一人称のみ(外観モデルは後回し)。
@@ -87,6 +88,8 @@ tools/snapshot.sh hud-f16 "F-16 風 HUD を追加"    # 第2引数の一行説�
 - Godot 4.7.1 を `~/bin/Godot_v4.7.1-stable_linux.x86_64` にインストール済み、`~/bin/godot4` からシンボリックリンクで起動可能(PATH登録済み)。
 - `godot4 --headless --quit-after N --path .` でエディタ無しの起動・実行時エラー確認ができる。
 - 実機確認はユーザーが `! godot4 --path .` で行う運用。
+- ユーザーデータ(`user://`。設定・チェックの PNG・ログ)は `~/.local/share/godot/app_userdata/Daily Flight on Space Colony/`。
+  プロジェクト名 `config/name` から決まる(2026-10-30 に元プロジェクトの `Daily Life on Space Colony` から変更。元の保存先とは別で、元のデータは移していない。引き継ぐべきものが無かったため)。
 - 挙動を触ったら `tools/checks/*.gd` を回す。`--script` で検証できる。
 - **描画するチェックは headless では動かない**。`render_check.gd` と `aircraft_models_check.gd` が確認済み(`aircraft_check.gd`、`hud_check.gd` もテクスチャを取るので同様の可能性が高い)。
   `DISPLAY=:0 godot4 --path . --script res://tools/checks/render_check.gd --resolution 800x500` のように実行する。見た目に関わる修正をしたらこれを回す。
