@@ -62,6 +62,8 @@ const MS_TO_KMH := 3.6
 @export var max_g := 1.0
 @export var mach := 0.35
 @export var mode_text := "NAV"
+## スロットルの位置(0〜1)。パーセントで表示する。
+@export_range(0.0, 1.0) var throttle := 0.0
 
 var _font: Font
 var hud_color := Color()  # 今描いている色。color_preset から決める
@@ -287,6 +289,7 @@ func _draw_data_block() -> void:
 	_text(Vector2(left, y), mode_text, HORIZONTAL_ALIGNMENT_LEFT)
 	_text(Vector2(left, y + step), "%.2f" % mach, HORIZONTAL_ALIGNMENT_LEFT)
 	_text(Vector2(left, y + step * 2.0), "%.1f" % max_g, HORIZONTAL_ALIGNMENT_LEFT)
+	_text(Vector2(left, y + step * 3.0), "THR %d%%" % roundi(throttle * 100.0), HORIZONTAL_ALIGNMENT_LEFT)
 
 
 ## 機軸から角度 deg だけ離れた方向が、画面の中央から何 px 離れて見えるか。

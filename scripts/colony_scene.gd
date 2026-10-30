@@ -37,6 +37,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed(&"swap_vehicle"):
 		_toggle_ride()
+	elif event.is_action_pressed(&"board_f16"):
+		if not SceneRouter.busy:
+			SceneRouter.go_f16()
 	elif event.is_action_pressed(&"enter_exit"):
 		# JP: 部屋の出口は描画しない方針なので、場所を問わず E だけで切り替える。
 		if not SceneRouter.busy:

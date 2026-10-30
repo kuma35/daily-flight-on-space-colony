@@ -33,6 +33,20 @@ func _process(_delta: float) -> bool:
 		_send(keycode, false)
 		_expect("%s: 離すと false" % action, actions.pressed(action), false)
 
+	# JP: ジョイスティックの軸のアクション。軸の値を送ると、向きに合ったアクションだけが反応する(F-16 の操縦)
+	for action in actions.JOY_BINDINGS:
+		_expect("ジョイスティックのアクション %s が登録されている" % action, InputMap.has_action(action), true)
+	_send_axis(actions.JOY_AXIS_PITCH, 0.8)
+	_expect("ピッチ軸 +0.8: joy_pull が反応する", Input.get_action_strength(&"joy_pull") > 0.5, true)
+	_expect("ピッチ軸 +0.8: joy_push は反応しない", Input.get_action_strength(&"joy_push"), 0.0)
+	_expect("joy_axis(joy_push, joy_pull) が正", actions.joy_axis(&"joy_push", &"joy_pull") > 0.5, true)
+	ui.set_menu_open(true)
+	_expect("メニュー中は joy_axis が 0", actions.joy_axis(&"joy_push", &"joy_pull"), 0.0)
+	ui.set_menu_open(false)
+	_send_axis(actions.JOY_AXIS_PITCH, 0.05)        # 遊びの内側
+	_expect("遊び(0.12)の内側は 0", actions.joy_axis(&"joy_push", &"joy_pull"), 0.0)
+	_send_axis(actions.JOY_AXIS_PITCH, 0.0)
+
 	# JP: 物理キーだけで登録したアクションは修飾キーを無視する(旧コードの physical_keycode 判定と同じ)。
 	# Ctrl+W でも look_down が押された扱いになる。意図した挙動なので、変わったら気づけるよう固定しておく。
 	var ctrl_w := InputEventKey.new()
@@ -61,6 +75,14 @@ func _process(_delta: float) -> bool:
 	print("入力アクションのチェック: %s" % ("OK" if _failed == 0 else "NG %d 件" % _failed))
 	quit(0 if _failed == 0 else 1)
 	return true
+
+
+func _send_axis(axis: int, value: float) -> void:
+	var event := InputEventJoypadMotion.new()
+	event.axis = axis
+	event.axis_value = value
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
 
 
 func _send(keycode: Key, pressed: bool) -> void:

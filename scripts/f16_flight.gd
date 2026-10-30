@@ -11,6 +11,7 @@ extends RefCounted
 ## 角速度 (p, q, r) は回転座標系(コロニー)に対する値で、機体軸の成分。
 
 const Aero = preload("res://scripts/f16_aero.gd")
+const Collision = preload("res://scripts/colony_collision.gd")
 
 ## 質量・慣性(NASA TP-1538 の Table I。重量 20,500 lb)
 const MASS := 9295.0                 # kg(91,188 N ÷ 9.81)
@@ -49,7 +50,8 @@ var basis := Basis.IDENTITY          # Godot の局所軸: x = 右、y = 上、z
 var omega := Vector3.ZERO            # (p, q, r) 機体軸
 var thrust := 0.0
 var crashed := false
-var crash_reason := ""              # 墜落の理由: "ground"(地面)、"end_wall"(円筒の端の壁)
+var crash_reason := ""              # 墜落の理由: "ground"(地面)、"end_wall"(円筒の端の壁)、"building"(建物)
+var colliders := PackedFloat32Array()   # 建物の判定のデータ(colony_collision.gd)。ColonyProps が作ったものを、場面がセットする
 
 # 操縦入力(−1〜1。スロットルは 0〜1)
 var pitch := 0.0                     # +1 = 操縦桿を引く(機首上げ)
@@ -230,6 +232,7 @@ func step(dt: float) -> void:
 	# 推力の一次遅れ
 	if thrust_enabled and not thrust_hold:
 		thrust += (thrust_target(pos) - thrust) * (1.0 - exp(-dt / THRUST_LAG))
+	var p_before := pos
 	var s0 := state()
 	var k1 := derivative(s0)
 	var k2 := derivative(_add(s0, k1, dt * 0.5))
@@ -246,7 +249,8 @@ func step(dt: float) -> void:
 	omega += (k1["w"] + 2.0 * k2["w"] + 2.0 * k3["w"] + k4["w"]) * (dt / 6.0)
 	var nq := Quaternion(q0.x + sum_q.x * dt, q0.y + sum_q.y * dt, q0.z + sum_q.z * dt, q0.w + sum_q.w * dt).normalized()
 	basis = Basis(nq)
-	if physics.altitude_at(pos) <= 0.0:
+	# 判定は、見えている地面より GROUND_MARGIN 下げてある(かすったくらいでは墜落しない。colony_collision.gd)
+	if physics.altitude_at(pos) <= -Collision.GROUND_MARGIN:
 		crashed = true
 		crash_reason = "ground"
 		vel = Vector3.ZERO
@@ -256,6 +260,15 @@ func step(dt: float) -> void:
 		crash_reason = "end_wall"
 		pos.x = signf(pos.x) * (physics.LENGTH * 0.5 - 0.5)
 		vel = Vector3.ZERO
+	else:
+		var hit := Collision.segment_hit(colliders, p_before, pos)
+		if hit >= 0:
+			crashed = true
+			crash_reason = "building"
+			# 見えている建物(判定の 1/RADIUS_SCALE 倍。角は 1.5 倍)の外へ、来た向きへ戻す。建物の中から見ないように
+			var back: float = colliders[hit * Collision.STRIDE + 6] / Collision.RADIUS_SCALE * 1.5
+			pos = p_before - (pos - p_before).normalized() * back
+			vel = Vector3.ZERO
 
 
 ## 飛行状態(HUD などに渡す値)。

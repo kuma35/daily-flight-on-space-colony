@@ -11,6 +11,7 @@ signal travelled(scene_path: String)
 
 const INDOOR_SCENE := "res://scenes/main.tscn"
 const OUTDOOR_SCENE := "res://scenes/colony.tscn"
+const F16_SCENE := "res://scenes/f16.tscn"
 
 ## 暗転にかける秒数(片道)。
 const FADE_TIME := 0.35
@@ -50,6 +51,11 @@ func go_outdoor() -> void:
 ## 屋内へ入る。部屋の中に立つ。
 func go_indoor() -> void:
 	_travel(INDOOR_SCENE, _spawn_indoor)
+
+
+## F-16 に乗る。飛行の場面は、自分で出発の状態を作る(f16_scene.gd の reset_to_start)ので、出現の処理は無い。
+func go_f16() -> void:
+	_travel(F16_SCENE, func(_scene: Node) -> void: pass)
 
 
 func _spawn_outdoor(scene: Node) -> void:

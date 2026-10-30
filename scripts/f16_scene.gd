@@ -20,21 +20,31 @@ const START_THRUST := 8960.0         # N
 const STICK_RATE := 2.0
 const STICK_RETURN := 4.0
 const THROTTLE_RATE := 0.4
+## スロットルのレバーを、基準の位置からこれ(軸の値で 0〜2 の範囲)以上動かしたら、レバーを使う。
+const LEVER_MOVED := 0.05
 ## 墜落してから最初の状態に戻すまでの秒数。
 const RESTART_DELAY := 3.0
 
 @onready var camera: Camera3D = $Camera
 @onready var hud = $HudLayer/HudF16
 @onready var lighting = $Lighting
+@onready var props = $ColonyProps
 
 var flight                            # F16Flight
 var fcs                               # F16FCS
-var stick_pitch := 0.0                # +1 = 引く
+var stick_pitch := 0.0                # +1 = 引く(ジョイスティック + キーのランプ)
 var stick_roll := 0.0                 # +1 = 右
 var pedal := 0.0                      # +1 = 右
 var throttle := 0.0
 var max_g := 1.0
 var _crash_time := 0.0
+# キー操作のランプ(押している間だけ目標へ動き、離すと中立へ戻る)。ジョイスティックの値と足し合わせて、操縦桿・ペダルにする
+var _key_pitch := 0.0
+var _key_roll := 0.0
+var _key_pedal := 0.0
+## スロットルのレバー(ジョイスティックの絶対位置)を使っているか。基準の位置から動かすと true、PageUp / PageDown を押すと false
+var _joy_throttle_active := false
+var _joy_throttle_base := 0.0         # 基準のレバー位置(場面に入ったとき、キーで動かしたとき)。ここから動いたら、レバーを使う
 # 描画の補間用: 直前と現在の物理ステップの位置・姿勢。物理は 1/60 s 固定で、描画の周期とは合わないので、間を補う
 var _prev_pos := Vector3.ZERO
 var _prev_quat := Quaternion.IDENTITY
@@ -59,7 +69,10 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not UiState.accepts_input():
 		return
-	if event.is_action_pressed(&"menu_escape"):
+	if event.is_action_pressed(&"enter_exit"):
+		if not SceneRouter.busy:
+			SceneRouter.go_outdoor()
+	elif event.is_action_pressed(&"menu_escape"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseButton and event.pressed:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -81,14 +94,20 @@ func reset_to_start() -> void:
 	flight.vel = fwd * START_SPEED
 	flight.basis = Basis(right, deg_to_rad(START_ALPHA)) * Basis(right, up, -fwd)
 	flight.thrust = START_THRUST
+	flight.colliders = props.colliders       # 建物の判定のデータは、ColonyProps が作ったものをそのまま使う
 	flight.pitch_trim_dh = START_TRIM_DH
 	throttle = _throttle_for_thrust(START_THRUST)
 	flight.throttle = throttle
 	stick_pitch = 0.0
 	stick_roll = 0.0
 	pedal = 0.0
+	_key_pitch = 0.0
+	_key_roll = 0.0
+	_key_pedal = 0.0
 	max_g = 1.0
 	_crash_time = 0.0
+	_joy_throttle_active = false
+	_joy_throttle_base = _lever()         # レバーが中央以外で止まっていても、動かすまでは使わない
 	_prev_pos = flight.pos
 	_prev_quat = flight.basis.get_rotation_quaternion()
 	_update_view()
@@ -105,15 +124,43 @@ func _physics_process(delta: float) -> void:
 		if _crash_time >= RESTART_DELAY:
 			reset_to_start()
 		return
-	stick_pitch = _approach(stick_pitch, _axis(&"stick_push", &"stick_pull"), delta)
-	stick_roll = _approach(stick_roll, _axis(&"stick_left", &"stick_right"), delta)
-	pedal = _approach(pedal, _axis(&"pedal_left", &"pedal_right"), delta)
-	throttle = clampf(throttle + _axis(&"throttle_down", &"throttle_up") * THROTTLE_RATE * delta, 0.0, 1.0)
+	# JP: ジョイスティックは、倒した量(遊びを除いて 0〜1 に引き伸ばした値)を使い、キーの操作(中立へ戻るランプ)と足し合わせる。
+	# どちらかが無視されない(ジョイスティックが遊びの外でドリフトしても、キーで操縦できる)。
+	_key_pitch = _approach(_key_pitch, _axis(&"stick_push", &"stick_pull"), delta)
+	_key_roll = _approach(_key_roll, _axis(&"stick_left", &"stick_right"), delta)
+	_key_pedal = _approach(_key_pedal, _axis(&"pedal_left", &"pedal_right"), delta)
+	stick_pitch = clampf(InputActions.joy_axis(&"joy_push", &"joy_pull") + _key_pitch, -1.0, 1.0)
+	stick_roll = clampf(InputActions.joy_axis(&"joy_left", &"joy_right") + _key_roll, -1.0, 1.0)
+	pedal = clampf(InputActions.joy_axis(&"joy_yaw_left", &"joy_yaw_right") + _key_pedal, -1.0, 1.0)
+	_update_throttle(delta)
 	flight.throttle = throttle
 	fcs.update(flight, stick_pitch, stick_roll, pedal, delta)
 	flight.step(delta)
 	if flight.crashed and flight.crash_reason == "ground":
 		_rest_on_ground()
+
+
+## レバーの位置(−1〜+1。押し込む(出力を上げる)側が −1)。ジョイスティックが無ければ 0。
+func _lever() -> float:
+	return InputActions.joy_axis(&"joy_slider_up", &"joy_slider_down")
+
+
+## スロットル。キー(PageUp / PageDown)は、押している間だけ動かす。ジョイスティックのレバーは、動かしたら、その位置をそのまま使う。
+## JP: レバーは絶対位置の軸。接続しただけでは位置が分からない(最初は 0 を報告する機種がある)ので、基準の位置から
+## LEVER_MOVED 以上動くまでは使わない。基準は、場面に入ったとき(reset_to_start)と、キーで動かしたときの位置。
+## 1 ステップごとの差でなく、基準からの差で見るので、ゆっくり動かしても効く。
+func _update_throttle(delta: float) -> void:
+	var keys := _axis(&"throttle_down", &"throttle_up")
+	var lever := _lever()
+	if keys != 0.0:
+		_joy_throttle_active = false
+		_joy_throttle_base = lever
+		throttle = clampf(throttle + keys * THROTTLE_RATE * delta, 0.0, 1.0)
+		return
+	if absf(lever - _joy_throttle_base) > LEVER_MOVED:
+		_joy_throttle_active = true
+	if _joy_throttle_active:
+		throttle = clampf(0.5 * (1.0 - lever), 0.0, 1.0)
 
 
 func _process(_delta: float) -> void:
@@ -146,6 +193,7 @@ func _update_view() -> void:
 	hud.g_load = g
 	hud.max_g = max_g
 	hud.mach = d["mach"]
+	hud.throttle = throttle
 	hud.mode_text = "CRASH" if flight.crashed else "NAV"      # 理由は flight.crash_reason
 
 

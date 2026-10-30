@@ -33,6 +33,11 @@ const BRIDGE_SEGMENTS := 90
 const RAILING_HEIGHT := 1.2
 const RAILING_THICKNESS := 0.35
 
+const Collision = preload("res://scripts/colony_collision.gd")
+
+## 飛行の衝突判定のデータ(建物ごとの円柱。形式は colony_collision.gd)。建物を作るときに 1 回だけ積む。
+var colliders := PackedFloat32Array()
+
 var _wall_material: StandardMaterial3D
 var _roof_material: StandardMaterial3D
 var _home_material: StandardMaterial3D
@@ -81,6 +86,7 @@ func _build_home() -> void:
 	# 屋根だけ色を変えて、上空から自分の家がどれか見分けられるようにしている。
 	home.add_child(_box("Walls", Vector3(11.0, 6.0, 11.0), Vector3(0, 3.0, 0), _home_material, true))
 	home.add_child(_box("Roof", Vector3(12.4, 0.8, 12.4), Vector3(0, 6.4, 0), _home_roof_material, true))
+	Collision.append_building(colliders, home.transform.origin, home.transform.basis.y, 11.0, 11.0, 6.8)
 
 
 ## まばらな住宅。家から離れるほど数を減らす。
@@ -113,6 +119,7 @@ func _build_district() -> void:
 			_roof_material, true
 		))
 		add_child(house)
+		Collision.append_building(colliders, house.transform.origin, house.transform.basis.y, width, depth, height + 0.7)
 
 
 ## 箱ひとつ。solid なら当たり判定も付ける。

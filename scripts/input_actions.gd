@@ -47,12 +47,38 @@ const BINDINGS := {
 	&"gravity_normal": [KEY_1],
 	&"gravity_low": [KEY_2],
 	&"gravity_zero": [KEY_3],
+	# 屋外から F-16 に乗る(F-16 の場面から屋外へは enter_exit = E)
+	&"board_f16": [KEY_B],
 	# 時間
 	&"time_pause": [KEY_P],
 	&"time_slower": [KEY_COMMA],
 	&"time_faster": [KEY_PERIOD],
 	&"time_next_phase": [KEY_T],
 }
+
+## ジョイスティックの軸(F-16 の操縦)。アクション名 -> [軸の番号, 向き(+1 / −1)]。
+## JP: 軸の番号と向きは機種で違う。手元の機種に合わせて、ここだけ直す(軸の確認は tools/joystick_probe.gd)。
+## 既定は、Saitek Cyborg V.1 で確認した割り当て(X = 0、Y = 1、スロットルのレバー = 2、ひねり = 3。2026-10-30。他の機種は軸の番号が違う)。
+## Godot の Y 軸は、手前(引く)が +。ひねりは右が +。スロットルのレバーは、押し込む(出力を上げる)側が −。
+const JOY_AXIS_ROLL := 0
+const JOY_AXIS_PITCH := 1
+const JOY_AXIS_YAW := 3
+const JOY_AXIS_THROTTLE := 2
+const JOY_BINDINGS := {
+	&"joy_right": [JOY_AXIS_ROLL, 1.0],
+	&"joy_left": [JOY_AXIS_ROLL, -1.0],
+	&"joy_pull": [JOY_AXIS_PITCH, 1.0],
+	&"joy_push": [JOY_AXIS_PITCH, -1.0],
+	&"joy_yaw_right": [JOY_AXIS_YAW, 1.0],
+	&"joy_yaw_left": [JOY_AXIS_YAW, -1.0],
+	&"joy_slider_down": [JOY_AXIS_THROTTLE, 1.0],
+	&"joy_slider_up": [JOY_AXIS_THROTTLE, -1.0],
+}
+## 操縦桿の遊び(中央のこの範囲は 0 として扱う。0〜1)。スロットルのレバーは遊びなし。
+const JOY_DEADZONE := 0.12
+## 使うジョイスティックのデバイス番号。-1 は全デバイス。スティックとスロットルが別のデバイス(HOTAS)で、
+## スロットル側の軸が操縦桿として読まれてしまうときは、スティックのデバイス番号を指定する(番号は tools/joystick_probe.gd で分かる)。
+const JOY_DEVICE := -1
 
 
 func _init() -> void:
@@ -69,9 +95,26 @@ func register() -> void:
 			var event := InputEventKey.new()
 			event.physical_keycode = keycode
 			InputMap.action_add_event(action, event)
+	for action in JOY_BINDINGS:
+		if InputMap.has_action(action):
+			InputMap.erase_action(action)
+		InputMap.add_action(action, 0.0 if action.begins_with("joy_slider") else JOY_DEADZONE)
+		var motion := InputEventJoypadMotion.new()
+		motion.device = JOY_DEVICE
+		motion.axis = JOY_BINDINGS[action][0]
+		motion.axis_value = JOY_BINDINGS[action][1]
+		InputMap.action_add_event(action, motion)
 
 
 ## アクションが押されているか。メニューを開いている間は常に false。
 ## JP: 各コントローラが同じ判定を持たずに済むよう、ここに置く。
 func pressed(action: StringName) -> bool:
 	return UiState.accepts_input() and Input.is_action_pressed(action)
+
+
+## ジョイスティックの 1 軸の値(−1〜+1。遊びは除いてある)。メニューを開いている間は 0。
+## JP: 負の向きと正の向きのアクション名を渡す(例: joy_push, joy_pull)。接続していなければ 0。
+func joy_axis(negative: StringName, positive: StringName) -> float:
+	if not UiState.accepts_input():
+		return 0.0
+	return Input.get_action_strength(positive) - Input.get_action_strength(negative)

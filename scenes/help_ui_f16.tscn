@@ -19,6 +19,6 @@ theme_override_constants/margin_bottom = 10
 [node name="Label" type="Label" parent="Panel/Margin"]
 text = "[F-16 の操作]  I 操縦桿を押す(機首下げ)   K 引く(機首上げ)   J L 左右へロール   Z X ペダル(左右)
 　　　　　　PageUp PageDown スロットル(自動の速度保持は無い)   操縦桿は離すと中立へ戻る(中立は、その場の経路を保つ)
-　　　　　　墜落すると 3 秒後に出発地点へ戻る   Esc マウス解放
+　　　　　　ジョイスティック(軸は input_actions.gd)   墜落すると 3 秒後に出発地点へ戻る   E 屋外へ戻る   Esc マウス解放
 　　　　　　P 時間の停止/再開   , . 時間の速さ   T 次の時間帯へ   ☰ 左上のメニュー"
 autowrap_mode = 3

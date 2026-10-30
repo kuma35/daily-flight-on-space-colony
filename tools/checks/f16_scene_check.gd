@@ -27,6 +27,8 @@ func _process(_delta: float) -> bool:
 	_test_orientation()
 	_test_crash_restart()
 	_test_limits()
+	_test_collision()
+	_test_joystick()
 	_test_menu()
 	print("F16 場面チェック: %s" % ("OK" if _failed == 0 else "NG %d 件" % _failed))
 	quit(0 if _failed == 0 else 1)
@@ -175,7 +177,7 @@ func _test_limits() -> void:
 	_run(0.5)
 	_expect("壁の 200 m 手前から 0.5 s では墜落しない", _scene.flight.crashed, false)
 	_scene.reset_to_start()
-	_scene.flight.pos = physics.surface_position(0.0, 0.0, 0.5)
+	_scene.flight.pos = physics.surface_position(0.0, 6000.0, 0.5)
 	_scene.flight.vel = -physics.up_at(_scene.flight.pos) * 80.0
 	_run(1.0)
 	print("  墜落した位置の高度 = %.2f m" % _alt())
@@ -186,6 +188,172 @@ func _test_limits() -> void:
 	var ms := (Time.get_ticks_usec() - t0) / 1000.0
 	print("  reset_to_start() = %.1f ms" % ms)
 	_expect("再開(reset_to_start)が 50 ms 以内(迎角の表を作り直さない)", ms < 50.0, true)
+
+
+## 衝突判定(アクション寄り: 小さめ・簡略化)。建物は、縮めた円柱。地面は、見えている地面より GROUND_MARGIN 下げてある。
+func _test_collision() -> void:
+	print("\n[衝突判定(小さめ・簡略化)]")
+	var col = preload("res://scripts/colony_collision.gd")
+	var cyl: PackedFloat32Array = _scene.props.colliders
+	print("  建物の判定 %d 棟(家 1 + 住宅)。1 棟 %d 個の数値" % [cyl.size() / col.STRIDE, col.STRIDE])
+	_expect("建物の判定が作ってある(家 1 棟 + 住宅)", cyl.size() / col.STRIDE >= 40, true)
+	# 家(角度 0、軸 0)へ、屋根の高さで、水平に飛び込む
+	var up: Vector3 = physics.up_at(physics.surface_position(0.0, 0.0, 0.0))
+	var base: Vector3 = physics.surface_position(0.0, 0.0, 0.0)
+	var radius: float = cyl[6]
+	var height: float = cyl[7]
+	print("  家の判定: 半径 %.2f m(実物は約 5.5 m)、高さ %.2f m(実物は 6.8 m)" % [radius, height])
+	# JP: 期待値は、家の寸法(11 × 11 × 6.8 m。colony_props.gd)と縮小率から、データを読まずに求める
+	_expect("家の判定の半径 = 平面の平均の半分(5.5 m)× RADIUS_SCALE", absf(radius - 5.5 * col.RADIUS_SCALE) < 0.01, true)
+	_expect("家の判定の高さ = 6.8 m × HEIGHT_SCALE", absf(height - 6.8 * col.HEIGHT_SCALE) < 0.01, true)
+	_expect("家の判定が、実物より小さい(半径 5.5 m 未満、高さ 6.8 m 未満)", radius < 5.5 and height < 6.8, true)
+	_scene.reset_to_start()
+	_scene.flight.pos = base + up * (height * 0.5) + Vector3(-60.0, 0.0, 0.0)
+	_scene.flight.vel = Vector3(150.0, 0.0, 0.0)
+	_run(1.0)
+	print("  家の中心へ真正面: 墜落=%s 理由=%s" % [_scene.flight.crashed, _scene.flight.crash_reason])
+	_expect("家の真正面へ飛び込むと墜落する", _scene.flight.crashed, true)
+	_expect("理由が building", _scene.flight.crash_reason, "building")
+	# 墜落した位置は、見えている家(11 m 角。角まで 7.8 m)の外 = 建物の中から見ない
+	var d_hit: Vector3 = _scene.flight.pos - base
+	var lateral_hit := (d_hit - up * d_hit.dot(up)).length()
+	print("  墜落した位置の、家の軸からの距離 = %.1f m(見えている家の角は 7.8 m)" % lateral_hit)
+	_expect("墜落した位置が、見えている家の外(7.8 m より遠い)", lateral_hit > 7.8, true)
+	# 判定の外(半径 + 1 m)をかする。見えている壁(5.5 m)より内側 0.65 m まで入るが、判定は小さめなので墜落しない(意図)
+	_scene.reset_to_start()
+	var side := Vector3(0.0, 0.0, 1.0).cross(up).normalized()
+	var right: Vector3 = Vector3(1.0, 0.0, 0.0).cross(up).normalized()
+	_scene.flight.pos = base + up * (height * 0.5) - Vector3(60.0, 0.0, 0.0) + right * (radius + 1.0)
+	_scene.flight.vel = Vector3(150.0, 0.0, 0.0)
+	_run(0.9)
+	print("  判定の外 1 m をかすめる: 墜落=%s" % _scene.flight.crashed)
+	_expect("判定の外(半径 + 1 m)をかすめても墜落しない", _scene.flight.crashed, false)
+	# 屋根の高さより上は通れる
+	_scene.reset_to_start()
+	_scene.flight.pos = base + up * (height + 3.0) + Vector3(-60.0, 0.0, 0.0)
+	_scene.flight.vel = Vector3(150.0, 0.0, 0.0)
+	_run(0.9)
+	_expect("判定の高さの 3 m 上を通り抜けられる", _scene.flight.crashed, false)
+	# 高速でも、1 ステップが建物より長く進んですり抜けない(線分で判定)
+	_scene.reset_to_start()
+	_scene.flight.pos = base + up * (height * 0.5) + Vector3(-60.0, 0.0, 0.0)
+	_scene.flight.vel = Vector3(330.0, 0.0, 0.0)
+	_run(0.5)
+	_expect("330 m/s(1 ステップ 5.5 m)でも家をすり抜けない", _scene.flight.crashed, true)
+	# 線分判定: 半径 1 m の円柱(直径 2 m)を、1 ステップ 10 m で通り抜ける線分が、端点だけでは当たらなくても当たる
+	var tiny := PackedFloat32Array()
+	col.append_building(tiny, Vector3(0.0, 0.0, 0.0), Vector3(0.0, 1.0, 0.0), 2.857, 2.857, 10.0)      # 半径 = 0.25 × 5.714 × 0.7 = 1.0
+	_expect("合成データの半径が 1 m", absf(tiny[6] - 1.0) < 0.01, true)
+	_expect("端点が円柱の両側(±5 m)で、どちらも外でも、線分は円柱を貫くので当たる", col.segment_hit(tiny, Vector3(-5.0, 2.0, 0.0), Vector3(5.0, 2.0, 0.0)), 0)
+	_expect("円柱から 3 m 離れた線分は当たらない", col.segment_hit(tiny, Vector3(-5.0, 2.0, 3.0), Vector3(5.0, 2.0, 3.0)), -1)
+	_expect("円柱の上(高さ 10 × 0.8 = 8 m より上)を通る線分は当たらない", col.segment_hit(tiny, Vector3(-5.0, 9.0, 0.0), Vector3(5.0, 9.0, 0.0)), -1)
+	# 5: 地面の下 1 m(判定の下げた地面の内側)でも、建物の下を素通りしない
+	_expect("地面の下 1 m を横切る線分も、建物に当たる(素通りできない)", col.segment_hit(tiny, Vector3(-5.0, -1.0, 0.0), Vector3(5.0, -1.0, 0.0)), 0)
+	_expect("下げた地面(−2 m)より下は、建物の判定ではない", col.segment_hit(tiny, Vector3(-5.0, -2.5, 0.0), Vector3(5.0, -2.5, 0.0)), -1)
+	# 地面: 見えている地面(高度 0)の少し下までは墜落しない
+	var gm: float = col.GROUND_MARGIN
+	_scene.reset_to_start()
+	_scene.flight.pos = physics.surface_position(0.0, 6000.0, 0.5)
+	_scene.flight.vel = Vector3(150.0, 0.0, 0.0)
+	_run(0.05)
+	_expect("地面すれすれ(高度 0.5 m)を飛んでも墜落しない", _scene.flight.crashed, false)
+	_scene.reset_to_start()
+	_scene.flight.pos = physics.surface_position(0.0, 6000.0, -(gm - 0.3))
+	_scene.flight.vel = Vector3.ZERO
+	_scene.flight.step(1.0 / 600.0)
+	_expect("見えている地面の %.1f m 下までは墜落しない(地面の判定が下げてある)" % (gm - 0.3), _scene.flight.crashed, false)
+	_scene.flight.pos = physics.surface_position(0.0, 6000.0, -(gm + 0.3))
+	_scene.flight.step(1.0 / 600.0)
+	_expect("%.1f m を超えて潜ると墜落する" % gm, _scene.flight.crashed, true)
+	# 判定の費用(毎ステップ)
+	_scene.reset_to_start()
+	var t0 := Time.get_ticks_usec()
+	for k in 2000:
+		col.segment_hit(cyl, base + Vector3(-500.0, 0.0, 0.0), base + Vector3(-497.5, 0.0, 0.0))
+	var near_us := (Time.get_ticks_usec() - t0) / 2000.0
+	t0 = Time.get_ticks_usec()
+	for k in 2000:
+		col.segment_hit(cyl, base + Vector3(0.0, 0.0, 0.0) + up * 20.0, base + Vector3(2.5, 0.0, 0.0) + up * 20.0)
+	var in_us := (Time.get_ticks_usec() - t0) / 2000.0
+	print("  segment_hit の費用: 建物から遠い %.1f µs、近い %.1f µs(1 ステップあたり)" % [near_us, in_us])
+	_expect("判定の費用が 1 ステップ 200 µs 以内", maxf(near_us, in_us) < 200.0, true)
+
+
+## ジョイスティック: 軸のアクション(joy_*)で、操縦桿・ペダル・スロットルのレバーが動く。
+func _test_joystick() -> void:
+	print("\n[ジョイスティック]")
+	_scene.reset_to_start()
+	_joy(_ia().JOY_AXIS_PITCH, 0.6)
+	_run(0.2)
+	print("  ピッチ軸 +0.6(引く): 操縦桿 %.2f" % _scene.stick_pitch)
+	_expect("ピッチ軸を倒した量(遊びを除いて引き伸ばした値。0.6 → 約 0.55)が、操縦桿になる", absf(_scene.stick_pitch - 0.6) < 0.1, true)
+	_joy(_ia().JOY_AXIS_PITCH, 0.0)
+	_run(0.5)
+	_joy(_ia().JOY_AXIS_ROLL, -1.0)
+	_run(0.1)
+	_expect("ロール軸 −1(左)で、操縦桿が左いっぱい", _scene.stick_roll < -0.9, true)
+	_joy(_ia().JOY_AXIS_ROLL, 0.0)
+	_joy(_ia().JOY_AXIS_YAW, 0.5)
+	_run(0.1)
+	_expect("ひねり軸 +0.5 で、ペダルが右へ", _scene.pedal > 0.3, true)
+	_joy(_ia().JOY_AXIS_YAW, 0.0)
+	_run(0.5)
+	# スロットルのレバー: 動かすまでは使わない。押し込む(軸 −1)と全開、引ききる(+1)と 0
+	var t0: float = _scene.throttle
+	_joy(_ia().JOY_AXIS_THROTTLE, 0.0)
+	_run(0.2)
+	_expect("レバーを動かさない間は、スロットルが変わらない", absf(_scene.throttle - t0) < 0.001, true)
+	_joy(_ia().JOY_AXIS_THROTTLE, -1.0)
+	_run(0.2)
+	_expect("レバーを押し込む(軸 −1)と、スロットル全開", absf(_scene.throttle - 1.0) < 0.01, true)
+	_joy(_ia().JOY_AXIS_THROTTLE, 1.0)
+	_run(0.2)
+	_expect("レバーを引ききる(軸 +1)と、スロットル 0", absf(_scene.throttle) < 0.01, true)
+	_expect("HUD にスロットルの割合が渡る(0)", _scene.hud.throttle, 0.0)
+	_joy(_ia().JOY_AXIS_THROTTLE, -0.4)
+	_run(0.2)
+	_expect("HUD のスロットル = 0.5 × (1 − 軸) = 0.7", absf(_scene.hud.throttle - 0.7) < 0.01, true)
+	# キーを押すと、レバーでなくキーが優先される
+	_key(KEY_PAGEDOWN, true)
+	_run(0.5)
+	_key(KEY_PAGEDOWN, false)
+	_run(0.1)
+	_expect("PageDown でスロットルが下がる(0.7 → 下がる)", _scene.throttle < 0.55, true)
+	_joy(_ia().JOY_AXIS_THROTTLE, 0.0)
+	# レバーが中央以外で止まったまま場面に入っても、動かすまでは使わない(開始のスロットルのまま)
+	_joy(_ia().JOY_AXIS_THROTTLE, -0.6)
+	_scene.reset_to_start()
+	var start_throttle: float = _scene.throttle
+	_run(0.3)
+	print("  レバー −0.6 で止まったまま開始: スロットル %.3f(開始 %.3f)" % [_scene.throttle, start_throttle])
+	_expect("レバーが止まったままなら、開始のスロットルのまま", absf(_scene.throttle - start_throttle) < 0.001, true)
+	# ゆっくり動かしても効く(基準からの差で見る。1 ステップの差は 0.0125 でも)
+	for step in 40:
+		_joy(_ia().JOY_AXIS_THROTTLE, -0.6 + 0.0125 * step)
+		_run(1.0 / 60.0)
+	_expect("ゆっくり動かしても(1 ステップ 0.0125 ずつ)レバーが効く", absf(_scene.throttle - 0.5 * (1.0 - (-0.6 + 0.0125 * 39))) < 0.01, true)
+	_joy(_ia().JOY_AXIS_THROTTLE, 0.0)
+	# ジョイスティックが遊びの外でドリフトしていても、キーが効く
+	_scene.reset_to_start()
+	_joy(_ia().JOY_AXIS_PITCH, -0.3)           # 押す側へドリフト
+	_key(KEY_K, true)
+	_run(1.0)
+	_key(KEY_K, false)
+	print("  ドリフト −0.3 + K: 操縦桿 %.2f" % _scene.stick_pitch)
+	_expect("ドリフト(−0.3)があっても、K(引く)で操縦桿が + になる(キーが無視されない)", _scene.stick_pitch > 0.3, true)
+	_joy(_ia().JOY_AXIS_PITCH, 0.0)
+
+
+func _ia() -> Node:
+	return root.get_node("InputActions")
+
+
+func _joy(axis: int, value: float) -> void:
+	var event := InputEventJoypadMotion.new()
+	event.axis = axis
+	event.axis_value = value
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
 
 
 ## メニュー: 開いている間は飛行が止まる。current_scene 経由の「初期位置に戻す」。Esc でマウスを解放する。
@@ -217,7 +385,7 @@ func _test_menu() -> void:
 func _test_crash_restart() -> void:
 	print("\n[墜落と再開]")
 	_scene.reset_to_start()
-	_scene.flight.pos = physics.surface_position(0.0, 0.0, 0.5)
+	_scene.flight.pos = physics.surface_position(0.0, 6000.0, 0.5)
 	_scene.flight.vel = -physics.up_at(_scene.flight.pos) * 80.0
 	_run(2.0)
 	_expect("地面へ向かうと墜落する", _scene.flight.crashed, true)
