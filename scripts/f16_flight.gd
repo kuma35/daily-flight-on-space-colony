@@ -49,6 +49,7 @@ var basis := Basis.IDENTITY          # Godot の局所軸: x = 右、y = 上、z
 var omega := Vector3.ZERO            # (p, q, r) 機体軸
 var thrust := 0.0
 var crashed := false
+var crash_reason := ""              # 墜落の理由: "ground"(地面)、"end_wall"(円筒の端の壁)
 
 # 操縦入力(−1〜1。スロットルは 0〜1)
 var pitch := 0.0                     # +1 = 操縦桿を引く(機首上げ)
@@ -247,6 +248,13 @@ func step(dt: float) -> void:
 	basis = Basis(nq)
 	if physics.altitude_at(pos) <= 0.0:
 		crashed = true
+		crash_reason = "ground"
+		vel = Vector3.ZERO
+	# 円筒の両端(x = ±LENGTH/2)は壁(円盤)。ここに達したら衝突。位置は壁の手前へ戻す
+	elif absf(pos.x) >= physics.LENGTH * 0.5:
+		crashed = true
+		crash_reason = "end_wall"
+		pos.x = signf(pos.x) * (physics.LENGTH * 0.5 - 0.5)
 		vel = Vector3.ZERO
 
 

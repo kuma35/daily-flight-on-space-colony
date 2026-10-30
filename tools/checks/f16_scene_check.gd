@@ -1,0 +1,243 @@
+extends SceneTree
+## JP: 飛行の場面(scenes/f16.tscn)の接続を確かめる(headless で動く)。
+##
+##   godot4 --headless --path . --script res://tools/checks/f16_scene_check.gd
+##
+## 確かめること:
+##  1. 操縦桿を触らずに 10 s 飛ぶと、墜落せず、高度がほぼ保たれる(開始の釣り合い)
+##  2. カメラが機体の位置・姿勢と一致し、HUD に値が渡る(方位 0°、ロール 0° など)
+##  3. 操縦のキー: K で引くと荷重が増え高度が上がる / J で左ロール / PageUp で推力が増える / 離すと操縦桿が中立へ戻る
+##  4. 墜落すると 3 s 後に最初の状態へ戻る
+## 物理ステップは _physics_process() を直接呼んで進める(エンジンの時刻に依らない)。
+
+const DT := 1.0 / 60.0
+
+var _failed := 0
+var _scene: Node3D
+var physics: Node
+
+
+func _process(_delta: float) -> bool:
+	physics = root.get_node("ColonyPhysics")
+	_scene = load("res://scenes/f16.tscn").instantiate()
+	root.add_child(_scene)
+	_test_hands_off()
+	_test_view()
+	_test_keys()
+	_test_orientation()
+	_test_crash_restart()
+	_test_limits()
+	_test_menu()
+	print("F16 場面チェック: %s" % ("OK" if _failed == 0 else "NG %d 件" % _failed))
+	quit(0 if _failed == 0 else 1)
+	return true
+
+
+func _run(seconds: float) -> void:
+	for k in int(seconds * 60.0):
+		_scene._physics_process(DT)
+	_scene._process(DT)
+
+
+func _alt() -> float:
+	return physics.altitude_at(_scene.flight.pos)
+
+
+func _test_hands_off() -> void:
+	print("\n[手放し] 10 s")
+	var h0 := _alt()
+	_run(10.0)
+	print("  高度のずれ %+.2f m、V=%.1f m/s" % [_alt() - h0, (_scene.flight.vel as Vector3).length()])
+	_expect("墜落しない", _scene.flight.crashed, false)
+	_expect("高度のずれが 5 m 以内", absf(_alt() - h0) < 5.0, true)
+
+
+func _test_view() -> void:
+	print("\n[カメラと HUD]")
+	var cam: Camera3D = _scene.camera
+	var f = _scene.flight
+	# JP: カメラは直前と現在の物理ステップの間を補う。エンジンの補間の割合は検査から決められないので、線分上にあることを見る
+	var seg: float = (_scene._prev_pos as Vector3).distance_to(f.pos)
+	var via: float = cam.global_position.distance_to(_scene._prev_pos) + cam.global_position.distance_to(f.pos)
+	_expect("カメラの位置が、直前と現在の機体の位置の間にある", absf(via - seg) < 0.01, true)
+	_expect("カメラが現在のカメラ", cam.current, true)
+	# 機首の向き: カメラの -Z が速度の向き(軸方向)にほぼ一致する(α は数度)
+	var look: Vector3 = -cam.global_transform.basis.z
+	var vhat: Vector3 = (f.vel as Vector3).normalized()
+	print("  カメラの向きと速度の向きの差 = %.2f°" % rad_to_deg(look.angle_to(vhat)))
+	_expect("カメラの向きが速度の向きの 10° 以内", look.angle_to(vhat) < deg_to_rad(10.0), true)
+	var hud = _scene.hud
+	print("  HUD: 速度 %.1f 高度 %.1f 方位 %.1f ピッチ %.2f ロール %.2f FPM (%.2f, %.2f) G %.2f マッハ %.3f" % [
+		hud.airspeed, hud.radar_altitude, hud.heading_deg, hud.pitch_deg, hud.roll_deg,
+		hud.fpm_offset_deg.x, hud.fpm_offset_deg.y, hud.g_load, hud.mach])
+	_expect("HUD の速度が機体の速さ", absf(hud.airspeed - (f.vel as Vector3).length()) < 0.5, true)
+	_expect("HUD の方位が軸方向(0° か 360° の近く)", hud.heading_deg < 2.0 or hud.heading_deg > 358.0, true)
+	_expect("HUD のロールが 0° 近く", absf(hud.roll_deg) < 1.0, true)
+	# 水平飛行(経路角 0)の機首のピッチ角は、迎角と同じ
+	_expect("HUD のピッチが迎角(START_ALPHA)と同じ(水平飛行)", absf(hud.pitch_deg - _scene.START_ALPHA) < 0.5, true)
+	# 水平飛行のとき、FPM はボアサイトの下(機首上げの迎角ぶん。y < 0)にある
+	_expect("HUD の FPM がボアサイトの少し下(迎角ぶん)", hud.fpm_offset_deg.y < 0.0 and hud.fpm_offset_deg.y > -6.0, true)
+	_expect("HUD の G が約 1G(0.5〜1.5)", hud.g_load > 0.5 and hud.g_load < 1.5, true)
+
+
+func _test_keys() -> void:
+	print("\n[操縦のキー]")
+	_scene.reset_to_start()
+	var f = _scene.flight
+	var h0 := _alt()
+	_key(KEY_K, true)
+	_run(2.0)
+	print("  K で 2 s: 操縦桿 %.2f、高度 %+.1f m、G %.2f" % [_scene.stick_pitch, _alt() - h0, _scene.hud.g_load])
+	_expect("K を押すと操縦桿が引かれる(> 0.9)", _scene.stick_pitch > 0.9, true)
+	_expect("K で高度が上がる", _alt() - h0 > 10.0, true)
+	_expect("K で荷重が 1G より増える", _scene.hud.g_load > 2.0, true)
+	_key(KEY_K, false)
+	_run(0.6)
+	_expect("K を離すと操縦桿が中立へ戻る", absf(_scene.stick_pitch) < 0.01, true)
+
+	_scene.reset_to_start()
+	_key(KEY_J, true)
+	_run(1.0)
+	var roll_left: float = _scene.hud.roll_deg
+	print("  J で 1 s: ロール角 %.1f°(右翼下げが正)" % roll_left)
+	_expect("J で左へロールする(右翼下げが正なので、角度が負)", roll_left < -20.0, true)
+	_key(KEY_J, false)
+
+	_scene.reset_to_start()
+	var t0: float = _scene.throttle
+	_key(KEY_PAGEUP, true)
+	_run(1.0)
+	_key(KEY_PAGEUP, false)
+	print("  PageUp で 1 s: スロットル %.3f → %.3f、推力 %.0f N" % [t0, _scene.throttle, _scene.flight.thrust])
+	_expect("PageUp でスロットルが上がる", _scene.throttle > t0 + 0.3, true)
+	_expect("PageUp で推力が増える", _scene.flight.thrust > 20000.0, true)
+	_run(0.1)
+
+
+## 向きの検査。機体の向きを変えて、方位(左右)・ピッチ・ロールが、カメラの向きから独立に求めた値と合う。
+func _test_orientation() -> void:
+	print("\n[向き(カメラの向きから独立に確かめる)]")
+	_scene.reset_to_start()
+	var f = _scene.flight
+	var up: Vector3 = physics.up_at(f.pos)
+	var spin: Vector3 = physics.spinward_at(f.pos)
+	var axial := Vector3(1.0, 0.0, 0.0)
+	# 機首をスピンワードへ向ける(速度も)。方位は 90°(右)、アンチスピンワードは 270°
+	for case in [[spin, 90.0], [-spin, 270.0], [-axial, 180.0]]:
+		var fwd: Vector3 = case[0]
+		var right := fwd.cross(up).normalized()
+		f.basis = Basis(right, up, -fwd)
+		f.vel = fwd * START_SPEED_FOR_CHECK
+		_scene._update_view()
+		var expect_deg: float = case[1]
+		print("  機首 %s: 方位 %.1f°(期待 %.0f°)" % [fwd.snapped(Vector3(0.01, 0.01, 0.01)), _scene.hud.heading_deg, expect_deg])
+		_expect("方位 %.0f°(左右が逆でない)" % expect_deg, absf(angle_difference(deg_to_rad(_scene.hud.heading_deg), deg_to_rad(expect_deg))) < deg_to_rad(1.0), true)
+	# 機首上げ・左ロールを、カメラの基底から独立に確かめる
+	var fwd2 := axial
+	var right2 := fwd2.cross(up).normalized()
+	var pitched := Basis(right2, deg_to_rad(20.0)) * Basis(right2, up, -fwd2)       # 機首を 20° 上げる
+	f.basis = pitched
+	f.vel = fwd2 * START_SPEED_FOR_CHECK
+	_scene._update_view()
+	var look: Vector3 = pitched * Vector3(0, 0, -1)
+	print("  機首上げ 20°: カメラの向きの上方成分 %.3f、HUD のピッチ %.1f°" % [look.dot(up), _scene.hud.pitch_deg])
+	_expect("機首上げでカメラが上を向く", look.dot(up) > 0.3, true)
+	_expect("HUD のピッチが +20° 近く", absf(_scene.hud.pitch_deg - 20.0) < 1.0, true)
+	var rolled := Basis(pitched * Vector3(0, 0, -1), deg_to_rad(-30.0)) * pitched              # 前方軸まわりに −30°(操縦席から見て反時計回り = 左翼下げ)
+	f.basis = rolled
+	_scene._update_view()
+	var cam_right: Vector3 = rolled.x
+	print("  左翼下げ 30°: カメラの右方向の上方成分 %.3f、HUD のロール %.1f°" % [cam_right.dot(up), _scene.hud.roll_deg])
+	_expect("左翼下げ: 右翼が上がる(カメラの右の上方成分 > 0)", cam_right.dot(up) > 0.2, true)
+	_expect("左翼下げ: HUD のロールが負(右翼下げが正)", _scene.hud.roll_deg < -20.0, true)
+
+
+const START_SPEED_FOR_CHECK := 150.0
+
+
+## 端の壁・墜落時のカメラ位置・再開の速さ。
+func _test_limits() -> void:
+	print("\n[端の壁・墜落時の位置・再開の速さ]")
+	for sign in [1.0, -1.0]:
+		_scene.reset_to_start()
+		_scene.flight.pos.x = sign * (physics.LENGTH * 0.5 - 20.0)
+		_scene.flight.vel = Vector3(sign * 150.0, 0.0, 0.0)
+		_run(1.0)
+		var label := "+X 端" if sign > 0.0 else "−X 端"
+		print("  %s: 墜落=%s 理由=%s x=%.1f" % [label, _scene.flight.crashed, _scene.flight.crash_reason, _scene.flight.pos.x])
+		_expect("%sの壁に当たると墜落する" % label, _scene.flight.crashed, true)
+		_expect("%s: 理由が end_wall" % label, _scene.flight.crash_reason, "end_wall")
+		_expect("%s: 位置が壁の手前に戻る" % label, absf(_scene.flight.pos.x) < physics.LENGTH * 0.5, true)
+	# 壁の手前では墜落しない(判定が早すぎない)
+	_scene.reset_to_start()
+	_scene.flight.pos.x = physics.LENGTH * 0.5 - 200.0
+	_scene.flight.vel = Vector3(150.0, 0.0, 0.0)
+	_run(0.5)
+	_expect("壁の 200 m 手前から 0.5 s では墜落しない", _scene.flight.crashed, false)
+	_scene.reset_to_start()
+	_scene.flight.pos = physics.surface_position(0.0, 0.0, 0.5)
+	_scene.flight.vel = -physics.up_at(_scene.flight.pos) * 80.0
+	_run(1.0)
+	print("  墜落した位置の高度 = %.2f m" % _alt())
+	_expect("墜落した位置が地面の下でない", _alt() >= 0.0, true)
+	_expect("地面への墜落の理由が ground", _scene.flight.crash_reason, "ground")
+	var t0 := Time.get_ticks_usec()
+	_scene.reset_to_start()
+	var ms := (Time.get_ticks_usec() - t0) / 1000.0
+	print("  reset_to_start() = %.1f ms" % ms)
+	_expect("再開(reset_to_start)が 50 ms 以内(迎角の表を作り直さない)", ms < 50.0, true)
+
+
+## メニュー: 開いている間は飛行が止まる。current_scene 経由の「初期位置に戻す」。Esc でマウスを解放する。
+func _test_menu() -> void:
+	print("\n[メニューと Esc]")
+	_scene.reset_to_start()
+	var ui = root.get_node("UiState")
+	var pos0: Vector3 = _scene.flight.pos
+	ui.set_menu_open(true)
+	_run(1.0)
+	_expect("メニュー中は飛行が止まる", _scene.flight.pos.distance_to(pos0) < 0.001, true)
+	ui.set_menu_open(false)
+	_run(0.5)
+	_expect("閉じると飛行が再開する", _scene.flight.pos.distance_to(pos0) > 10.0, true)
+	# JP: current_scene を設定して、メニューの「初期位置に戻す」と同じ経路(menu_ui.gd の _on_reset)を通す
+	current_scene = _scene
+	_expect("場面が reset_to_start を持つ", current_scene.has_method("reset_to_start"), true)
+	_scene.flight.pos = pos0 + Vector3(5000.0, 0.0, 0.0)
+	current_scene.reset_to_start()
+	_expect("初期位置に戻る", _scene.flight.pos.distance_to(pos0) < 0.01, true)
+	# Esc: マウスを解放する
+	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	_key(KEY_ESCAPE, true)
+	_key(KEY_ESCAPE, false)
+	print("  Esc の後のマウスモード = %d(0 = 見える、2 = 取り込み)" % Input.mouse_mode)
+	_expect("Esc でマウスを解放する", Input.mouse_mode, Input.MOUSE_MODE_VISIBLE)
+
+
+func _test_crash_restart() -> void:
+	print("\n[墜落と再開]")
+	_scene.reset_to_start()
+	_scene.flight.pos = physics.surface_position(0.0, 0.0, 0.5)
+	_scene.flight.vel = -physics.up_at(_scene.flight.pos) * 80.0
+	_run(2.0)
+	_expect("地面へ向かうと墜落する", _scene.flight.crashed, true)
+	_expect("HUD が CRASH を出す", _scene.hud.mode_text, "CRASH")
+	_run(_scene.RESTART_DELAY + 0.5)
+	_expect("3 s 後に再開する(墜落でない)", _scene.flight.crashed, false)
+	_expect("再開後の高度が開始の高度", absf(_alt() - _scene.START_ALTITUDE) < 5.0, true)
+
+
+func _key(keycode: Key, pressed: bool) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = keycode
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+func _expect(label: String, actual: Variant, expected: Variant) -> void:
+	if actual != expected:
+		_failed += 1
+		print("  NG %s  (実際 %s / 期待 %s)" % [label, actual, expected])
+	else:
+		print("  OK %s" % label)

@@ -21,6 +21,16 @@ const BINDINGS := {
 	&"ascend": [KEY_SPACE],
 	&"descend": [KEY_CTRL],
 	&"boost": [KEY_SHIFT],
+	# F-16 の操縦(飛行の場面)。操縦桿は I/K(押す/引く)と J/L(左/右)、ペダルは Z/X、スロットルは PageUp/PageDown。
+	# 矢印キーは歩行・ビークルの操作に使っているので、別のキーにした。
+	&"stick_push": [KEY_I],
+	&"stick_pull": [KEY_K],
+	&"stick_left": [KEY_J],
+	&"stick_right": [KEY_L],
+	&"pedal_left": [KEY_Z],
+	&"pedal_right": [KEY_X],
+	&"throttle_up": [KEY_PAGEUP],
+	&"throttle_down": [KEY_PAGEDOWN],
 	# 視点を動かす(機体は動かさない)。W は見下ろし、S は仰ぎ見る
 	&"look_down": [KEY_W],
 	&"look_up": [KEY_S],

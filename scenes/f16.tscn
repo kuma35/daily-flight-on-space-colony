@@ -1,0 +1,58 @@
+[gd_scene load_steps=11 format=3]
+
+[ext_resource type="Script" path="res://scripts/f16_scene.gd" id="0_scene"]
+[ext_resource type="Script" path="res://scripts/colony_shell.gd" id="1_shell"]
+[ext_resource type="Script" path="res://scripts/colony_lighting.gd" id="1b_light"]
+[ext_resource type="Script" path="res://scripts/colony_props.gd" id="1c_props"]
+[ext_resource type="PackedScene" path="res://scenes/clock_ui.tscn" id="4_clock"]
+[ext_resource type="PackedScene" path="res://scenes/help_ui_f16.tscn" id="6_help"]
+[ext_resource type="PackedScene" path="res://scenes/hud_f16.tscn" id="8_hud"]
+[ext_resource type="PackedScene" path="res://scenes/menu_ui.tscn" id="7_menu"]
+
+[sub_resource type="Environment" id="Environment_colony"]
+background_mode = 1
+background_color = Color(0.62, 0.74, 0.83, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.82, 0.86, 0.92, 1)
+ambient_light_energy = 0.6
+fog_enabled = true
+fog_light_color = Color(0.86, 0.89, 0.91, 1)
+fog_density = 5e-05
+
+[node name="F16Scene" type="Node3D"]
+script = ExtResource("0_scene")
+
+[node name="ColonyShell" type="Node3D" parent="."]
+script = ExtResource("1_shell")
+
+[node name="ColonyProps" type="Node3D" parent="."]
+script = ExtResource("1c_props")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_colony")
+
+[node name="Lighting" type="Node3D" parent="."]
+script = ExtResource("1b_light")
+
+[node name="SunLight" type="DirectionalLight3D" parent="Lighting"]
+transform = Transform3D(1, 0, 0, 0, 0.5, 0.866, 0, -0.866, 0.5, 0, 0, 0)
+light_energy = 1.6
+shadow_enabled = true
+directional_shadow_max_distance = 300.0
+
+[node name="Camera" type="Camera3D" parent="."]
+fov = 70.0
+near = 0.2
+far = 40000.0
+current = true
+
+[node name="ClockUI" parent="." instance=ExtResource("4_clock")]
+
+[node name="HudLayer" type="CanvasLayer" parent="."]
+layer = 2
+
+[node name="HudF16" parent="HudLayer" instance=ExtResource("8_hud")]
+
+[node name="HelpUIF16" parent="." instance=ExtResource("6_help")]
+
+[node name="MenuUI" parent="." instance=ExtResource("7_menu")]
