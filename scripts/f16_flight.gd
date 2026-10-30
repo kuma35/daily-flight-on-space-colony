@@ -150,7 +150,7 @@ func evaluate(p: Vector3, v: Vector3, b: Basis, w: Vector3) -> Dictionary:
 		var cn: float = c["Cn"]
 		var cl: float = c["Cl"]
 		if mach > 0.6:
-			var k := sqrt(1.0 - 0.36) / sqrt(1.0 - minf(mach, 0.92) * minf(mach, 0.92))
+			var k := lift_scale(mach)
 			cz *= k
 			cy *= k
 			cm *= k
@@ -162,6 +162,14 @@ func evaluate(p: Vector3, v: Vector3, b: Basis, w: Vector3) -> Dictionary:
 	if thrust_enabled:
 		f.x += thrust
 	return {"force": f, "moment": m, "alpha": alpha, "beta": beta, "speed": speed, "qbar": qbar, "mach": mach, "rho": rho}
+
+
+## マッハ 0.6 以上で、揚力側の係数に掛ける大雑把な補正(プラントル・グラウアート則の比。0.92 で頭打ち)。
+func lift_scale(mach: float) -> float:
+	if mach <= 0.6:
+		return 1.0
+	var m := minf(mach, 0.92)
+	return sqrt(1.0 - 0.36) / sqrt(1.0 - m * m)
 
 
 ## 遷音速の抗力の増加(大雑把な近似)。M0.8 以下は 0。

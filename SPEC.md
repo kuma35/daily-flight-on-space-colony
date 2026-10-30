@@ -51,6 +51,46 @@ git show 8602e48:AIRCRAFT.md   # 元プロジェクトの AIRCRAFT.md(このプ�
 - [ ] 飛行機の候補は大気圏内航空機(WW1,WW2,現代,固定翼、回転翼)、宇宙戦闘機(ガンダムとか宇宙SFとかとか参考に。小型・ワープ機能無し)(2026-10-28 F-16 のみに絞った。他は後回し)
 - [ ] Android対応検討(use context7) (2026-10-28 保留: PC 先行。経緯は下の「Android対応の検討記録」、詳細は `FOR-ANDROID.md`)
 
+## 次回セッションへの引き継ぎ(2026-10-30 終了時点)
+
+**まずこの章を読む。** 経緯の詳細は `AIRCRAFT.md`(機体・空力・制御則)と `data/f16_aero/README.md`(空力データ)にある。
+
+### 状態
+
+- コミット済み(新しい順): `af2f0d2` F-16 の空力モデル `F16Aero` と運動方程式 `F16Flight`(素の空力)/ `ca58898` 空力データ(NASA TP-1538 Table III、37 表、未検証)
+  / `662b922` 入力のアクション化 / `a427ed3` 計測・品質設定・独立性チェック / `434d706` 計画。
+- **未コミット**(作業ツリーにある): `scripts/f16_fcs.gd`(制御則 `F16FCS`)、`tools/checks/f16_fcs_check.gd`、`scripts/f16_flight.gd`(`lift_scale()` の追加)、
+  `AIRCRAFT.md` の「制御則」、この章。headless の検査(`f16_aero_check`、`f16_flight_check`、`f16_fcs_check`、`input_actions_check`、`settings_check`、
+  `bash tools/checks/standalone_check.sh`)は、すべて通る。
+- **critic のレビュー済み(2026-10-30、再実行)**。直したもの: 背面で中立にすると墜落(バンク補正の符号)/ 9G 超過(積分の足し込み。実測の荷重で戻す)/
+  低速で `engaged` が古いまま残る / 検査の自己検証(バンクの比)/ 範囲の不足(背面・バンク 80° の引き・宙返りを追加)/ 文書の「案B」の混同。
+  `prepare(f)` を追加(最初の `update()` で約 0.2 s かかる表づくり。飛行の場面の読み込み時に呼ぶ)。
+  **未対応(次回以降)**: `q_ref` に機動のレートが無い(宙返りで迎角が約 3.5° 足りない)/ ヨーダンパーの washout / 引き始めの 9G 超過(約 1G、0.2 s)/
+  `update()` 内の `evaluate` が `step()` と重複(0.2 ms 程度で、予算に比べて小さい)。コミットは、ユーザーの確認後(CLAUDE.md の運用)。
+
+### 次の作業(段階 C の残り)
+
+1. 操縦入力のアクション(`pitch`・`roll`・`yaw`・`throttle`)を `scripts/input_actions.gd` に追加(Android を見据えて、キー直書きをしない)。
+2. 飛行の場面(`scenes/f16.tscn` など): `F16Flight` + `F16FCS` を `_physics_process`(1/60 s)で回す。一人称視点のカメラ(操縦席の位置。機体の外観モデルは作らない)。
+   既存の HUD(`scenes/hud_f16.tscn`、`scripts/hud_f16.gd`)に `F16Flight.flight_data()` の値を渡す(HUD の入力は SI: `airspeed`、`radar_altitude`、`heading_deg`、
+   `pitch_deg`、`roll_deg`、`fpm_offset_deg`、`g_load`、`max_g`、`mach`、`mode_text`)。ロボット・ビークルとの切り替えと `scene_router` への組み込みは、後で決める。
+3. ユーザーが実機で触って確かめる項目を、「実機確認待ち」章に追加する(操縦の手応え、HUD の表示、カメラ)。
+4. 飛行込みのフレーム時間の計測(`tools/checks/perf_baseline.gd` の延長)。制御則の毎ステップの計算量も測る。
+5. 制御則の不確かな点: 低速・大迎角での挙動、ヨーの調整と旋回の協調、スロットル(自動の速度保持なし)、燃料(質量の変化)。
+
+### 注意点・教訓
+
+- **空力データは未検証の抽出**(文字認識)。独立した標本照合 5 回で、補正していない部分は 97.5% 一致だったが、照合した表は 37 表中 16 表。全体の誤りの割合は 3〜5% 程度と
+  推定(確かな数字ではない)。残る誤りは、スキャンの横線ノイズが通る行の符号と、数字 1 桁の読み違い。ライセンス(NTRS の利用条件欄)は未確認。公開前に確認すること。
+  抽出に使った仮想環境(`rapidocr-onnxruntime`)は、セッションの一時フォルダにあって、もう無い。再抽出するなら、導入の許可を改めて取る(許可は 2026-10-30 の一回限り)。
+- **自己評価に頼らない**: 抽出データは、自分の「読めた割合」では良く見えたのに、独立した標本照合で 63% だった。重要な数字は、別の評価者に、元の資料と照合させる。
+- **検査の条件が、物理に合っているかを疑う**: 円周方向の飛行の「釣り合い」は、直線飛行の条件で解くと、軸方向だけ正しく、他は 10 秒で墜落する誤った解になった
+  (円周に沿って一定高度で飛ぶには、軸向きに `u²/r` の加速度と、一定のピッチレート `|u|/r` が要る)。制御則のピッチレートのフィードバックも、同じ理由で、
+  経路に沿うのに必要なレートとの差にかける。
+- **Godot**: `class_name` は `--script` 実行では認識されない(`preload` を使う)。型のない値からの `:=` は型を推論できず、パースエラーになる。`Vector3` は単精度
+  (半径 3000 m の位置で約 0.25 mm 刻み)。`%e` の書式は使えない(`String.num_scientific()`)。`Input.action_press()` は `_unhandled_input` に届かない。
+- ユーザーが出先(リモート)のときは、画面もファイルも見られず、手元の操作も頼めない。結果はチャットに書き、確認待ちは「実機確認待ち」章に、実行コマンドつきで残す。
+
 ## 開発原則(2026-10-28 決定)
 
 - **操作入力はアクション化する**(2026-10-30 決定。Android を見据えて)。キー名ではなくアクション名で入力を読み、
@@ -103,23 +143,24 @@ Claude は headless のチェックと、`DISPLAY=:0` での描画チェック(�
 
 ### 2026-10-30 飛行モデル(未コミット)
 
-- [ ] **headless のチェックがユーザーの環境でも通る**: `godot4 --headless --path . --script res://tools/checks/f16_aero_check.gd` と `.../f16_flight_check.gd`、`.../input_actions_check.gd`
+- [x] **headless のチェックがユーザーの環境でも通る**: `godot4 --headless --path . --script res://tools/checks/f16_aero_check.gd` と `.../f16_flight_check.gd`、`.../input_actions_check.gd`
+  (`f16_aero_check`、`f16_flight_check`、`input_actions_check`、`standalone_check.sh`、`f16_fcs_check` は 2026-10-30 に通った。この項目はこれで完了)
   (飛行の場面はまだ無いので、実機で飛ばす確認は、制御則と場面ができてから)
 
 ### 2026-10-30 コミット分(入力のアクション化・段階 0・名称変更)
 
-- [ ] **操作がアクション化の前と同じに動く**(実装: [scripts/input_actions.gd](scripts/input_actions.gd))
+- [x] **操作がアクション化の前と同じに動く**(2026-10-30 ユーザー確認)(実装: [scripts/input_actions.gd](scripts/input_actions.gd))
   - 部屋: `↑↓` 前後、`←→` 旋回、`Space` 上昇、`Ctrl` 下降(無重力時)、`W` `S` `A` `D` 視点、`V` 一人称、`C` 正面、`1` `2` `3` 重力切替、`E` で屋外へ
   - 屋外: ロボットとビークルで同じ操作、`G` 乗り換え、`F` 走行⇔飛行、`Shift` ブースト、`E` で部屋へ戻る
   - 時間: `P` 一時停止、`,` `.` 速さ、`T` 次の時間帯へ
   - `Esc`: メニューが開いていれば閉じる、無ければマウスを解放。メニュー中は他の操作が効かない
   - 自動チェックの対象: [tools/checks/input_actions_check.gd](tools/checks/input_actions_check.gd)、walk / vehicle / camera / menu / door_walk(前後で出力一致を確認済み)
-- [ ] **挙動が変わった点(意図した改善)**: `V` `C` `1` `2` `3` を押しっぱなしにしても、繰り返し反応しなくなった(旧コードは繰り返していた)
-- [ ] **プロジェクト名の変更**: ウィンドウタイトルが「Daily Flight on Space Colony」。保存先は `~/.local/share/godot/app_userdata/Daily Flight on Space Colony/`([project.godot](project.godot))
-- [ ] **独立性**: `tools/checks/standalone_check.sh` を実行して OK が出る([tools/checks/standalone_check.sh](tools/checks/standalone_check.sh))
-- [ ] **計測値が自分の環境でも近い値になる**: `DISPLAY=:0 godot4 --path . --script res://tools/checks/perf_baseline.gd --resolution 1280x720`
+- [x] **挙動が変わった点(意図した改善)**(2026-10-30 ユーザー確認): `V` `C` `1` `2` `3` を押しっぱなしにしても、繰り返し反応しなくなった(旧コードは繰り返していた)
+- [x] **プロジェクト名の変更**(2026-10-30 ユーザー確認): ウィンドウタイトルが「Daily Flight on Space Colony」。保存先は `~/.local/share/godot/app_userdata/Daily Flight on Space Colony/`([project.godot](project.godot))
+- [x] **独立性**(2026-10-30 確認): `tools/checks/standalone_check.sh` を実行して OK が出る([tools/checks/standalone_check.sh](tools/checks/standalone_check.sh))
+- [x] **計測値が自分の環境でも近い値になる**(2026-10-30 確認。平均 13.2〜16.4 ms、最悪 21.3 ms 以下。記録より約 1 ms 速い): `DISPLAY=:0 godot4 --path . --script res://tools/checks/perf_baseline.gd --resolution 1280x720`
   (Claude の値は「段階 0 の結果」参照。[tools/checks/perf_baseline.gd](tools/checks/perf_baseline.gd))
-- [ ] **見た目**: `DISPLAY=:0 godot4 --path . --script res://tools/checks/render_check.gd --resolution 800x500` で、
+- [x] **見た目**(2026-10-30 確認。陸地 緑 +0.171、河 青 +0.147 とも OK。PNG をユーザーが目で見たかは未確認): `DISPLAY=:0 godot4 --path . --script res://tools/checks/render_check.gd --resolution 800x500` で、
   陸地が緑・河(採光窓)が青に見える(Claude の実行では OK)
 
 ## 開発計画(2026-10-28)
@@ -128,7 +169,7 @@ Claude は headless のチェックと、`DISPLAY=:0` での描画チェック(�
 |---|---|---|
 | 0 | 計測(平均・最悪のフレーム時間)と設定(個別項目)の仕組み。現状の基準値を winston で測る | 完了(2026-10-30。結果は下の「段階 0 の結果」) |
 | A | 元プロジェクトの物理・寸法と `AIRCRAFT.md` を読み、流用範囲を確認 | 完了(結果は `AIRCRAFT.md`) |
-| C | 一人称 + HUD で、F-16 の空力とフライ・バイ・ワイヤによる最小の飛行 | 進行中(2026-10-30: 空力係数 `F16Aero` と運動方程式 `F16Flight` を実装し、headless で確認。残り: 操縦の制御則、一人称視点と HUD への接続、飛行の場面) |
+| C | 一人称 + HUD で、F-16 の空力とフライ・バイ・ワイヤによる最小の飛行 | 進行中(2026-10-30: 空力係数 `F16Aero` と運動方程式 `F16Flight` を実装し、headless で確認。制御則 `F16FCS` も実装し、閉ループの headless 検査で確認。残り: 一人称視点と HUD への接続、飛行の場面、操縦入力のアクション追加) |
 | D | 地形(データ調査とライセンス確認が先)・都市・森 | 未着手 |
 | F | 機体の外観 | 後回し |
 | Android | PC が形になってから | 保留 |
