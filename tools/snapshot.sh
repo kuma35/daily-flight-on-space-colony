@@ -16,7 +16,7 @@ set -euo pipefail
 RELEASE_ROOT="${HOME}/work/daily-flight-on-space-colony-releases"
 GODOT="${GODOT:-godot4}"
 # 起動に必要なものだけ。ドキュメントと git 履歴は含めない。
-TARGETS=(project.godot scenes scripts)
+TARGETS=(project.godot scenes scripts data)
 
 FORCE=0
 

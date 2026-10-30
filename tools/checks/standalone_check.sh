@@ -12,7 +12,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 GODOT="${GODOT:-godot4}"
-TARGETS=(project.godot scenes scripts)
+TARGETS=(project.godot scenes scripts data)
 FAILED=0
 
 echo "[1] 参照の検索(元プロジェクト名・絶対パス・親ディレクトリ・file://)"
@@ -44,7 +44,18 @@ else
 	FAILED=1
 fi
 
-echo "[3] 起動中のファイルアクセス(strace)"
+echo "[3] コピーしたファイルだけで、F-16 の空力データを読めるか"
+mkdir -p "$WORK/tools/checks"
+cp tools/checks/f16_aero_check.gd "$WORK/tools/checks/"
+if (cd "$WORK" && "$GODOT" --headless --path . --script res://tools/checks/f16_aero_check.gd > "$WORK/aero.log" 2>&1) && grep -q "F16Aero チェック: OK" "$WORK/aero.log"; then
+	echo "  OK: データを読めて、チェックが通った"
+else
+	echo "  NG: コピーした環境で、F-16 の空力データのチェックが通らない"
+	tail -5 "$WORK/aero.log"
+	FAILED=1
+fi
+
+echo "[4] 起動中のファイルアクセス(strace)"
 if command -v strace > /dev/null; then
 	TRACE="$WORK/strace.txt"
 	(cd "$WORK" && strace -f -e trace=openat,open,stat,newfstatat,readlink -o "$TRACE" \

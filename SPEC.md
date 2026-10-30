@@ -101,6 +101,11 @@ Claude は headless のチェックと、`DISPLAY=:0` での描画チェック(�
 
 実機の起動: `godot4 --path .`(部屋から始まる。`E` で屋外へ)。
 
+### 2026-10-30 飛行モデル(未コミット)
+
+- [ ] **headless のチェックがユーザーの環境でも通る**: `godot4 --headless --path . --script res://tools/checks/f16_aero_check.gd` と `.../f16_flight_check.gd`、`.../input_actions_check.gd`
+  (飛行の場面はまだ無いので、実機で飛ばす確認は、制御則と場面ができてから)
+
 ### 2026-10-30 コミット分(入力のアクション化・段階 0・名称変更)
 
 - [ ] **操作がアクション化の前と同じに動く**(実装: [scripts/input_actions.gd](scripts/input_actions.gd))
@@ -123,7 +128,7 @@ Claude は headless のチェックと、`DISPLAY=:0` での描画チェック(�
 |---|---|---|
 | 0 | 計測(平均・最悪のフレーム時間)と設定(個別項目)の仕組み。現状の基準値を winston で測る | 完了(2026-10-30。結果は下の「段階 0 の結果」) |
 | A | 元プロジェクトの物理・寸法と `AIRCRAFT.md` を読み、流用範囲を確認 | 完了(結果は `AIRCRAFT.md`) |
-| C | 一人称 + HUD で、F-16 の空力とフライ・バイ・ワイヤによる最小の飛行 | 未着手 |
+| C | 一人称 + HUD で、F-16 の空力とフライ・バイ・ワイヤによる最小の飛行 | 進行中(2026-10-30: 空力係数 `F16Aero` と運動方程式 `F16Flight` を実装し、headless で確認。残り: 操縦の制御則、一人称視点と HUD への接続、飛行の場面) |
 | D | 地形(データ調査とライセンス確認が先)・都市・森 | 未着手 |
 | F | 機体の外観 | 後回し |
 | Android | PC が形になってから | 保留 |
@@ -238,7 +243,7 @@ Claude は headless のチェックと、`DISPLAY=:0` での描画チェック(�
 
 ### スクリプトがやること
 
-- 動作に必要なファイルのみコピー (`project.godot` / `scenes/` / `scripts/`)
+- 動作に必要なファイルのみコピー (`project.godot` / `scenes/` / `scripts/` / `data/`)。`data/` は 2026-10-30 に追加(F-16 の空力データ)
 - 版の識別(日付・元コミット)と起動方法・操作一覧を書いた `README.md` を生成
   - 操作一覧は `scenes/help_ui.tscn` と `scenes/help_ui_colony.tscn` から抜き出すので、ゲーム内表示と食い違わない
 - headless で単体起動を確認し、エラーが出たら中止
