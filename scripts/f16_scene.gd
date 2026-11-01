@@ -22,6 +22,10 @@ const STICK_RETURN := 4.0
 const THROTTLE_RATE := 0.4
 ## スロットルのレバーを、基準の位置からこれ(軸の値で 0〜2 の範囲)以上動かしたら、レバーを使う。
 const LEVER_MOVED := 0.05
+## 見回しの最大の角度(度)と、視線が動く速さ(度/秒)。HAT は -1 / 0 / +1 の 3 値なので、速さで滑らかにつなぐ。
+const LOOK_YAW_MAX := 90.0
+const LOOK_PITCH_MAX := 90.0
+const LOOK_RATE := 400.0
 ## 墜落してから最初の状態に戻すまでの秒数。
 const RESTART_DELAY := 3.0
 
@@ -37,6 +41,8 @@ var stick_roll := 0.0                 # +1 = 右
 var pedal := 0.0                      # +1 = 右
 var throttle := 0.0
 var max_g := 1.0
+var look_yaw := 0.0                   # 視線の向き(度)。+ = 左。機体は動かさない(カメラだけ)
+var look_pitch := 0.0                 # 視線の仰角(度)。+ = 上
 var _crash_time := 0.0
 # キー操作のランプ(押している間だけ目標へ動き、離すと中立へ戻る)。ジョイスティックの値と足し合わせて、操縦桿・ペダルにする
 var _key_pitch := 0.0
@@ -106,6 +112,8 @@ func reset_to_start() -> void:
 	_key_pedal = 0.0
 	max_g = 1.0
 	_crash_time = 0.0
+	look_yaw = 0.0
+	look_pitch = 0.0
 	_joy_throttle_active = false
 	_joy_throttle_base = _lever()         # レバーが中央以外で止まっていても、動かすまでは使わない
 	_prev_pos = flight.pos
@@ -164,8 +172,21 @@ func _update_throttle(delta: float) -> void:
 		throttle = clampf(0.5 * (1.0 - lever), 0.0, 1.0)
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	_update_look(delta)
 	_update_view()
+
+
+## 見回し。HAT(十字キーのボタン)とキー(A D S W)の入力を、視線の目標の角度にして、LOOK_RATE の速さで近づける。離すと正面に戻る。
+## JP: 右が +、上が + の入力を、視線では 左が +(Basis の Y 軸まわりの正)にするので、符号を反転している。
+func _update_look(delta: float) -> void:
+	# JP: メニューを開いている間は、視線もその向きのまま止める(飛行の一時停止と同じ扱い)
+	if not UiState.accepts_input():
+		return
+	var x := clampf(InputActions.joy_axis(&"joy_look_left", &"joy_look_right") + _axis(&"look_left", &"look_right"), -1.0, 1.0)
+	var y := clampf(InputActions.joy_axis(&"joy_look_down", &"joy_look_up") + _axis(&"look_down", &"look_up"), -1.0, 1.0)
+	look_yaw = move_toward(look_yaw, -x * LOOK_YAW_MAX, LOOK_RATE * delta)
+	look_pitch = move_toward(look_pitch, y * LOOK_PITCH_MAX, LOOK_RATE * delta)
 
 
 ## 墜落した位置を、地面の少し上へ戻す(そのままだと、地面の下から見ることになる)。
@@ -181,7 +202,9 @@ func _rest_on_ground() -> void:
 func _update_view() -> void:
 	var t := clampf(Engine.get_physics_interpolation_fraction(), 0.0, 1.0)
 	var q: Quaternion = _prev_quat.slerp(flight.basis.get_rotation_quaternion(), t)
-	camera.global_transform = Transform3D(Basis(q), _prev_pos.lerp(flight.pos, t))
+	# JP: 視線のずれは、機体の姿勢の上に重ねる(先に機体の上向きまわりに首を振り、次にその向きの右向きまわりに上下)
+	var look := Basis(Vector3.UP, deg_to_rad(look_yaw)) * Basis(Vector3.RIGHT, deg_to_rad(look_pitch))
+	camera.global_transform = Transform3D(Basis(q) * look, _prev_pos.lerp(flight.pos, t))
 	var d: Dictionary = flight.flight_data()
 	var g: float = fcs.measured_load(flight, d)
 	max_g = maxf(max_g, g)

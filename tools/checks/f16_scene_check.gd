@@ -33,6 +33,7 @@ func _process(_delta: float) -> bool:
 	_test_real_corners()
 	_test_big_buildings()
 	_test_airbrake()
+	_test_look()
 	_test_joystick()
 	_test_menu()
 	print("F16 場面チェック: %s" % ("OK" if _failed == 0 else "NG %d 件" % _failed))
@@ -358,6 +359,14 @@ func _ia() -> Node:
 	return root.get_node("InputActions")
 
 
+func _joy_button(index: int, pressed: bool) -> void:
+	var event := InputEventJoypadButton.new()
+	event.button_index = index as JoyButton
+	event.pressed = pressed
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
 func _joy(axis: int, value: float) -> void:
 	var event := InputEventJoypadMotion.new()
 	event.axis = axis
@@ -529,3 +538,65 @@ func _test_real_corners() -> void:
 	_expect("四隅の内側 0.5 m は、その建物に当たる", bad_in, 0)
 	_expect("四隅の外側 0.5 m は、その建物に当たらない", bad_out, 0)
 	_expect("押し出しが、見えている箱の外・地面の上に出る", bad_push, 0)
+
+
+## 見回し: HAT(Saitek Cyborg V.1 では十字キーのボタン 13 = 左、14 = 右、11 = 上、12 = 下)とキーで視線だけが動き、機体は動かない。離すと正面に戻る。
+func _test_look() -> void:
+	print("\n[見回し]")
+	_scene.reset_to_start()
+	var f = _scene.flight
+	var cam: Camera3D = _scene.camera
+	var frames := func(n: int) -> void:
+		for k in n:
+			_scene._process(DT)
+	var forward: Vector3 = -f.basis.z
+	var left: Vector3 = -f.basis.x
+	var up: Vector3 = f.basis.y
+	var pos0: Vector3 = f.pos
+	var basis0: Basis = f.basis
+	var look: Vector3
+	for case in [[JOY_BUTTON_DPAD_LEFT, left, "左"], [JOY_BUTTON_DPAD_RIGHT, -left, "右"], [JOY_BUTTON_DPAD_DOWN, up, "下(首を後ろに引く = 上を見る)"], [JOY_BUTTON_DPAD_UP, -up, "上(下を見る)"]]:
+		_joy_button(case[0], true)
+		frames.call(60)
+		look = -cam.global_transform.basis.z
+		_expect("HAT %s で、その向きを 90° 見る" % case[2], look.dot(case[1]) > 0.99, true)
+		_joy_button(case[0], false)
+		frames.call(60)
+		look = -cam.global_transform.basis.z
+		_expect("HAT を離すと正面に戻る(%s)" % case[2], look.dot(forward) > 0.999, true)
+	# JP: 見回し(_process)は飛行の状態に触らない。物理を進めていないので、姿勢・位置は保存した値のまま
+	_expect("見回しで機体の姿勢・位置は変わらない", (f.pos - pos0).length() < 0.001 and f.basis.is_equal_approx(basis0), true)
+	# 同時入力(左 + 上): 視線は 90° 以内に収まり、画面が裏返らない(カメラの上向きが機体の上半分を向く)
+	_joy_button(JOY_BUTTON_DPAD_LEFT, true)
+	_joy_button(JOY_BUTTON_DPAD_DOWN, true)
+	frames.call(60)
+	look = -cam.global_transform.basis.z
+	_expect("左 + 上の同時入力で、真上を向く", look.dot(up) > 0.99, true)
+	_joy_button(JOY_BUTTON_DPAD_LEFT, false)
+	_joy_button(JOY_BUTTON_DPAD_DOWN, false)
+	frames.call(60)
+	# メニューを開いている間は、視線はその向きのまま止まる
+	_joy_button(JOY_BUTTON_DPAD_LEFT, true)
+	frames.call(60)
+	var ui = root.get_node("UiState")
+	ui.set_menu_open(true)
+	frames.call(60)
+	look = -cam.global_transform.basis.z
+	_expect("メニューを開いても、視線はその向き(左 90°)のまま止まる", look.dot(left) > 0.99, true)
+	ui.set_menu_open(false)
+	_joy_button(JOY_BUTTON_DPAD_LEFT, false)
+	frames.call(60)
+	# キー: D = 右
+	_key(KEY_D, true)
+	frames.call(60)
+	look = -cam.global_transform.basis.z
+	_expect("D キーで右 90°", look.dot(-left) > 0.99, true)
+	_key(KEY_D, false)
+	frames.call(60)
+	# HAT を押したまま再開しても、再開の直後は正面から始まる
+	_joy_button(JOY_BUTTON_DPAD_LEFT, true)
+	frames.call(60)
+	_scene.reset_to_start()
+	_expect("再開で視線が正面に戻る", _scene.look_yaw == 0.0 and _scene.look_pitch == 0.0, true)
+	_joy_button(JOY_BUTTON_DPAD_LEFT, false)
+	frames.call(60)

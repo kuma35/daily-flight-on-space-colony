@@ -76,6 +76,16 @@ const JOY_BINDINGS := {
 	&"joy_slider_down": [JOY_AXIS_THROTTLE, 1.0],
 	&"joy_slider_up": [JOY_AXIS_THROTTLE, -1.0],
 }
+## 見回しの HAT スイッチ。Godot が SDL の割り当てで HAT を十字キーのボタンにする(Saitek Cyborg V.1 で確認:
+## ボタン 11 = 上、12 = 下、13 = 左、14 = 右。2026-11-01 に joystick_probe.gd で確認、実機の向きも確認済み)。
+## 軸(4・5 など)には割り当てない: 他の機器の軸(トーブレーキ・トリガー)に反応して視線が張り付くため。軸で届く機種が出たら、そのとき足す。
+## アクションは、軸の表(JOY_BINDINGS)でなく、下の登録で作る。
+const JOY_LOOK_BUTTONS := {
+	&"joy_look_left": JOY_BUTTON_DPAD_LEFT,
+	&"joy_look_right": JOY_BUTTON_DPAD_RIGHT,
+	&"joy_look_up": JOY_BUTTON_DPAD_DOWN,      # HAT を下に倒す = 首を後ろに引く = 上を見る
+	&"joy_look_down": JOY_BUTTON_DPAD_UP,
+}
 ## 操縦桿の遊び(中央のこの範囲は 0 として扱う。0〜1)。スロットルのレバーは遊びなし。
 const JOY_DEADZONE := 0.12
 ## エアブレーキを切り替えるジョイスティックのボタン番号の既定(メニューで 0〜6 から変えられる。UiState が保存する)。機種で違う。
@@ -99,6 +109,14 @@ func register() -> void:
 			var event := InputEventKey.new()
 			event.physical_keycode = keycode
 			InputMap.action_add_event(action, event)
+	for action in JOY_LOOK_BUTTONS:
+		if InputMap.has_action(action):
+			InputMap.erase_action(action)
+		InputMap.add_action(action)
+		var hat := InputEventJoypadButton.new()
+		hat.device = JOY_DEVICE
+		hat.button_index = JOY_LOOK_BUTTONS[action]
+		InputMap.action_add_event(action, hat)
 	set_airbrake_button(airbrake_button)
 	for action in JOY_BINDINGS:
 		if InputMap.has_action(action):
