@@ -20,8 +20,8 @@ visible = false
 anchors_preset = 0
 offset_left = 20.0
 offset_top = 64.0
-offset_right = 250.0
-offset_bottom = 216.0
+offset_right = 300.0
+offset_bottom = 300.0
 
 [node name="Margin" type="MarginContainer" parent="Panel"]
 theme_override_constants/margin_left = 12
@@ -39,6 +39,36 @@ text = "操作説明を表示"
 [node name="MessageCheck" type="CheckBox" parent="Panel/Margin/Items"]
 button_pressed = true
 text = "メッセージを表示"
+
+[node name="HudColorRow" type="HBoxContainer" parent="Panel/Margin/Items"]
+
+[node name="HudColorLabel" type="Label" parent="Panel/Margin/Items/HudColorRow"]
+layout_mode = 2
+text = "HUD の色"
+
+[node name="HudColorOption" type="OptionButton" parent="Panel/Margin/Items/HudColorRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+item_count = 3
+popup/item_0/text = "緑"
+popup/item_0/id = 0
+popup/item_1/text = "アンバー"
+popup/item_1/id = 1
+popup/item_2/text = "赤"
+popup/item_2/id = 2
+
+[node name="AirbrakeRow" type="HBoxContainer" parent="Panel/Margin/Items"]
+
+[node name="AirbrakeLabel" type="Label" parent="Panel/Margin/Items/AirbrakeRow"]
+layout_mode = 2
+text = "エアブレーキのボタン"
+
+[node name="AirbrakeSpin" type="SpinBox" parent="Panel/Margin/Items/AirbrakeRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+min_value = 0.0
+max_value = 6.0
+value = 4.0
 
 [node name="Separator" type="HSeparator" parent="Panel/Margin/Items"]
 

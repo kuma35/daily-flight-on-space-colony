@@ -39,6 +39,8 @@ const MIL_THROTTLE := 0.77           # スロットルのこの位置が軍用�
 const DH_MAX := 25.0
 const DA_MAX := 21.5
 const DR_MAX := 30.0
+## エアブレーキが ON のときに足す抗力係数(基準面積 WING_AREA あたり)。開度は固定。大雑把な値で、150 m/s のとき約 0.75 G の減速。
+const AIRBRAKE_CD := 0.25
 
 var physics: Node                    # ColonyPhysics(Autoload)
 var aero                             # F16Aero
@@ -59,6 +61,8 @@ var roll := 0.0                      # +1 = 右ロール
 var yaw := 0.0                       # +1 = 右ペダル(機首右)
 var throttle := 0.0
 var pitch_trim_dh := 0.0             # 水平尾翼のトリム(度)
+## エアブレーキが ON か。抗力係数を足すだけの概算(NASA TP-1538 にはスピードブレーキが無い)。
+var airbrake := false
 
 var xcg := 0.35
 var aero_enabled := true
@@ -159,7 +163,7 @@ func evaluate(p: Vector3, v: Vector3, b: Basis, w: Vector3) -> Dictionary:
 			cm *= k
 			cn *= k
 			cl *= k
-		cx -= _drag_rise(mach)
+		cx -= _drag_rise(mach) + (AIRBRAKE_CD if airbrake else 0.0)
 		f = Vector3(cx, cy, cz) * (qbar * Aero.WING_AREA)
 		m = Vector3(cl * Aero.WING_SPAN, cm * Aero.MEAN_CHORD, cn * Aero.WING_SPAN) * (qbar * Aero.WING_AREA)
 	if thrust_enabled:
@@ -265,9 +269,8 @@ func step(dt: float) -> void:
 		if hit >= 0:
 			crashed = true
 			crash_reason = "building"
-			# 見えている建物(判定の 1/RADIUS_SCALE 倍。角は 1.5 倍)の外へ、来た向きへ戻す。建物の中から見ないように
-			var back: float = colliders[hit * Collision.STRIDE + 6] / Collision.RADIUS_SCALE * 1.5
-			pos = p_before - (pos - p_before).normalized() * back
+			# 見えている建物の外へ、一番近い面から押し出す。建物の中から見ないように
+			pos = Collision.push_out(colliders, hit, p_before)
 			vel = Vector3.ZERO
 
 

@@ -31,6 +31,8 @@ const BINDINGS := {
 	&"pedal_right": [KEY_X],
 	&"throttle_up": [KEY_PAGEUP],
 	&"throttle_down": [KEY_PAGEDOWN],
+	# エアブレーキ: 押している間だけ ON(開度は固定)(ジョイスティックのボタンは既定 JOY_BUTTON_AIRBRAKE、メニューで変更)
+	&"airbrake": [KEY_H],
 	# 視点を動かす(機体は動かさない)。W は見下ろし、S は仰ぎ見る
 	&"look_down": [KEY_W],
 	&"look_up": [KEY_S],
@@ -76,6 +78,8 @@ const JOY_BINDINGS := {
 }
 ## 操縦桿の遊び(中央のこの範囲は 0 として扱う。0〜1)。スロットルのレバーは遊びなし。
 const JOY_DEADZONE := 0.12
+## エアブレーキを切り替えるジョイスティックのボタン番号の既定(メニューで 0〜6 から変えられる。UiState が保存する)。機種で違う。
+const JOY_BUTTON_AIRBRAKE := 4
 ## 使うジョイスティックのデバイス番号。-1 は全デバイス。スティックとスロットルが別のデバイス(HOTAS)で、
 ## スロットル側の軸が操縦桿として読まれてしまうときは、スティックのデバイス番号を指定する(番号は tools/joystick_probe.gd で分かる)。
 const JOY_DEVICE := -1
@@ -95,6 +99,7 @@ func register() -> void:
 			var event := InputEventKey.new()
 			event.physical_keycode = keycode
 			InputMap.action_add_event(action, event)
+	set_airbrake_button(airbrake_button)
 	for action in JOY_BINDINGS:
 		if InputMap.has_action(action):
 			InputMap.erase_action(action)
@@ -104,6 +109,25 @@ func register() -> void:
 		motion.axis = JOY_BINDINGS[action][0]
 		motion.axis_value = JOY_BINDINGS[action][1]
 		InputMap.action_add_event(action, motion)
+
+
+## 今のエアブレーキのボタン番号。
+var airbrake_button := JOY_BUTTON_AIRBRAKE
+
+
+## エアブレーキ(押している間だけ ON)のジョイスティックのボタンを付け替える(キーの割り当ては変えない)。
+func set_airbrake_button(index: int) -> void:
+	airbrake_button = index
+	var action := &"airbrake"
+	if not InputMap.has_action(action):
+		return
+	for event in InputMap.action_get_events(action):
+		if event is InputEventJoypadButton:
+			InputMap.action_erase_event(action, event)
+	var button := InputEventJoypadButton.new()
+	button.device = JOY_DEVICE
+	button.button_index = index as JoyButton
+	InputMap.action_add_event(action, button)
 
 
 ## アクションが押されているか。メニューを開いている間は常に false。

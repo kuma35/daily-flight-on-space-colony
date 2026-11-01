@@ -65,6 +65,11 @@ const MS_TO_KMH := 3.6
 ## スロットルの位置(0〜1)。パーセントで表示する。
 @export_range(0.0, 1.0) var throttle := 0.0
 
+## 失速速度 (m/s)。0 以下なら表示しない。
+@export var stall_speed := 0.0
+## エアブレーキが効いているか(ボタンを押している間だけ true)。
+@export var airbrake := false
+
 var _font: Font
 var hud_color := Color()  # 今描いている色。color_preset から決める
 var _s := 0.0          # HUD の枠の一辺 (px)
@@ -77,6 +82,13 @@ var _fs := 16          # 文字の大きさ
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	# JP: 色はメニュー(UiState.hud_color_preset)で選ぶ。生成の順序に依らないよう、HUD 自身が読む
+	_apply_ui_color()
+	UiState.changed.connect(_apply_ui_color)
+
+
+func _apply_ui_color() -> void:
+	color_preset = UiState.hud_color_preset as ColorPreset
 
 
 func _process(_delta: float) -> void:
@@ -290,6 +302,11 @@ func _draw_data_block() -> void:
 	_text(Vector2(left, y + step), "%.2f" % mach, HORIZONTAL_ALIGNMENT_LEFT)
 	_text(Vector2(left, y + step * 2.0), "%.1f" % max_g, HORIZONTAL_ALIGNMENT_LEFT)
 	_text(Vector2(left, y + step * 3.0), "THR %d%%" % roundi(throttle * 100.0), HORIZONTAL_ALIGNMENT_LEFT)
+	if airbrake:
+		_text(Vector2(left + _s * 0.16, y + step * 3.0), "BRK", HORIZONTAL_ALIGNMENT_LEFT)
+	if stall_speed > 0.0:
+		var vs := stall_speed * (MS_TO_KT if units == Units.IMPERIAL else MS_TO_KMH)
+		_text(Vector2(left, y + step * 4.0), "STL %d" % roundi(vs), HORIZONTAL_ALIGNMENT_LEFT)
 
 
 ## 機軸から角度 deg だけ離れた方向が、画面の中央から何 px 離れて見えるか。

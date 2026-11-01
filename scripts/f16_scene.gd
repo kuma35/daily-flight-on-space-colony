@@ -133,6 +133,7 @@ func _physics_process(delta: float) -> void:
 	stick_roll = clampf(InputActions.joy_axis(&"joy_left", &"joy_right") + _key_roll, -1.0, 1.0)
 	pedal = clampf(InputActions.joy_axis(&"joy_yaw_left", &"joy_yaw_right") + _key_pedal, -1.0, 1.0)
 	_update_throttle(delta)
+	flight.airbrake = InputActions.pressed(&"airbrake")      # 押している間だけ ON(メニュー中は OFF)
 	flight.throttle = throttle
 	fcs.update(flight, stick_pitch, stick_roll, pedal, delta)
 	flight.step(delta)
@@ -194,7 +195,21 @@ func _update_view() -> void:
 	hud.max_g = max_g
 	hud.mach = d["mach"]
 	hud.throttle = throttle
+	hud.airbrake = flight.airbrake
+	hud.stall_speed = _stall_speed(d, g)
 	hud.mode_text = "CRASH" if flight.crashed else "NAV"      # 理由は flight.crash_reason
+
+
+## 失速速度 (m/s) の概算。表示用で、精度より計算の軽さを優先する(式 1 つ)。
+## JP: V = √(2·m·g·n / (ρ·S·CL_MAX))。n は今の荷重(1G 未満は 1G とみなす)なので、引くと上がる。
+## CL_MAX は迎角制限(25°)付近の概算の固定値。マッハ・フラップの影響は無視する。
+const STALL_CL_MAX := 1.6
+
+func _stall_speed(d: Dictionary, load_g: float) -> float:
+	var rho: float = d["rho"]
+	if rho <= 0.0:
+		return 0.0
+	return sqrt(2.0 * flight.MASS * 9.81 * maxf(load_g, 1.0) / (rho * flight.Aero.WING_AREA * STALL_CL_MAX))
 
 
 ## 機首の方位(度、0〜360)。0° = 軸方向(+X)、90° = その右(局所の水平面で、軸方向から上を見て右へ回る向き)。

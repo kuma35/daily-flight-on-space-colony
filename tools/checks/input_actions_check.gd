@@ -72,6 +72,26 @@ func _process(_delta: float) -> bool:
 			var name := StringName(m.get_string(1))
 			_expect("%s が参照する %s は表にある" % [file_name, name], actions.BINDINGS.has(name), true)
 
+	# エアブレーキのボタン: 既定は 4、付け替えると古い割り当てが消えて 1 つだけになる
+	# JP: UiState の保存先を検査用に差し替える(利用者の user://ui.cfg を触らない)
+	var real_path: String = ui.cfg_path
+	ui.cfg_path = "user://ui_check.cfg"
+	var btn_events := func() -> Array:
+		return InputMap.action_get_events(&"airbrake").filter(func(e): return e is InputEventJoypadButton)
+	var ui_button_before: int = ui.airbrake_button
+	var ev: Array = btn_events.call()
+	_expect("エアブレーキのボタンが 1 つ", ev.size(), 1)
+	_expect("保存済みの番号になっている", int(ev[0].button_index), ui_button_before)
+	ui.set_airbrake_button(6)
+	ev = btn_events.call()
+	_expect("6 へ付け替えると 1 つだけ", ev.size(), 1)
+	_expect("番号 6", int(ev[0].button_index), 6)
+	ui.set_airbrake_button(99)
+	_expect("範囲外は 6 に丸める", ui.airbrake_button, 6)
+	ui.set_airbrake_button(ui_button_before)
+	ui.cfg_path = real_path
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://ui_check.cfg"))
+
 	print("入力アクションのチェック: %s" % ("OK" if _failed == 0 else "NG %d 件" % _failed))
 	quit(0 if _failed == 0 else 1)
 	return true

@@ -14,7 +14,7 @@ const HOME_AXIAL := 0.0
 ## 住宅を散らす範囲。家を中心とした軸方向の広がり(m)と円周方向の広がり(度)。
 const DISTRICT_AXIAL := 1000.0
 const DISTRICT_ANGLE := 9.5
-const HOUSE_COUNT := 48
+const HOUSE_COUNT := 80
 const SCATTER_SEED := 20260828
 
 ## 道の見た目。
@@ -35,8 +35,9 @@ const RAILING_THICKNESS := 0.35
 
 const Collision = preload("res://scripts/colony_collision.gd")
 
-## 飛行の衝突判定のデータ(建物ごとの円柱。形式は colony_collision.gd)。建物を作るときに 1 回だけ積む。
+## 飛行の衝突判定のデータ(建物ごとの箱。形式は colony_collision.gd)。建物を作るときに 1 回だけ積む。
 var colliders := PackedFloat32Array()
+var _placed: Array = []      # 置いた建物の [底の中心, 平面の外接円の半径]。重なり避けに使う
 
 var _wall_material: StandardMaterial3D
 var _roof_material: StandardMaterial3D
@@ -86,7 +87,8 @@ func _build_home() -> void:
 	# 屋根だけ色を変えて、上空から自分の家がどれか見分けられるようにしている。
 	home.add_child(_box("Walls", Vector3(11.0, 6.0, 11.0), Vector3(0, 3.0, 0), _home_material, true))
 	home.add_child(_box("Roof", Vector3(12.4, 0.8, 12.4), Vector3(0, 6.4, 0), _home_roof_material, true))
-	Collision.append_building(colliders, home.transform.origin, home.transform.basis.y, 11.0, 11.0, 6.8)
+	Collision.append_building(colliders, home.transform.origin, home.transform.basis.y, home.transform.basis.x, 11.0, 11.0, 6.8)
+	_placed.append([home.transform.origin, 8.0])
 
 
 ## まばらな住宅。家から離れるほど数を減らす。
@@ -103,23 +105,46 @@ func _build_district() -> void:
 		if absf(axial - HOME_AXIAL) < 30.0 and absf(deg - HOME_ANGLE) < 0.6:
 			continue
 
-		var width := rng.randf_range(7.0, 13.0)
-		var depth := rng.randf_range(7.0, 13.0)
-		var height := rng.randf_range(4.0, 9.0)
+		# JP: 飛行機から見て建物らしい大きさ(2026-11-01 ユーザー指示: 幅・奥行き約 50 m、高さ約 100 m)
+		var width := rng.randf_range(40.0, 60.0)
+		var depth := rng.randf_range(40.0, 60.0)
+		var height := rng.randf_range(80.0, 120.0)
 		var house := Node3D.new()
 		house.name = "House%d" % i
 		house.transform = ColonyPhysics.surface_transform(
 			deg, axial, 0.0, rng.randf_range(-180.0, 180.0)
 		)
+		# JP: 建物同士(と家)が重ならないようにする。平面の外接円(半径 = 対角線の半分)が重なる配置は置かない
+		var reach := 0.5 * sqrt(width * width + depth * depth)
+		var origin := house.transform.origin
+		var overlaps := _touches_road(deg, axial, reach)
+		for other in _placed:
+			if origin.distance_to(other[0]) < reach + other[1] + 5.0:
+				overlaps = true
+				break
+		if overlaps:
+			house.free()
+			continue
+		_placed.append([origin, reach])
+		# JP: ビルなので屋根の張り出しや色違いの屋根は付けない(箱ひとつ)
 		house.add_child(_box(
 			"Walls", Vector3(width, height, depth), Vector3(0, height * 0.5, 0), _wall_material, true
 		))
-		house.add_child(_box(
-			"Roof", Vector3(width + 1.2, 0.7, depth + 1.2), Vector3(0, height + 0.35, 0),
-			_roof_material, true
-		))
 		add_child(house)
-		Collision.append_building(colliders, house.transform.origin, house.transform.basis.y, width, depth, height + 0.7)
+		Collision.append_building(colliders, house.transform.origin, house.transform.basis.y, house.transform.basis.x, width, depth, height)
+
+
+## 建物(平面の外接円の半径 reach)が、道(円周方向の道・軸方向の道)にかかるか。道に建てると歩けなくなるので避ける。
+func _touches_road(deg: float, axial: float, reach: float) -> bool:
+	const MARGIN := 10.0
+	if absf(axial - ColonyPhysics.BRIDGE_AXIAL) < reach + ROAD_WIDTH * 0.5 + MARGIN:
+		return true
+	if absf(axial) < AXIAL_ROAD_REACH + reach:
+		for angle: float in AXIAL_ROAD_ANGLES:
+			var arc: float = absf(deg - angle) * PI / 180.0 * ColonyPhysics.RADIUS
+			if arc < reach + ROAD_WIDTH * 0.5 + MARGIN:
+				return true
+	return false
 
 
 ## 箱ひとつ。solid なら当たり判定も付ける。

@@ -19,6 +19,7 @@ var physics: Node
 
 func _process(_delta: float) -> bool:
 	physics = root.get_node("ColonyPhysics")
+	root.get_node("UiState").cfg_path = "user://ui_check.cfg"      # 利用者の保存(ui.cfg)を触らない
 	_scene = load("res://scenes/f16.tscn").instantiate()
 	root.add_child(_scene)
 	_test_hands_off()
@@ -28,6 +29,10 @@ func _process(_delta: float) -> bool:
 	_test_crash_restart()
 	_test_limits()
 	_test_collision()
+	_test_box_corner()
+	_test_real_corners()
+	_test_big_buildings()
+	_test_airbrake()
 	_test_joystick()
 	_test_menu()
 	print("F16 場面チェック: %s" % ("OK" if _failed == 0 else "NG %d 件" % _failed))
@@ -190,23 +195,25 @@ func _test_limits() -> void:
 	_expect("再開(reset_to_start)が 50 ms 以内(迎角の表を作り直さない)", ms < 50.0, true)
 
 
-## 衝突判定(アクション寄り: 小さめ・簡略化)。建物は、縮めた円柱。地面は、見えている地面より GROUND_MARGIN 下げてある。
+## 衝突判定(アクション寄り: 小さめ・簡略化)。建物は、縮めた箱。地面は、見えている地面より GROUND_MARGIN 下げてある。
 func _test_collision() -> void:
 	print("\n[衝突判定(小さめ・簡略化)]")
 	var col = preload("res://scripts/colony_collision.gd")
 	var cyl: PackedFloat32Array = _scene.props.colliders
 	print("  建物の判定 %d 棟(家 1 + 住宅)。1 棟 %d 個の数値" % [cyl.size() / col.STRIDE, col.STRIDE])
-	_expect("建物の判定が作ってある(家 1 棟 + 住宅)", cyl.size() / col.STRIDE >= 40, true)
+	_expect("建物の判定が作ってある(家 1 棟 + 住宅)", cyl.size() / col.STRIDE >= 30, true)
 	# 家(角度 0、軸 0)へ、屋根の高さで、水平に飛び込む
 	var up: Vector3 = physics.up_at(physics.surface_position(0.0, 0.0, 0.0))
 	var base: Vector3 = physics.surface_position(0.0, 0.0, 0.0)
-	var radius: float = cyl[6]
-	var height: float = cyl[7]
-	print("  家の判定: 半径 %.2f m(実物は約 5.5 m)、高さ %.2f m(実物は 6.8 m)" % [radius, height])
+	var half_w: float = cyl[9]
+	var half_d: float = cyl[10]
+	var radius: float = half_d
+	var height: float = cyl[11]
+	print("  家の判定: 半幅 %.2f m・半奥行き %.2f m(実物は 5.5 m)、高さ %.2f m(実物は 6.8 m)" % [half_w, half_d, height])
 	# JP: 期待値は、家の寸法(11 × 11 × 6.8 m。colony_props.gd)と縮小率から、データを読まずに求める
-	_expect("家の判定の半径 = 平面の平均の半分(5.5 m)× RADIUS_SCALE", absf(radius - 5.5 * col.RADIUS_SCALE) < 0.01, true)
+	_expect("家の判定の半幅・半奥行き = 5.5 m × WIDTH_SCALE", absf(half_w - 5.5 * col.WIDTH_SCALE) < 0.01 and absf(half_d - 5.5 * col.WIDTH_SCALE) < 0.01, true)
 	_expect("家の判定の高さ = 6.8 m × HEIGHT_SCALE", absf(height - 6.8 * col.HEIGHT_SCALE) < 0.01, true)
-	_expect("家の判定が、実物より小さい(半径 5.5 m 未満、高さ 6.8 m 未満)", radius < 5.5 and height < 6.8, true)
+	_expect("家の判定が、実物より小さい(半幅・半奥行き 5.5 m 未満、高さ 6.8 m 未満)", half_w < 5.5 and half_d < 5.5 and height < 6.8, true)
 	_scene.reset_to_start()
 	_scene.flight.pos = base + up * (height * 0.5) + Vector3(-60.0, 0.0, 0.0)
 	_scene.flight.vel = Vector3(150.0, 0.0, 0.0)
@@ -214,11 +221,13 @@ func _test_collision() -> void:
 	print("  家の中心へ真正面: 墜落=%s 理由=%s" % [_scene.flight.crashed, _scene.flight.crash_reason])
 	_expect("家の真正面へ飛び込むと墜落する", _scene.flight.crashed, true)
 	_expect("理由が building", _scene.flight.crash_reason, "building")
-	# 墜落した位置は、見えている家(11 m 角。角まで 7.8 m)の外 = 建物の中から見ない
+	# 墜落した位置は、見えている家(11 m 角)の外 = 建物の中から見ない(一番近い面の外へ押し出す)
 	var d_hit: Vector3 = _scene.flight.pos - base
-	var lateral_hit := (d_hit - up * d_hit.dot(up)).length()
-	print("  墜落した位置の、家の軸からの距離 = %.1f m(見えている家の角は 7.8 m)" % lateral_hit)
-	_expect("墜落した位置が、見えている家の外(7.8 m より遠い)", lateral_hit > 7.8, true)
+	var h_ax := Vector3(cyl[6], cyl[7], cyl[8])
+	var h_az := h_ax.cross(up)
+	var outside := maxf(absf(d_hit.dot(h_ax)), absf(d_hit.dot(h_az)))
+	print("  墜落した位置の、家の中心からの距離(箱の軸ごとの大きいほう)= %.1f m(見えている家は 5.5 m)" % outside)
+	_expect("墜落した位置が、見えている家の外(5.5 m より遠い)", outside > 5.5, true)
 	# 判定の外(半径 + 1 m)をかする。見えている壁(5.5 m)より内側 0.65 m まで入るが、判定は小さめなので墜落しない(意図)
 	_scene.reset_to_start()
 	var side := Vector3(0.0, 0.0, 1.0).cross(up).normalized()
@@ -240,13 +249,14 @@ func _test_collision() -> void:
 	_scene.flight.vel = Vector3(330.0, 0.0, 0.0)
 	_run(0.5)
 	_expect("330 m/s(1 ステップ 5.5 m)でも家をすり抜けない", _scene.flight.crashed, true)
-	# 線分判定: 半径 1 m の円柱(直径 2 m)を、1 ステップ 10 m で通り抜ける線分が、端点だけでは当たらなくても当たる
+	# 線分判定: 幅 2 m の箱を、1 ステップ 10 m で通り抜ける線分が、端点だけでは当たらなくても当たる
 	var tiny := PackedFloat32Array()
-	col.append_building(tiny, Vector3(0.0, 0.0, 0.0), Vector3(0.0, 1.0, 0.0), 2.857, 2.857, 10.0)      # 半径 = 0.25 × 5.714 × 0.7 = 1.0
-	_expect("合成データの半径が 1 m", absf(tiny[6] - 1.0) < 0.01, true)
-	_expect("端点が円柱の両側(±5 m)で、どちらも外でも、線分は円柱を貫くので当たる", col.segment_hit(tiny, Vector3(-5.0, 2.0, 0.0), Vector3(5.0, 2.0, 0.0)), 0)
-	_expect("円柱から 3 m 離れた線分は当たらない", col.segment_hit(tiny, Vector3(-5.0, 2.0, 3.0), Vector3(5.0, 2.0, 3.0)), -1)
-	_expect("円柱の上(高さ 10 × 0.8 = 8 m より上)を通る線分は当たらない", col.segment_hit(tiny, Vector3(-5.0, 9.0, 0.0), Vector3(5.0, 9.0, 0.0)), -1)
+	var w_tiny: float = 2.0 / col.WIDTH_SCALE      # 半幅 = 0.5 × w × WIDTH_SCALE = 1.0(幅 2 m の箱)
+	col.append_building(tiny, Vector3(0.0, 0.0, 0.0), Vector3(0.0, 1.0, 0.0), Vector3(1.0, 0.0, 0.0), w_tiny, w_tiny, 10.0)
+	_expect("合成データの半幅が 1 m", absf(tiny[9] - 1.0) < 0.01, true)
+	_expect("端点が箱の両側(±5 m)で、どちらも外でも、線分は箱を貫くので当たる", col.segment_hit(tiny, Vector3(-5.0, 2.0, 0.0), Vector3(5.0, 2.0, 0.0)), 0)
+	_expect("箱から 3 m 離れた線分は当たらない", col.segment_hit(tiny, Vector3(-5.0, 2.0, 3.0), Vector3(5.0, 2.0, 3.0)), -1)
+	_expect("箱の上(高さ 10 × HEIGHT_SCALE より上)を通る線分は当たらない", col.segment_hit(tiny, Vector3(-5.0, 10.0 * col.HEIGHT_SCALE + 0.5, 0.0), Vector3(5.0, 10.0 * col.HEIGHT_SCALE + 0.5, 0.0)), -1)
 	# 5: 地面の下 1 m(判定の下げた地面の内側)でも、建物の下を素通りしない
 	_expect("地面の下 1 m を横切る線分も、建物に当たる(素通りできない)", col.segment_hit(tiny, Vector3(-5.0, -1.0, 0.0), Vector3(5.0, -1.0, 0.0)), 0)
 	_expect("下げた地面(−2 m)より下は、建物の判定ではない", col.segment_hit(tiny, Vector3(-5.0, -2.5, 0.0), Vector3(5.0, -2.5, 0.0)), -1)
@@ -409,3 +419,113 @@ func _expect(label: String, actual: Variant, expected: Variant) -> void:
 		print("  NG %s  (実際 %s / 期待 %s)" % [label, actual, expected])
 	else:
 		print("  OK %s" % label)
+
+
+## 大きなビル(幅・奥行き約 50 m、高さ約 100 m)へ、いろいろな速度で飛び込んでもすり抜けない。ビル同士が重ならない。
+func _test_big_buildings() -> void:
+	print("\n[ビルの判定: 速度ごと]")
+	var col = preload("res://scripts/colony_collision.gd")
+	var cyl: PackedFloat32Array = _scene.props.colliders
+	var n: int = cyl.size() / col.STRIDE
+	var passed := 0
+	var tried := 0
+	for i in range(1, n, 3):
+		var o: int = i * col.STRIDE
+		var base := Vector3(cyl[o], cyl[o + 1], cyl[o + 2])
+		var up := Vector3(cyl[o + 3], cyl[o + 4], cyl[o + 5])
+		var radius: float = col.reach_radius(cyl, i)
+		var height: float = cyl[o + 11]
+		var fwd := Vector3(1.0, 0.0, 0.0)
+		var fwd_h: Vector3 = (fwd - up * fwd.dot(up)).normalized()
+		for speed in [100.0, 200.0, 330.0, 600.0]:
+			_scene.reset_to_start()
+			_scene.flight.pos = base + up * (height * 0.5) - fwd_h * (speed * 0.4 + radius + 20.0)
+			_scene.flight.vel = fwd_h * speed
+			_scene.flight.thrust_hold = true
+			_run(1.2)
+			tried += 1
+			if _scene.flight.crashed and _scene.flight.crash_reason == "building":
+				passed += 1
+	print("  %d 通り中 %d 通りが衝突" % [tried, passed])
+	_expect("どの速度でもビルの中心へ飛び込むと衝突する", passed, tried)
+	_scene.reset_to_start()
+
+
+## エアブレーキ: ON にすると、OFF より減速が強い。
+func _test_airbrake() -> void:
+	print("\n[エアブレーキ]")
+	var speeds := []
+	for on in [false, true]:
+		_scene.reset_to_start()
+		_scene.throttle = 0.0
+		_key(KEY_H, on)
+		_run(5.0)
+		_expect("H を押している間だけ ON", _scene.flight.airbrake, on)
+		_key(KEY_H, false)
+		speeds.append((_scene.flight.vel as Vector3).length())
+	print("  5 s 後の速度(OFF / ON) = %s" % [speeds])
+	_expect("ON のほうが遅い(10 m/s 以上)", speeds[0] - speeds[1] > 10.0, true)
+	_run(0.1)
+	_expect("H を離すと OFF", _scene.flight.airbrake, false)
+
+
+## 箱形の判定: 向きのある箱の、角の近く(円柱では抜けていた場所)にも当たる。かすめる位置は当たらない。
+func _test_box_corner() -> void:
+	print("\n[箱形の判定: 角と向き]")
+	var col = preload("res://scripts/colony_collision.gd")
+	var b := PackedFloat32Array()
+	# 幅 50 m × 奥行き 30 m、高さ 100 m。幅の向きを +X に対して 45° 回す
+	var ax := Vector3(1.0, 0.0, 1.0).normalized()
+	col.append_building(b, Vector3.ZERO, Vector3.UP, ax, 50.0, 30.0, 100.0)
+	var hw: float = 25.0 * col.WIDTH_SCALE
+	var hd: float = 15.0 * col.WIDTH_SCALE
+	var az := ax.cross(Vector3.UP)
+	var up20 := Vector3.UP * 20.0
+	var inner := ax * (hw - 1.0) + up20
+	_expect("幅の向きの端の 1 m 内側を貫く線分が当たる", col.segment_hit(b, inner - az * 30.0, inner + az * 30.0), 0)
+	var outer := ax * (hw + 1.0) + up20
+	_expect("幅の向きの端から 1 m 外は当たらない", col.segment_hit(b, outer - az * 30.0, outer + az * 30.0), -1)
+	var side := az * (hd + 1.0) + up20
+	_expect("奥行きの向きの端から 1 m 外は当たらない", col.segment_hit(b, side - ax * 40.0, side + ax * 40.0), -1)
+	var side_in := az * (hd - 1.0) + up20
+	_expect("奥行きの向きの端から 1 m 内は当たる", col.segment_hit(b, side_in - ax * 40.0, side_in + ax * 40.0), 0)
+
+
+## 建物の四隅の内側 0.5 m は当たり、外側 0.5 m は(その建物には)当たらない。見えている箱と判定の向きが合っているかを、実データで見る。
+func _test_real_corners() -> void:
+	print("\n[実データの四隅]")
+	var col = preload("res://scripts/colony_collision.gd")
+	var cyl: PackedFloat32Array = _scene.props.colliders
+	var n: int = cyl.size() / col.STRIDE
+	var bad_in := 0
+	var bad_out := 0
+	var bad_push := 0
+	for i in n:
+		var o: int = i * col.STRIDE
+		var base := Vector3(cyl[o], cyl[o + 1], cyl[o + 2])
+		var up := Vector3(cyl[o + 3], cyl[o + 4], cyl[o + 5])
+		var ax := Vector3(cyl[o + 6], cyl[o + 7], cyl[o + 8])
+		var az := ax.cross(up)
+		var hw: float = cyl[o + 9]
+		var hd: float = cyl[o + 10]
+		var hh: float = cyl[o + 11]
+		for sx in [-1.0, 1.0]:
+			for sz in [-1.0, 1.0]:
+				var c: Vector3 = base + ax * (sx * hw) + az * (sz * hd) + up * (hh * 0.5)
+				var inward: Vector3 = -(ax * sx + az * sz).normalized() * 0.5
+				if col.segment_hit(cyl, c + inward - up * 0.1, c + inward + up * 0.1) != i:
+					bad_in += 1
+				if col.segment_hit(cyl, c - inward - up * 0.1, c - inward + up * 0.1) == i:
+					bad_out += 1
+		# 墜落時の押し出し: 屋上近くの壁側・底近くの壁側のどちらも、見えている箱の外へ出る
+		for y in [hh * 0.05, hh * 0.95]:
+			var p: Vector3 = base + ax * (hw * 0.9) + up * y
+			var q: Vector3 = col.push_out(cyl, i, p)
+			var dq := q - base
+			var inside_visible: bool = absf(dq.dot(ax)) < hw / col.WIDTH_SCALE and absf(dq.dot(az)) < hd / col.WIDTH_SCALE and dq.dot(up) < hh
+			if inside_visible or dq.dot(up) < 0.0:
+				bad_push += 1
+	print("  %d 棟: 内側で外れ %d、外側で当たり %d、押し出し不良 %d" % [n, bad_in, bad_out, bad_push])
+	_expect("四隅の内側 0.5 m は、その建物に当たる", bad_in, 0)
+	_expect("四隅の外側 0.5 m は、その建物に当たらない", bad_out, 0)
+	_expect("押し出しが、見えている箱の外・地面の上に出る", bad_push, 0)

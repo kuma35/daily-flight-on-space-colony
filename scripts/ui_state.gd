@@ -12,6 +12,13 @@ var help_visible := true
 ## 案内役のメッセージ(画面下部)を表示するか。
 var messages_visible := true
 
+## F-16 の HUD の色(HudF16.ColorPreset の値。0 緑 / 1 アンバー / 2 赤)。user://ui.cfg に保存する。
+var hud_color_preset := 0
+## エアブレーキのジョイスティックのボタン番号(0〜6)。user://ui.cfg に保存する。
+var airbrake_button := 4
+## 保存先。検査で差し替えられるよう変数にしてある。
+var cfg_path := "user://ui.cfg"
+
 ## メニューを開いているか。
 ## JP: 開いている間はマウスカーソルを出すので、ゲーム側の操作を止める必要がある。
 ## 各コントローラはこれを見て入力を無視する。
@@ -26,6 +33,37 @@ func set_help_visible(value: bool) -> void:
 func set_messages_visible(value: bool) -> void:
 	messages_visible = value
 	changed.emit()
+
+
+func _ready() -> void:
+	var file := ConfigFile.new()
+	if file.load(cfg_path) == OK:
+		hud_color_preset = clampi(int(file.get_value("ui", "hud_color_preset", 0)), 0, 2)
+		airbrake_button = clampi(int(file.get_value("ui", "airbrake_button", 4)), 0, 6)
+	InputActions.set_airbrake_button(airbrake_button)
+
+
+func set_hud_color_preset(value: int) -> void:
+	hud_color_preset = clampi(value, 0, 2)
+	_save()
+	changed.emit()
+
+
+func set_airbrake_button(value: int) -> void:
+	airbrake_button = clampi(value, 0, 6)
+	InputActions.set_airbrake_button(airbrake_button)
+	_save()
+	changed.emit()
+
+
+## 保存する値は全部メモリにあるので、読み直さず全項目を書く(壊れたファイルでも、もう片方の項目が消えない)。
+func _save() -> void:
+	var file := ConfigFile.new()
+	file.set_value("ui", "hud_color_preset", hud_color_preset)
+	file.set_value("ui", "airbrake_button", airbrake_button)
+	var err := file.save(cfg_path)
+	if err != OK:
+		push_warning("UI 設定を保存できない: %s (%d)" % [cfg_path, err])
 
 
 func set_menu_open(value: bool) -> void:

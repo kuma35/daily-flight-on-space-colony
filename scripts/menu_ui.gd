@@ -11,6 +11,8 @@ extends CanvasLayer
 @onready var panel: PanelContainer = $Panel
 @onready var help_check: CheckBox = $Panel/Margin/Items/HelpCheck
 @onready var message_check: CheckBox = $Panel/Margin/Items/MessageCheck
+@onready var hud_color_option: OptionButton = $Panel/Margin/Items/HudColorRow/HudColorOption
+@onready var airbrake_spin: SpinBox = $Panel/Margin/Items/AirbrakeRow/AirbrakeSpin
 @onready var reset_button: Button = $Panel/Margin/Items/ResetButton
 @onready var quit_button: Button = $Panel/Margin/Items/QuitButton
 
@@ -19,12 +21,16 @@ func _ready() -> void:
 	hamburger.pressed.connect(_toggle)
 	help_check.toggled.connect(UiState.set_help_visible)
 	message_check.toggled.connect(UiState.set_messages_visible)
+	hud_color_option.item_selected.connect(UiState.set_hud_color_preset)
+	airbrake_spin.value_changed.connect(func(v: float) -> void: UiState.set_airbrake_button(int(v)))
 	reset_button.pressed.connect(_on_reset)
 	quit_button.pressed.connect(_on_quit)
 	UiState.changed.connect(_apply)
 
 	help_check.button_pressed = UiState.help_visible
 	message_check.button_pressed = UiState.messages_visible
+	hud_color_option.select(UiState.hud_color_preset)
+	airbrake_spin.set_value_no_signal(UiState.airbrake_button)
 	_apply()
 	_set_open(false)
 
