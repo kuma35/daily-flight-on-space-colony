@@ -153,6 +153,30 @@ git show 8602e48:AIRCRAFT.md   # 元プロジェクトの AIRCRAFT.md(このプ�
 - 公開を予定している。そのため地理データも、フリーで使えるライセンスのものに限る
   (利用条件は取り込む前に確認する)。
 
+## ユーザーデータ `user://ui.cfg`(2026-11-01)
+
+メニュー(☰)で変える UI の設定。保存先は `~/.local/share/godot/app_userdata/Daily Flight on Space Colony/ui.cfg`。
+**リポジトリには入れない**(個人の設定で、アプリは `user://` のここしか読まない。ユーザー指示 2026-11-01)。
+読み書きは `scripts/ui_state.gd`(Autoload `UiState`)。品質設定の `settings.cfg`(`GameSettings`)とは別のファイル。
+
+```ini
+[ui]
+
+hud_color_preset=2
+airbrake_button=4
+```
+
+| キー | 型 | 範囲 | 既定 | 意味 |
+|---|---|---|---|---|
+| `hud_color_preset` | int | 0〜2 | 0 | F-16 の HUD の色。0 = 緑、1 = アンバー、2 = 赤(`HudF16.ColorPreset` の GREEN / AMBER / RED。CUSTOM(3)は保存しない) |
+| `airbrake_button` | int | 0〜6 | 4 | エアブレーキのジョイスティックのボタン番号(`InputActions.set_airbrake_button`)。範囲 0〜6 はユーザー指定。キーは `H` 固定で、ここでは変えない |
+
+- ファイルが無い・キーが無いときは既定値。範囲外の値は範囲内へ丸める(`clampi`)。壊れていて読めないときも既定値で始まる。
+- 書くときは、メモリ上の全項目を毎回書き直す(`UiState._save()`)。片方だけ変えても、もう片方は消えない。保存に失敗したら警告を出す。
+- 保存先は `UiState.cfg_path` で差し替えられる。検査(`input_actions_check`、`f16_scene_check`)は `user://ui_check.cfg` に差し替え、利用者の `ui.cfg` を触らない。
+- 項目を足すときは `UiState` の変数・`set_*`・`_save()`・読み込み(`_ready`)に足し、この表にも書く。
+- 操作説明の表示・メッセージの表示(`help_visible` `messages_visible`)は保存しない(起動のたびに表示)。
+
 ## 実機確認待ち(ユーザー確認の一覧)
 
 Claude は headless のチェックと、`DISPLAY=:0` での描画チェック(画面は Claude には見えるが、ユーザーは見ていない)までを確認した。
