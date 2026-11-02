@@ -224,7 +224,10 @@ func _update_view() -> void:
 
 
 ## 失速速度 (m/s) の概算。表示用で、精度より計算の軽さを優先する(式 1 つ)。
-## JP: V = √(2·m·g·n / (ρ·S·CL_MAX))。n は今の荷重(1G 未満は 1G とみなす)なので、引くと上がる。
+## JP: V = √(2·m·g0·n / (ρ·S·CL_MAX))。n は翼が支える荷重(G0 = 9.81 を単位とした揚力 / 重量)で、引くと上がる。
+## n の下限は、地球の 1G ではなく、今の位置の体感重力(felt_g。回転軸に近いほど小さい)。
+## 水平飛行で支えるべき揚力が、局所の体感重力に比例するため。軸付近(無重力)では 0 に近づく。
+## 空気の密度 ρ は flight_data の値(コロニーの遠心力による気圧の変化は小さく、そのまま使う)。
 ## CL_MAX は迎角制限(25°)付近の概算の固定値。マッハ・フラップの影響は無視する。
 const STALL_CL_MAX := 1.6
 
@@ -232,7 +235,8 @@ func _stall_speed(d: Dictionary, load_g: float) -> float:
 	var rho: float = d["rho"]
 	if rho <= 0.0:
 		return 0.0
-	return sqrt(2.0 * flight.MASS * 9.81 * maxf(load_g, 1.0) / (rho * flight.Aero.WING_AREA * STALL_CL_MAX))
+	var n := maxf(load_g, float(d["felt_g"]))
+	return sqrt(2.0 * flight.MASS * ColonyPhysics.SURFACE_GRAVITY * n / (rho * flight.Aero.WING_AREA * STALL_CL_MAX))
 
 
 ## 機首の方位(度、0〜360)。0° = 軸方向(+X)、90° = その右(局所の水平面で、軸方向から上を見て右へ回る向き)。
