@@ -6,3 +6,7 @@ export_presets.cfg
 
 # エディタバックアップ
 *~
+
+# Python のキャッシュ
+__pycache__/
+*.pyc
