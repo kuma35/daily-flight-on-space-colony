@@ -146,18 +146,34 @@ func _test_flight(field) -> void:
 		return f
 	var above = build.call(angle, axial, 400.0, field)                 # 地面は 150 m。その 250 m 上
 	_expect("電波高度 = 床からの高度 - 地面の高さ(400 - 150 = 250 m)", absf(above.flight_data()["altitude"] - 250.0) < 0.5, true)
+	_expect("絶対高度 = 床からの高度(地形に依らず 400 m)", absf(above.flight_data()["altitude_abs"] - 400.0) < 0.5, true)
 	above.step(1.0 / 60.0)
 	_expect("地形の上(250 m 上)は、墜落しない", above.crashed, false)
 	var inside = build.call(angle, axial, 140.0, field)                # 地面(150 m)の 10 m 下
 	inside.step(1.0 / 60.0)
 	_expect("地形の中(地面の 10 m 下)は、墜落する(理由 ground)", inside.crashed and inside.crash_reason == "ground", true)
-	var grazing = build.call(angle, axial, 149.0, field)               # 地面の 1 m 下: かすったくらいでは墜落しない(GROUND_MARGIN 2 m)
+	var grazing = build.call(angle, axial, 150.5, field)               # 地面の 0.5 m 上: GROUND_MARGIN = 0 なので、触れるまでは墜落しない
 	grazing.step(1.0 / 60.0)
-	_expect("地面の 1 m 下は、まだ墜落しない(かすった程度の余裕 2 m)", grazing.crashed, false)
+	_expect("地面の 0.5 m 上は、墜落しない(GROUND_MARGIN 0 m。尾根すれすれを飛べる)", grazing.crashed, false)
+	var touching = build.call(angle, axial, 149.5, field)              # 地面の 0.5 m 下: 触れた → 墜落
+	touching.step(1.0 / 60.0)
+	_expect("地面の 0.5 m 下は、墜落する(GROUND_MARGIN 0 m)", touching.crashed, true)
 	var flat_sector = build.call(0.0, axial, 140.0, field)             # セクタ 0: 地形のない陸。平らな床
 	flat_sector.step(1.0 / 60.0)
 	_expect("地形のないセクタでは、高度 140 m でも墜落しない(平らな床)", flat_sector.crashed, false)
 	_expect("地形のないセクタの電波高度は、床からの高度(140 m)", absf(flat_sector.flight_data()["altitude"] - 140.0) < 0.5, true)
+	# 建物の根元へ低く突っ込む(終点が地面以下にもなる): 地面でなく建物として、外へ押し出される(建物の中から見ない)
+	var Collision = preload("res://scripts/colony_collision.gd")
+	var base: Vector3 = _physics.surface_position(0.0, 6000.0, 0.0)
+	var base_up: Vector3 = _physics.up_at(base)
+	var colliders := PackedFloat32Array()
+	Collision.append_building(colliders, base, base_up, Vector3(1.0, 0.0, 0.0), 40.0, 40.0, 60.0)
+	var diver = build.call(0.0, 6000.0 - 20.0, 5.0, null)
+	diver.colliders = colliders
+	diver.vel = Vector3(150.0, 0.0, 0.0) - base_up * 60.0
+	diver.step(0.2)
+	_expect("建物の根元に斜めに突っ込むと、「建物」の墜落(地面ではない)", diver.crashed and diver.crash_reason == "building", true)
+	_expect("建物の外へ押し出される(箱の中ではない)", Collision.segment_hit(colliders, diver.pos + Vector3(-0.01, 0.0, 0.0), diver.pos + Vector3(0.01, 0.0, 0.0)) == -1, true)
 	var no_terrain = build.call(angle, axial, 140.0, null)
 	no_terrain.step(1.0 / 60.0)
 	_expect("地形を渡さなければ(null)、今までと同じ平らな床(高度 140 m で墜落しない)", no_terrain.crashed, false)

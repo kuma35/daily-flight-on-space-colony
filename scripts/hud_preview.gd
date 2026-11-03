@@ -30,6 +30,7 @@ func _process(delta: float) -> void:
 	_hud.heading_deg = heading
 	_hud.airspeed = 140.0 + 40.0 * sin(_t * 0.3)
 	_hud.radar_altitude = 400.0 + 300.0 * sin(_t * 0.2)
+	_hud.altitude = _hud.radar_altitude + 250.0
 	_hud.fpm_offset_deg = Vector2(2.0 * sin(_t * 0.5), -3.0 + 1.5 * sin(_t * 0.35))
 	_hud.g_load = 1.0 + 0.8 * absf(sin(_t * 0.27))
 	_hud.max_g = maxf(_hud.max_g, _hud.g_load)

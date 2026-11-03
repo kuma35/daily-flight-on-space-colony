@@ -78,6 +78,7 @@ func _process(_delta: float) -> bool:
 	_hud.heading_deg = s[2]
 	_hud.airspeed = s[3]
 	_hud.radar_altitude = s[4]
+	_hud.altitude = s[4] + 250.0              # 絶対高度(電波高度とずらして、テープと枠の値が別であることを見る)
 	_hud.g_load = 1.0 + absf(s[1]) / 60.0
 	_hud.max_g = 2.4
 	_hud.mach = s[3] / 340.0

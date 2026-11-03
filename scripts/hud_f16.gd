@@ -50,7 +50,10 @@ const MS_TO_KMH := 3.6
 @export_group("Flight data (SI)")
 ## 対気速度 (m/s)。
 @export var airspeed := 120.0
-## 電波高度 (m)。地面(内壁)からの高さ。
+## 絶対高度 (m)。地面レベル(高度 0 = 内壁の床。地形では、基準にした川の水面)からの高さ。高度テープに出す。
+## JP: 本物は気圧高度だが、コロニー内の気圧では正確な値は出ないので、地面レベルからの幾何学的な高さを使う。
+@export var altitude := 300.0
+## 電波高度 (m)。真下の地面(地形があれば、その表面)からの高さ。高度テープの下に `AR 999` の枠囲みで出す。
 @export var radar_altitude := 300.0
 ## 方位 (度, 0〜360)。
 @export var heading_deg := 0.0
@@ -115,8 +118,8 @@ func speed_unit_text() -> String:
 ## 高度テープの下に出す単位の文字(例: `ft(999m)`、`m(999ft)`)。
 func altitude_unit_text() -> String:
 	if units == Units.IMPERIAL:
-		return "ft(%dm)" % roundi(radar_altitude)
-	return "m(%dft)" % roundi(radar_altitude * M_TO_FT)
+		return "ft(%dm)" % roundi(altitude)
+	return "m(%dft)" % roundi(altitude * M_TO_FT)
 
 
 func _process(_delta: float) -> void:
@@ -231,7 +234,7 @@ func _draw_speed_tape() -> void:
 	var x := _rect.position.x + _s * 0.17
 	_draw_tape(Vector2(x, _rect.position.y + _s * 0.5), value, minor, major, span, -1.0)
 	_text(Vector2(x - _s * 0.05, _rect.position.y + _s * 0.78), "C", HORIZONTAL_ALIGNMENT_CENTER)
-	_text(Vector2(x, _rect.position.y + _s * 0.78 + _fs * 1.4), speed_unit_text(), HORIZONTAL_ALIGNMENT_CENTER)
+	_text(Vector2(x, _rect.position.y + _s * 0.78 + _fs * 1.9), speed_unit_text(), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _draw_altitude_tape() -> void:
@@ -240,19 +243,26 @@ func _draw_altitude_tape() -> void:
 	var major: float
 	var span: float
 	if units == Units.IMPERIAL:
-		value = radar_altitude * M_TO_FT
+		value = altitude * M_TO_FT
 		minor = 100.0
 		major = 500.0
 		span = 1200.0
 	else:
-		value = radar_altitude
+		value = altitude
 		minor = 50.0
 		major = 200.0
 		span = 480.0
 	var x := _rect.end.x - _s * 0.17
 	_draw_tape(Vector2(x, _rect.position.y + _s * 0.5), value, minor, major, span, 1.0)
-	_text(Vector2(x + _s * 0.05, _rect.position.y + _s * 0.78), "R", HORIZONTAL_ALIGNMENT_CENTER)
-	_text(Vector2(x, _rect.position.y + _s * 0.78 + _fs * 1.4), altitude_unit_text(), HORIZONTAL_ALIGNMENT_CENTER)
+	# 電波高度: テープの下に `AR 999` を枠で囲んで出す(主単位。imperial = ft、metric = m)。その下に、絶対高度の単位の文字
+	var radar_value := maxf(radar_altitude, 0.0) * (M_TO_FT if units == Units.IMPERIAL else 1.0)
+	var radar_label := "AR %d" % roundi(radar_value)
+	var radar_center := Vector2(x, _rect.position.y + _s * 0.78)
+	var label_w := _font.get_string_size(radar_label, HORIZONTAL_ALIGNMENT_LEFT, -1, _fs).x
+	var radar_box := Rect2(radar_center - Vector2(label_w + _fs, _fs * 1.6) * 0.5, Vector2(label_w + _fs, _fs * 1.6))
+	draw_rect(radar_box, hud_color, false, _lw, true)
+	_text(radar_center, radar_label, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(Vector2(x, _rect.position.y + _s * 0.78 + _fs * 1.9), altitude_unit_text(), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## 縦の目盛りテープ。anchor は目盛り線の付け根の中央。outward は数字を置く側(-1 左, 1 右)。
@@ -324,7 +334,7 @@ func _draw_bank_scale() -> void:
 
 func _draw_data_block() -> void:
 	var left := _rect.position.x + _s * 0.06
-	# 速度・高度テープの下の単位ラベル(0.78s + 1.4·fs)と重ならないよう、画面が小さくて文字が相対的に大きいときは下へずらす
+	# 速度・高度テープの下の単位ラベル(0.78s + 1.9·fs)と重ならないよう、画面が小さくて文字が相対的に大きいときは下へずらす
 	var y := _rect.position.y + maxf(_s * 0.84, _s * 0.78 + _fs * 2.8)
 	var step := _fs * 1.3
 	_text(Vector2(left, y), mode_text, HORIZONTAL_ALIGNMENT_LEFT)

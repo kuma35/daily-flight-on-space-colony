@@ -94,7 +94,8 @@ func _process(_delta: float) -> bool:
 	var units_before: int = ui.hud_units
 	var hud = load("res://scripts/hud_f16.gd").new()      # preload だとオートロード(UiState)を解決できない
 	hud.airspeed = 100.0         # 100 m/s = 194 kt = 360 km/h
-	hud.radar_altitude = 300.0   # 300 m = 984 ft
+	hud.altitude = 500.0         # 絶対高度 500 m = 1640 ft(テープ下の単位の文字はこちら)
+	hud.radar_altitude = 300.0   # 電波高度(AR の枠)。単位の文字には使わない
 	# 保存ファイルからの読み込み: ファイルが無い・キーが無いときは既定(0)、範囲外は丸める(UiState._ready を呼び直して読ませる)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://ui_check.cfg"))
 	ui._ready()
@@ -115,10 +116,10 @@ func _process(_delta: float) -> bool:
 	# ラベルの文字列
 	hud.units = hud.Units.IMPERIAL
 	_expect("速度のラベル(kt)", hud.speed_unit_text(), "kt(360km/h)")
-	_expect("高度のラベル(ft)", hud.altitude_unit_text(), "ft(300m)")
+	_expect("高度のラベル(ft)", hud.altitude_unit_text(), "ft(500m)")
 	hud.units = hud.Units.METRIC
 	_expect("速度のラベル(km/h)", hud.speed_unit_text(), "km/h(194kt)")
-	_expect("高度のラベル(m)", hud.altitude_unit_text(), "m(984ft)")
+	_expect("高度のラベル(m)", hud.altitude_unit_text(), "m(1640ft)")
 	# UiState → HUD の連動(HUD をツリーに入れて _ready を走らせる)。メニューの別の項目を触っても、外から入れた units は戻らない
 	hud.free()
 	hud = load("res://scripts/hud_f16.gd").new()

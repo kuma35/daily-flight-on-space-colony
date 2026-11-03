@@ -236,6 +236,7 @@ func _update_view() -> void:
 	var g: float = fcs.measured_load(flight, d)
 	max_g = maxf(max_g, g)
 	hud.airspeed = d["speed"]
+	hud.altitude = d["altitude_abs"]
 	hud.radar_altitude = d["altitude"]
 	hud.heading_deg = heading_deg()
 	hud.pitch_deg = d["pitch_deg"]

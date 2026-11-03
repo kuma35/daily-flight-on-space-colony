@@ -3,14 +3,14 @@ extends RefCounted
 ##
 ## JP: 飛行の衝突判定は、シミュレーションでなくアクション寄り(SPEC.md 開発原則)。
 ## - 実物より小さめにして、かすったくらいでは墜落としない(接触付近は衝突とみなさない)。
-## - 形は簡略化する。建物は鉛直な箱 1 つ(屋根の張り出しは無視)。地面は、見えている地面より GROUND_MARGIN 下げる。
+## - 形は簡略化する。建物は鉛直な箱 1 つ(屋根の張り出しは無視)。地面は、見えている地面に GROUND_MARGIN だけ下げる(0 m = 触れたら墜落)。
 ## - 判定用のデータは、建物を作るときに 1 回だけ作ってセットする(ColonyProps が append_building で積む)。実行時には作らない。
 ##
 ## データは PackedFloat32Array に平らに並べる: 1 棟 STRIDE 個(中身は下の STRIDE の説明)。
 ## 判定は、前のステップから今のステップへの線分で行う(高速で、1 ステップが建物より長く進んでもすり抜けない)。
 
-## 地面の判定を、見えている地面より下げる距離(m)。この深さまで潜ったら墜落。
-const GROUND_MARGIN := 2.0
+## 地面の判定を、見えている地面より下げる距離(m)。この深さまで潜ったら墜落。0 = 触れたら墜落(2026-11-03 に 2 → 0。尾根すれすれのフライパスの感覚を優先)。
+const GROUND_MARGIN := 0.0
 ## 建物の判定を、実物より小さくする割合。半幅・半奥行き = 実物の半分 × WIDTH_SCALE、高さ = 屋根までの高さ × HEIGHT_SCALE。
 const WIDTH_SCALE := 0.9
 const HEIGHT_SCALE := 0.9
@@ -88,7 +88,7 @@ static func segment_hit(colliders: PackedFloat32Array, p0: Vector3, p1: Vector3)
 		var d0 := p0 - base
 		var a := Vector3(d0.dot(ax), d0.dot(up), d0.dot(az))
 		var v := Vector3(seg.dot(ax), seg.dot(up), seg.dot(az))
-		# 下端は、下げた地面まで(地面の下を飛んで、建物の下を素通りさせない)
+		# 下端は、判定の地面(-GROUND_MARGIN)まで
 		var lo := Vector3(-colliders[o + 9], -GROUND_MARGIN, -colliders[o + 10])
 		var hi := Vector3(colliders[o + 9], height, colliders[o + 10])
 		var t0 := 0.0

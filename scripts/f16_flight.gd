@@ -259,8 +259,16 @@ func step(dt: float) -> void:
 	omega += (k1["w"] + 2.0 * k2["w"] + 2.0 * k3["w"] + k4["w"]) * (dt / 6.0)
 	var nq := Quaternion(q0.x + sum_q.x * dt, q0.y + sum_q.y * dt, q0.z + sum_q.z * dt, q0.w + sum_q.w * dt).normalized()
 	basis = Basis(nq)
-	# 判定は、見えている地面より GROUND_MARGIN 下げてある(かすったくらいでは墜落しない。colony_collision.gd)
-	if physics.altitude_at(pos) - ground_height() <= -Collision.GROUND_MARGIN:
+	# 建物を先に判定する。建物の根元へ低く突っ込むと、終点が地面以下にもなるので、地面を先にすると、押し出されず建物の中に残る
+	var hit := Collision.segment_hit(colliders, p_before, pos)
+	if hit >= 0:
+		crashed = true
+		crash_reason = "building"
+		# 見えている建物の外へ、一番近い面から押し出す。建物の中から見ないように
+		pos = Collision.push_out(colliders, hit, p_before)
+		vel = Vector3.ZERO
+	# 地面(地形があれば、その表面)。GROUND_MARGIN = 0 なら、触れた時点で墜落(colony_collision.gd)
+	elif physics.altitude_at(pos) - ground_height() <= -Collision.GROUND_MARGIN:
 		crashed = true
 		crash_reason = "ground"
 		vel = Vector3.ZERO
@@ -270,14 +278,6 @@ func step(dt: float) -> void:
 		crash_reason = "end_wall"
 		pos.x = signf(pos.x) * (physics.LENGTH * 0.5 - 0.5)
 		vel = Vector3.ZERO
-	else:
-		var hit := Collision.segment_hit(colliders, p_before, pos)
-		if hit >= 0:
-			crashed = true
-			crash_reason = "building"
-			# 見えている建物の外へ、一番近い面から押し出す。建物の中から見ないように
-			pos = Collision.push_out(colliders, hit, p_before)
-			vel = Vector3.ZERO
 
 
 ## 飛行状態(HUD などに渡す値)。
@@ -290,6 +290,7 @@ func flight_data() -> Dictionary:
 	# 右翼下げが正: 右翼の向きの上方成分が負なら右翼下げ
 	var roll_deg := rad_to_deg(atan2(-right.dot(up), basis.y.dot(up)))
 	info["altitude"] = physics.altitude_at(pos) - ground_height()      # 電波高度: 地面(地形があれば、その高さ)の上
+	info["altitude_abs"] = physics.altitude_at(pos)                    # 絶対高度: 地面レベル(高度 0 = 床)からの高さ(HUD の高度テープ)
 	info["pitch_deg"] = pitch_deg
 	info["roll_deg"] = roll_deg
 	info["felt_g"] = physics.felt_gravity(pos, vel)

@@ -83,6 +83,7 @@ func _test_view() -> void:
 	print("  HUD: 速度 %.1f 高度 %.1f 方位 %.1f ピッチ %.2f ロール %.2f FPM (%.2f, %.2f) G %.2f マッハ %.3f" % [
 		hud.airspeed, hud.radar_altitude, hud.heading_deg, hud.pitch_deg, hud.roll_deg,
 		hud.fpm_offset_deg.x, hud.fpm_offset_deg.y, hud.g_load, hud.mach])
+	_expect("HUD の高度テープは絶対高度、AR の枠は電波高度(平らな床では同じ値)", absf(hud.altitude - physics.altitude_at(f.pos)) < 0.5 and absf(hud.radar_altitude - physics.altitude_at(f.pos)) < 0.5, true)
 	_expect("HUD の速度が機体の速さ", absf(hud.airspeed - (f.vel as Vector3).length()) < 0.5, true)
 	_expect("HUD の方位が軸方向(0° か 360° の近く)", hud.heading_deg < 2.0 or hud.heading_deg > 358.0, true)
 	_expect("HUD のロールが 0° 近く", absf(hud.roll_deg) < 1.0, true)
@@ -201,7 +202,7 @@ func _test_limits() -> void:
 	_expect("再開(reset_to_start)が 50 ms 以内(迎角の表を作り直さない)", ms < 50.0, true)
 
 
-## 衝突判定(アクション寄り: 小さめ・簡略化)。建物は、縮めた箱。地面は、見えている地面より GROUND_MARGIN 下げてある。
+## 衝突判定(アクション寄り: 小さめ・簡略化)。建物は、縮めた箱。地面は、見えている地面に GROUND_MARGIN(0 m)だけ下げる。
 func _test_collision() -> void:
 	print("\n[衝突判定(小さめ・簡略化)]")
 	var col = preload("res://scripts/colony_collision.gd")
@@ -263,10 +264,11 @@ func _test_collision() -> void:
 	_expect("端点が箱の両側(±5 m)で、どちらも外でも、線分は箱を貫くので当たる", col.segment_hit(tiny, Vector3(-5.0, 2.0, 0.0), Vector3(5.0, 2.0, 0.0)), 0)
 	_expect("箱から 3 m 離れた線分は当たらない", col.segment_hit(tiny, Vector3(-5.0, 2.0, 3.0), Vector3(5.0, 2.0, 3.0)), -1)
 	_expect("箱の上(高さ 10 × HEIGHT_SCALE より上)を通る線分は当たらない", col.segment_hit(tiny, Vector3(-5.0, 10.0 * col.HEIGHT_SCALE + 0.5, 0.0), Vector3(5.0, 10.0 * col.HEIGHT_SCALE + 0.5, 0.0)), -1)
-	# 5: 地面の下 1 m(判定の下げた地面の内側)でも、建物の下を素通りしない
-	_expect("地面の下 1 m を横切る線分も、建物に当たる(素通りできない)", col.segment_hit(tiny, Vector3(-5.0, -1.0, 0.0), Vector3(5.0, -1.0, 0.0)), 0)
-	_expect("下げた地面(−2 m)より下は、建物の判定ではない", col.segment_hit(tiny, Vector3(-5.0, -2.5, 0.0), Vector3(5.0, -2.5, 0.0)), -1)
-	# 地面: 見えている地面(高度 0)の少し下までは墜落しない
+	# 5: 箱の下端は、判定の地面(高度 -GROUND_MARGIN)。その少し上の線分は当たり、少し下は建物の判定ではない
+	var gm0: float = col.GROUND_MARGIN
+	_expect("判定の地面の 0.2 m 上を横切る線分は、建物に当たる", col.segment_hit(tiny, Vector3(-5.0, -gm0 + 0.2, 0.0), Vector3(5.0, -gm0 + 0.2, 0.0)), 0)
+	_expect("判定の地面(−GROUND_MARGIN)より 0.5 m 下は、建物の判定ではない", col.segment_hit(tiny, Vector3(-5.0, -gm0 - 0.5, 0.0), Vector3(5.0, -gm0 - 0.5, 0.0)), -1)
+	# 地面: GROUND_MARGIN だけ潜るまでは墜落しない(0 なら、触れるまで)
 	var gm: float = col.GROUND_MARGIN
 	_scene.reset_to_start()
 	_scene.flight.pos = physics.surface_position(0.0, 6000.0, 0.5)
@@ -277,7 +279,7 @@ func _test_collision() -> void:
 	_scene.flight.pos = physics.surface_position(0.0, 6000.0, -(gm - 0.3))
 	_scene.flight.vel = Vector3.ZERO
 	_scene.flight.step(1.0 / 600.0)
-	_expect("見えている地面の %.1f m 下までは墜落しない(地面の判定が下げてある)" % (gm - 0.3), _scene.flight.crashed, false)
+	_expect("地面の判定(−%.1f m)の 0.3 m 手前までは墜落しない" % gm, _scene.flight.crashed, false)
 	_scene.flight.pos = physics.surface_position(0.0, 6000.0, -(gm + 0.3))
 	_scene.flight.step(1.0 / 600.0)
 	_expect("%.1f m を超えて潜ると墜落する" % gm, _scene.flight.crashed, true)
