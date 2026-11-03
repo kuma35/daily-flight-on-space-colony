@@ -14,6 +14,9 @@ var messages_visible := true
 
 ## F-16 の HUD の色(HudF16.ColorPreset の値。0 緑 / 1 アンバー / 2 赤)。user://ui.cfg に保存する。
 var hud_color_preset := 0
+## F-16 の HUD の速度・高度の単位(HudF16.Units の値。0 = ノット(kt)・フィート(ft)、1 = km/h・メートル(m))。
+## 既定は実機と同じ 0。user://ui.cfg に保存する。
+var hud_units := 0
 ## エアブレーキのジョイスティックのボタン番号(0〜6)。user://ui.cfg に保存する。
 var airbrake_button := 4
 ## 保存先。検査で差し替えられるよう変数にしてある。
@@ -39,12 +42,19 @@ func _ready() -> void:
 	var file := ConfigFile.new()
 	if file.load(cfg_path) == OK:
 		hud_color_preset = clampi(int(file.get_value("ui", "hud_color_preset", 0)), 0, 2)
+		hud_units = clampi(int(file.get_value("ui", "hud_units", 0)), 0, 1)
 		airbrake_button = clampi(int(file.get_value("ui", "airbrake_button", 4)), 0, 6)
 	InputActions.set_airbrake_button(airbrake_button)
 
 
 func set_hud_color_preset(value: int) -> void:
 	hud_color_preset = clampi(value, 0, 2)
+	_save()
+	changed.emit()
+
+
+func set_hud_units(value: int) -> void:
+	hud_units = clampi(value, 0, 1)
 	_save()
 	changed.emit()
 
@@ -60,6 +70,7 @@ func set_airbrake_button(value: int) -> void:
 func _save() -> void:
 	var file := ConfigFile.new()
 	file.set_value("ui", "hud_color_preset", hud_color_preset)
+	file.set_value("ui", "hud_units", hud_units)
 	file.set_value("ui", "airbrake_button", airbrake_button)
 	var err := file.save(cfg_path)
 	if err != OK:

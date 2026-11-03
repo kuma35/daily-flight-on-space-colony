@@ -81,6 +81,11 @@ func _process(_delta: float) -> bool:
 	_hud.g_load = 1.0 + absf(s[1]) / 60.0
 	_hud.max_g = 2.4
 	_hud.mach = s[3] / 340.0
+	# JP: 単位・失速速度・エアブレーキは、利用者の ui.cfg に依らず固定する(最後の 1 枚だけ km/h・m、2 枚目にエアブレーキ)。
+	# 注意: units は HUD の _ready(UiState の値)の後に入れる
+	_hud.units = 1 if idx == STATES.size() - 1 else 0
+	_hud.stall_speed = s[3] * 0.5
+	_hud.airbrake = idx == 1
 	# 色の切り替えも1枚ずつ確かめる(緑・アンバー・赤・任意色)。
 	_hud.color_preset = idx % 4
 	return false

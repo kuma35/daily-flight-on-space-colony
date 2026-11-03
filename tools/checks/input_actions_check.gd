@@ -89,6 +89,65 @@ func _process(_delta: float) -> bool:
 	ui.set_airbrake_button(99)
 	_expect("範囲外は 6 に丸める", ui.airbrake_button, 6)
 	ui.set_airbrake_button(ui_button_before)
+
+	# HUD の単位: 既定は kt・ft、メニューで km/h・m に切り替え。範囲外は丸める。ラベルは主単位+括弧の中に別の単位
+	var units_before: int = ui.hud_units
+	var hud = load("res://scripts/hud_f16.gd").new()      # preload だとオートロード(UiState)を解決できない
+	hud.airspeed = 100.0         # 100 m/s = 194 kt = 360 km/h
+	hud.radar_altitude = 300.0   # 300 m = 984 ft
+	# 保存ファイルからの読み込み: ファイルが無い・キーが無いときは既定(0)、範囲外は丸める(UiState._ready を呼び直して読ませる)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://ui_check.cfg"))
+	ui._ready()
+	_expect("保存ファイルが無いときの単位の既定は kt・ft(0)", ui.hud_units, 0)
+	var cfg := ConfigFile.new()
+	cfg.set_value("ui", "hud_color_preset", 0)
+	cfg.save("user://ui_check.cfg")
+	ui._ready()
+	_expect("キーが無いときの単位の既定は 0", ui.hud_units, 0)
+	cfg.set_value("ui", "hud_units", 99)
+	cfg.save("user://ui_check.cfg")
+	ui._ready()
+	_expect("保存された範囲外(99)は 1 に丸める", ui.hud_units, 1)
+	cfg.set_value("ui", "hud_units", -3)
+	cfg.save("user://ui_check.cfg")
+	ui._ready()
+	_expect("保存された範囲外(-3)は 0 に丸める", ui.hud_units, 0)
+	# ラベルの文字列
+	hud.units = hud.Units.IMPERIAL
+	_expect("速度のラベル(kt)", hud.speed_unit_text(), "kt(360km/h)")
+	_expect("高度のラベル(ft)", hud.altitude_unit_text(), "ft(300m)")
+	hud.units = hud.Units.METRIC
+	_expect("速度のラベル(km/h)", hud.speed_unit_text(), "km/h(194kt)")
+	_expect("高度のラベル(m)", hud.altitude_unit_text(), "m(984ft)")
+	# UiState → HUD の連動(HUD をツリーに入れて _ready を走らせる)。メニューの別の項目を触っても、外から入れた units は戻らない
+	hud.free()
+	hud = load("res://scripts/hud_f16.gd").new()
+	root.add_child(hud)
+	_expect("HUD の単位は、起動時にメニューの値(0)", int(hud.units), 0)
+	ui.set_hud_units(1)
+	_expect("メニューで km/h・m に切り替え", ui.hud_units, 1)
+	_expect("HUD に反映される(METRIC)", int(hud.units), 1)
+	hud.units = hud.Units.IMPERIAL
+	ui.set_help_visible(false)
+	_expect("別の項目(操作説明)を触っても、外から入れた単位は戻らない", int(hud.units), 0)
+	ui.set_help_visible(true)
+	ui.set_hud_units(99)
+	_expect("範囲外(99)は 1 に丸める", ui.hud_units, 1)
+	ui.set_hud_units(-5)
+	_expect("負の値は 0 に丸める", ui.hud_units, 0)
+	_expect("HUD に反映される(IMPERIAL)", int(hud.units), 0)
+	hud.queue_free()
+	# メニューの OptionButton: 2 項目で、選ぶと UiState が変わる。表示の選択は UiState の値に合う
+	var menu = load("res://scenes/menu_ui.tscn").instantiate()
+	root.add_child(menu)
+	var option: OptionButton = menu.get_node("Panel/Margin/Items/HudUnitsRow/HudUnitsOption")
+	_expect("単位の選択肢は 2 つ(kt・ft / km/h・m)", option.item_count, 2)
+	_expect("起動時の選択は UiState の値(0)", option.selected, 0)
+	option.item_selected.emit(1)
+	_expect("メニューで 2 番目を選ぶと UiState が 1", ui.hud_units, 1)
+	menu.queue_free()
+	ui.hud_units = units_before
+	ui.set_airbrake_button(ui_button_before)
 	ui.cfg_path = real_path
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://ui_check.cfg"))
 

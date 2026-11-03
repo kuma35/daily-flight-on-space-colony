@@ -7,16 +7,18 @@ extends Control
 ##
 ## 入力はすべて SI(m/s・m・度)で受け取り、表示の単位は `units` で切り替える。
 ## 既定は F-16 と同じノット・フィート。色は `color_preset` で緑・アンバー・赤・任意色から選ぶ。
+## 単位と色は、メニュー(`UiState`)で選んだ値が変わったときに、その値で上書きする(外から `units` `color_preset` を
+## 入れても、メニューの値が変わらない限り保たれる)。
 ##
 ## 表示するもの:
-## - 速度テープ(左)。下に `C`(較正対気速度の意。今は区別していない)
-## - 高度テープ(右)。**電波高度**のみ(コロニーでは気圧高度は模擬しない)。下に `R`
+## - 速度テープ(左)。下に `C`(較正対気速度の意。今は区別していない)と、単位(`kt(432km/h)` のように別の単位も括弧に)
+## - 高度テープ(右)。**電波高度**のみ(コロニーでは気圧高度は模擬しない)。下に `R` と、単位(`ft(300m)`)
 ## - 方位テープ(上)。磁気方位は無いので、電波標識による方位を想定した値を入れる
 ## - ピッチスケール。正は実線、負は破線で外端が下がる。速度ベクトルを中心に左右に並ぶ
 ## - ベロシティベクタ(FPM、飛行経路マーカー)。機軸から見た速度の向き
 ## - ボアサイト(機軸の十字)
 ## - バンク角スケール(下)
-## - G・最大G・マッハ・モード表示(左)
+## - モード・マッハ数(`Mach 0.35`)・G(現在値と開始から出た最大値。`1.0G(4.6G)`)・スロットル・失速速度(左下、上からこの順)
 ##
 ## ピッチスケールと速度ベクトルは景色と重なるように、3D カメラと同じ透視投影
 ## (縦の画角 `vertical_fov_deg` と tan)で置く。カメラの FOV を変えたらここも合わせる。
@@ -73,6 +75,8 @@ const MS_TO_KMH := 3.6
 var _font: Font
 var hud_color := Color()  # 今描いている色。color_preset から決める
 var _s := 0.0          # HUD の枠の一辺 (px)
+var _seen_ui_color := -1   # 前回に読んだ UiState の値(変わったものだけ上書きするため)
+var _seen_ui_units := -1
 var _rect := Rect2()   # HUD の枠
 var _bore := Vector2() # ボアサイトの位置
 var _focal := 1.0      # 投影の焦点距離 (px)。角度 a の点は中央から focal * tan(a) 離れる
@@ -82,13 +86,37 @@ var _fs := 16          # 文字の大きさ
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	# JP: 色はメニュー(UiState.hud_color_preset)で選ぶ。生成の順序に依らないよう、HUD 自身が読む
-	_apply_ui_color()
-	UiState.changed.connect(_apply_ui_color)
+	# JP: 色と単位はメニュー(UiState)で選ぶ。生成の順序に依らないよう、HUD 自身が読む。
+	# エディタでは(@tool)、Autoload の UiState が動いていないので読まない
+	if Engine.is_editor_hint():
+		return
+	_apply_ui_settings(true)
+	UiState.changed.connect(_apply_ui_settings)
 
 
-func _apply_ui_color() -> void:
-	color_preset = UiState.hud_color_preset as ColorPreset
+## メニューの値で、単位と色を上書きする。force = false のときは、メニューの値が前回から変わったものだけ
+## (メニューの別の項目を触っただけで、外から入れた `units` `color_preset` が戻らないように)。
+func _apply_ui_settings(force := false) -> void:
+	if force or UiState.hud_color_preset != _seen_ui_color:
+		color_preset = UiState.hud_color_preset as ColorPreset
+	if force or UiState.hud_units != _seen_ui_units:
+		units = UiState.hud_units as Units
+	_seen_ui_color = UiState.hud_color_preset
+	_seen_ui_units = UiState.hud_units
+
+
+## 速度テープの下に出す単位の文字。主単位と、括弧の中に別の単位の値(例: `kt(999km/h)`、`km/h(999kt)`)。
+func speed_unit_text() -> String:
+	if units == Units.IMPERIAL:
+		return "kt(%dkm/h)" % roundi(airspeed * MS_TO_KMH)
+	return "km/h(%dkt)" % roundi(airspeed * MS_TO_KT)
+
+
+## 高度テープの下に出す単位の文字(例: `ft(999m)`、`m(999ft)`)。
+func altitude_unit_text() -> String:
+	if units == Units.IMPERIAL:
+		return "ft(%dm)" % roundi(radar_altitude)
+	return "m(%dft)" % roundi(radar_altitude * M_TO_FT)
 
 
 func _process(_delta: float) -> void:
@@ -203,6 +231,7 @@ func _draw_speed_tape() -> void:
 	var x := _rect.position.x + _s * 0.17
 	_draw_tape(Vector2(x, _rect.position.y + _s * 0.5), value, minor, major, span, -1.0)
 	_text(Vector2(x - _s * 0.05, _rect.position.y + _s * 0.78), "C", HORIZONTAL_ALIGNMENT_CENTER)
+	_text(Vector2(x, _rect.position.y + _s * 0.78 + _fs * 1.4), speed_unit_text(), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _draw_altitude_tape() -> void:
@@ -223,6 +252,7 @@ func _draw_altitude_tape() -> void:
 	var x := _rect.end.x - _s * 0.17
 	_draw_tape(Vector2(x, _rect.position.y + _s * 0.5), value, minor, major, span, 1.0)
 	_text(Vector2(x + _s * 0.05, _rect.position.y + _s * 0.78), "R", HORIZONTAL_ALIGNMENT_CENTER)
+	_text(Vector2(x, _rect.position.y + _s * 0.78 + _fs * 1.4), altitude_unit_text(), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 ## 縦の目盛りテープ。anchor は目盛り線の付け根の中央。outward は数字を置く側(-1 左, 1 右)。
@@ -294,19 +324,19 @@ func _draw_bank_scale() -> void:
 
 func _draw_data_block() -> void:
 	var left := _rect.position.x + _s * 0.06
-	# G は速度テープの上。
-	_text(Vector2(left, _rect.position.y + _s * 0.2), "%.1f" % g_load, HORIZONTAL_ALIGNMENT_LEFT)
-	var y := _rect.position.y + _s * 0.84
+	# 速度・高度テープの下の単位ラベル(0.78s + 1.4·fs)と重ならないよう、画面が小さくて文字が相対的に大きいときは下へずらす
+	var y := _rect.position.y + maxf(_s * 0.84, _s * 0.78 + _fs * 2.8)
 	var step := _fs * 1.3
 	_text(Vector2(left, y), mode_text, HORIZONTAL_ALIGNMENT_LEFT)
-	_text(Vector2(left, y + step), "%.2f" % mach, HORIZONTAL_ALIGNMENT_LEFT)
-	_text(Vector2(left, y + step * 2.0), "%.1f" % max_g, HORIZONTAL_ALIGNMENT_LEFT)
+	_text(Vector2(left, y + step), "Mach %.2f" % mach, HORIZONTAL_ALIGNMENT_LEFT)
+	# G は現在値(開始から出た最大値)の形: 1.0G(4.6G)
+	_text(Vector2(left, y + step * 2.0), "%.1fG(%.1fG)" % [g_load, max_g], HORIZONTAL_ALIGNMENT_LEFT)
 	_text(Vector2(left, y + step * 3.0), "THR %d%%" % roundi(throttle * 100.0), HORIZONTAL_ALIGNMENT_LEFT)
 	if airbrake:
 		_text(Vector2(left + _s * 0.16, y + step * 3.0), "BRK", HORIZONTAL_ALIGNMENT_LEFT)
 	if stall_speed > 0.0:
 		var vs := stall_speed * (MS_TO_KT if units == Units.IMPERIAL else MS_TO_KMH)
-		_text(Vector2(left, y + step * 4.0), "STL %d" % roundi(vs), HORIZONTAL_ALIGNMENT_LEFT)
+		_text(Vector2(left, y + step * 4.0), "STL %d%s" % [roundi(vs), "kt" if units == Units.IMPERIAL else "km/h"], HORIZONTAL_ALIGNMENT_LEFT)
 
 
 ## 機軸から角度 deg だけ離れた方向が、画面の中央から何 px 離れて見えるか。

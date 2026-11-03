@@ -57,6 +57,21 @@ popup/item_1/id = 1
 popup/item_2/text = "赤"
 popup/item_2/id = 2
 
+[node name="HudUnitsRow" type="HBoxContainer" parent="Panel/Margin/Items"]
+
+[node name="HudUnitsLabel" type="Label" parent="Panel/Margin/Items/HudUnitsRow"]
+layout_mode = 2
+text = "HUD の単位"
+
+[node name="HudUnitsOption" type="OptionButton" parent="Panel/Margin/Items/HudUnitsRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+item_count = 2
+popup/item_0/text = "ノット(kt)・フィート(ft)"
+popup/item_0/id = 0
+popup/item_1/text = "km/h・メートル(m)"
+popup/item_1/id = 1
+
 [node name="AirbrakeRow" type="HBoxContainer" parent="Panel/Margin/Items"]
 
 [node name="AirbrakeLabel" type="Label" parent="Panel/Margin/Items/AirbrakeRow"]
