@@ -20,6 +20,7 @@ const NZ_STICK_BACK := 8.0           # 操縦桿をいっぱいに引いたと�
 const NZ_STICK_FWD := 4.0            # いっぱいに押したとき、基準から引く G
 const ALPHA_MAX := 25.0              # 度
 const ALPHA_MIN := -10.0
+const MANEUVER_GAIN := 0.5           # 機動のレートの先行入力の係数(1 = 実際の荷重が要求するレートの全部。1.0 は中速の全引きで迎角が上限を最大 2.5° 超えた。0 = 入れない)
 
 const ROLL_RATE_MAX := 4.0           # rad/s
 const DH_RATE_MAX := 60.0            # 水平尾翼の速度制限(度/s。実機と同程度)
@@ -31,7 +32,10 @@ var k_i := 2.5                       # 度(迎角の指令への足し) / (G s)
 var k_p := 0.5                       # 操縦入力 / (rad/s)
 var k_yaw_r := 0.5                   # 操縦入力 / (rad/s)
 var k_yaw_b := 0.0
+var yaw_washout_tau := 2.0           # s。ヨーレートの washout(高域通過)の時定数。定常旋回の r は打ち消さない
 
+
+var r_lp := 0.0                      # ヨーレートの低域通過(washout の基準)
 var integ := 0.0                     # 荷重の誤差の積分(迎角の指令に足す、度)
 var engaged := false                 # 起動時に、現在の迎角から滑らかに引き継いだか
 var last := {}                       # 直近の計算結果(HUD やチェックの表示用)
@@ -40,6 +44,7 @@ var last := {}                       # 直近の計算結果(HUD やチェック
 func reset() -> void:
 	integ = 0.0
 	engaged = false
+	r_lp = 0.0
 
 
 ## 速度に垂直な、鉛直面内の単位ベクトル(上向きに近い側)。経路の曲がり(荷重)を測る向き。
@@ -182,6 +187,7 @@ func update(f, stick_pitch: float, stick_roll: float, pedal: float, dt: float) -
 	if not engaged:
 		# JP: 起動の瞬間に迎角の指令が飛ばないよう、現在の迎角を基準に、積分値を初期化する(無衝撃の引き継ぎ)
 		integ = clampf(alpha - a_load, -10.0, 10.0)
+		r_lp = f.omega.z                              # washout も無衝撃に(旋回中の再開でダンパーが定常の r を打ち消さない)
 		engaged = true
 	# 荷重の誤差の積分は、迎角の指令に足す(1G の誤差 ≒ 数度の迎角)。迎角の制限に達しているときは止める
 	# 荷重の制限は、表からの逆算でなく実測の荷重で掛ける(表と実機の応答の差を、積分が埋められるように)。
@@ -197,7 +203,16 @@ func update(f, stick_pitch: float, stick_roll: float, pedal: float, dt: float) -
 	var dh_ff := _interp(_dh_table, a_cmd)
 	# ピッチレートのフィードバックは、経路に沿うのに必要なレート(円周方向の飛行では約 3°/s)との差にかける。
 	# 差でなく絶対値にかけると、この正常な回転を打ち消す水平尾翼のずれが常に出る。
-	var q_ref: float = local_rate(f).dot(f.basis.x)
+	# JP: 機動のレートも含める。**いま実際に出ている**揚力(機体の揚力軸方向に nz·g)が、基準(経路の法線方向に n_hold·g)
+	# より大きいぶん、速度が回る角速度 v̂ × Δs / V を足す。バンクしていても揚力ベクトル全体で出すので、機体のピッチレートに
+	# 正しく射影される(翼を水平にすると (nz − n_hold)·g/V と一致)。
+	# - 含めないと、引いている間じゅう、ピッチレートのフィードバックが必要な回転を打ち消す側に働く(宙返りで迎角が指令より約 4° 低かった)。
+	# - 指令の荷重から出す案は不採用(2026-11-03): 引き始めに迎角が大きく動く間、指令の分のレートが減衰を打ち消して、
+	#   レートが過大になり、迎角の上限 25° を最大 6° 超えた(背面の全引き)。実際の荷重から出せば、定常では指令の荷重のときと一致し、
+	#   過渡では迎角の変化(α̇ = q − 経路のレート)を抑える向きに効く。
+	var s_extra: Vector3 = lift_wind * (nz * G0) - n_vec * (n_hold * G0)
+	var maneuver_rate: Vector3 = vhat.cross(s_extra) * (MANEUVER_GAIN / speed)
+	var q_ref: float = (local_rate(f) + maneuver_rate).dot(f.basis.x)
 	var dh := dh_ff + k_alpha * (alpha - a_cmd) + k_q * rad_to_deg(f.omega.y - q_ref)
 	# 水平尾翼の速度制限(起動の瞬間などに、舵が飛ばないように)
 	var step_max := DH_RATE_MAX * dt
@@ -207,6 +222,9 @@ func update(f, stick_pitch: float, stick_roll: float, pedal: float, dt: float) -
 	# --- 横・方向 ---
 	var p_cmd := ROLL_RATE_MAX * clampf(stick_roll, -1.0, 1.0)
 	f.roll = clampf(k_p * (p_cmd - f.omega.x), -1.0, 1.0)
-	f.yaw = clampf(pedal - k_yaw_r * f.omega.z - k_yaw_b * beta, -1.0, 1.0)
+	# JP: ヨーダンパーは washout(高域通過)を通した r にかける。定常旋回の r(約 g·tanφ/V)は
+	# r_lp に追いつかれて打ち消さなくなり、ダッチロールのような速い r の揺れだけを抑える。
+	r_lp += (f.omega.z - r_lp) * clampf(dt / yaw_washout_tau, 0.0, 1.0)
+	f.yaw = clampf(pedal - k_yaw_r * (f.omega.z - r_lp) - k_yaw_b * beta, -1.0, 1.0)
 
-	last = {"n_hold": n_hold, "nz_cmd": nz_cmd, "nz": nz, "n_meas": n_meas, "load_err": load_err, "nz_body_cmd": nz_body_cmd, "alpha_cmd": a_cmd, "dh": f.pitch_trim_dh, "integ": integ}
+	last = {"q_ref": rad_to_deg(q_ref), "n_hold": n_hold, "nz_cmd": nz_cmd, "nz": nz, "n_meas": n_meas, "load_err": load_err, "nz_body_cmd": nz_body_cmd, "alpha_cmd": a_cmd, "dh": f.pitch_trim_dh, "integ": integ}
