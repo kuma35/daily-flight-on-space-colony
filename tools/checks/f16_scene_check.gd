@@ -11,6 +11,8 @@ extends SceneTree
 ## 物理ステップは _physics_process() を直接呼んで進める(エンジンの時刻に依らない)。
 
 const DT := 1.0 / 60.0
+## 検査が注入する擬似のジョイスティック(軸)のデバイス番号。実機は 0 などなので、混ざらない(2026-11-03)。
+const TEST_JOY_DEVICE := 9
 
 var _failed := 0
 var _scene: Node3D
@@ -20,6 +22,7 @@ var physics: Node
 func _process(_delta: float) -> bool:
 	physics = root.get_node("ColonyPhysics")
 	root.get_node("UiState").cfg_path = "user://ui_check.cfg"      # 利用者の保存(ui.cfg)を触らない
+	_isolate_from_real_joystick()
 	_scene = load("res://scenes/f16.tscn").instantiate()
 	root.add_child(_scene)
 	_test_hands_off()
@@ -367,8 +370,26 @@ func _joy_button(index: int, pressed: bool) -> void:
 	Input.flush_buffered_events()
 
 
+## ジョイスティックの軸のアクションを、検査用のデバイス番号(TEST_JOY_DEVICE)の擬似イベントだけに反応させる。
+## JP: 実機のジョイスティックを接続していると、実機の軸の値(レバーの位置・ノイズ)が、注入した擬似の軸の値と
+## 同じデバイスとして混ざり、スロットルのレバーの検査が揺れた(2026-11-03)。アクションの割り当てだけを検査用に付け替える
+## (この検査の中だけ。アプリの割り当て `input_actions.gd` は変えない)。
+func _isolate_from_real_joystick() -> void:
+	var actions: Dictionary = _ia().JOY_BINDINGS
+	for action in actions:
+		for event in InputMap.action_get_events(action):
+			if event is InputEventJoypadMotion:
+				InputMap.action_erase_event(action, event)
+		var motion := InputEventJoypadMotion.new()
+		motion.device = TEST_JOY_DEVICE
+		motion.axis = actions[action][0]
+		motion.axis_value = actions[action][1]
+		InputMap.action_add_event(action, motion)
+
+
 func _joy(axis: int, value: float) -> void:
 	var event := InputEventJoypadMotion.new()
+	event.device = TEST_JOY_DEVICE
 	event.axis = axis
 	event.axis_value = value
 	Input.parse_input_event(event)
