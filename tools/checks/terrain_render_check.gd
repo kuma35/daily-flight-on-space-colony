@@ -1,0 +1,67 @@
+extends SceneTree
+## JP: 地形(奥多摩の帯。user://terrain/okutama)を実際に描いて PNG に保存する。目で確かめる用。
+##
+##   DISPLAY=:0 godot4 --path . --script res://tools/checks/terrain_render_check.gd --resolution 1000x600
+##
+## 専用の user://dev_terrain_check.cfg に開始位置を書き(利用者の dev.cfg は触らない)、終わったら消す。
+## 保存先: user://terrain_render_<番号>.png。地形のデータが無いときは何もしない。
+
+const DEV_CFG := "user://dev_terrain_check.cfg"    # 利用者の dev.cfg は触らない専用のファイル
+const SHOTS := [
+	# [ラベル, 角度(度), 軸方向(m), 高度(m), 向き]
+	["谷の入口を東へ", 105.0, -6000.0, 900.0, 1],
+	["湖の上空", 120.0, -1500.0, 1400.0, 1],
+	["帯の端(壁)へ", 120.0, 11000.0, 900.0, 1],
+	["地形の外(隣の陸)", 0.0, 0.0, 600.0, 1],
+	["セクタの縁(+30°側)", 147.0, -2000.0, 300.0, 1],
+	["セクタの縁(-30°側)", 93.0, -2000.0, 300.0, 1],
+]
+
+var _frames := 0
+var _index := 0
+var _scene: Node
+
+
+func _initialize() -> void:
+	if not FileAccess.file_exists("user://terrain/okutama/meta.json"):
+		print("地形のデータが無いので、飛ばす")
+		quit()
+		return
+	_start_shot()
+
+
+func _start_shot() -> void:
+	var s: Array = SHOTS[_index]
+	var cfg := ConfigFile.new()
+	cfg.set_value("f16_start", "angle_deg", s[1])
+	cfg.set_value("f16_start", "axial_m", s[2])
+	cfg.set_value("f16_start", "altitude_m", s[3])
+	cfg.set_value("f16_start", "heading", s[4])
+	cfg.save(DEV_CFG)
+	_scene = load("res://scenes/f16.tscn").instantiate()
+	_scene.dev_cfg_path = DEV_CFG
+	root.add_child(_scene)
+	_frames = 0
+
+
+func _physics_process(_delta: float) -> bool:
+	_frames += 1
+	if _frames == 20 and _scene != null:
+		var image: Image = root.get_texture().get_image()
+		var path := "user://terrain_render_%d.png" % _index
+		image.save_png(path)
+		print("保存(%s): %s" % [SHOTS[_index][0], ProjectSettings.globalize_path(path)])
+		_scene.queue_free()
+		_scene = null
+	elif _frames == 22:
+		_index += 1
+		if _index >= SHOTS.size():
+			_finish()
+		else:
+			_start_shot()
+	return false
+
+
+func _finish() -> void:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(DEV_CFG))
+	quit()

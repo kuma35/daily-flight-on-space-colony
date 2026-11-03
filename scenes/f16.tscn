@@ -24,6 +24,7 @@ script = ExtResource("0_scene")
 
 [node name="ColonyShell" type="Node3D" parent="."]
 script = ExtResource("1_shell")
+use_terrain = true
 
 [node name="ColonyProps" type="Node3D" parent="."]
 script = ExtResource("1c_props")

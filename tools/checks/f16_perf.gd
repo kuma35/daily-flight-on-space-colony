@@ -34,6 +34,8 @@ func _initialize() -> void:
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_fps = 0
 	_scene = load("res://scenes/f16.tscn").instantiate()
+	_scene.use_dev_cfg = false                                              # 利用者の dev.cfg に左右されない
+	_scene.get_node("ColonyShell").terrain_dir = "user://terrain/__none__"  # 地形なし(地形の負荷は terrain_perf.gd)
 	root.add_child(_scene)
 	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
 

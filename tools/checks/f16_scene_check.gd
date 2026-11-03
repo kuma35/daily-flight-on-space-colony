@@ -24,6 +24,8 @@ func _process(_delta: float) -> bool:
 	root.get_node("UiState").cfg_path = "user://ui_check.cfg"      # 利用者の保存(ui.cfg)を触らない
 	_isolate_from_real_joystick()
 	_scene = load("res://scenes/f16.tscn").instantiate()
+	_scene.use_dev_cfg = false                                    # 利用者の dev.cfg(開始位置)に左右されない
+	_scene.get_node("ColonyShell").terrain_dir = "user://terrain/__none__"   # 利用者の地形のデータに左右されない
 	root.add_child(_scene)
 	_test_hands_off()
 	_test_view()

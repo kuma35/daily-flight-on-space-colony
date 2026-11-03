@@ -176,10 +176,24 @@ func _box(
 
 # --- 道 -------------------------------------------------------------------
 
+## 地形で置き換えたセクタ(ColonyShell が読み込んだもの)。無ければ -1。
+func _terrain_sector() -> int:
+	var parent := get_parent()
+	if parent == null:
+		return -1
+	var shell: Node = parent.get_node_or_null("ColonyShell")
+	if shell != null and shell.get("terrain") != null:
+		return int(shell.terrain.sector)
+	return -1
+
+
 func _build_roads() -> void:
 	# JP: 円周方向の道。橋とつながるよう陸地セクタを端から端まで通す。
 	var half: float = ColonyPhysics.SECTOR_DEGREES * 0.5
+	var terrain_sector := _terrain_sector()
 	for sector: int in ColonyPhysics.LAND_SECTORS:
+		if sector == terrain_sector:      # JP: 地形のセクタには、道を引かない(地面が平らでないため)
+			continue
 		var center: float = sector * ColonyPhysics.SECTOR_DEGREES
 		_add_arc_strip(
 			"RingRoad%d" % sector, center - half, center + half,

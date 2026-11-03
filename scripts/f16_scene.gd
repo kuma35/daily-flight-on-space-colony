@@ -33,6 +33,7 @@ const RESTART_DELAY := 3.0
 @onready var hud = $HudLayer/HudF16
 @onready var lighting = $Lighting
 @onready var props = $ColonyProps
+@onready var shell = $ColonyShell
 
 var flight                            # F16Flight
 var fcs                               # F16FCS
@@ -84,6 +85,28 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
+## 開発用の開始位置を使うか。検査は、false にして(add_child の前に)、利用者の dev.cfg に左右されないようにする。
+var use_dev_cfg := true
+const DEV_CFG := "user://dev.cfg"
+var dev_cfg_path := DEV_CFG          # 検査が、利用者の dev.cfg を触らないよう、別の場所に差し替える
+
+
+## 開始の位置・速度。既定は、足元(角度 0)・軸方向 0・高度 START_ALTITUDE・START_SPEED・+x 向き。
+## JP: 開発用に、`user://dev.cfg` の [f16_start] で変えられる(個人の設定で、リポジトリに入れない):
+##   angle_deg(角度。足元が 0、スピンワードが正)、axial_m(軸方向 m)、altitude_m(床からの高度 m)、speed_ms、heading(1 = +x 向き、-1 = -x 向き)。
+## 地形の上空から始めて確かめるために使う(地形の陸は、セクタ 2 = 角度 120°)。
+func _start_state() -> Dictionary:
+	var start := {"angle": 0.0, "axial": 0.0, "altitude": START_ALTITUDE, "speed": START_SPEED, "heading": 1.0}
+	var cfg := ConfigFile.new()
+	if use_dev_cfg and cfg.load(dev_cfg_path) == OK:
+		start["angle"] = float(cfg.get_value("f16_start", "angle_deg", start["angle"]))
+		start["axial"] = clampf(float(cfg.get_value("f16_start", "axial_m", start["axial"])), -14000.0, 14000.0)
+		start["altitude"] = clampf(float(cfg.get_value("f16_start", "altitude_m", start["altitude"])), 1.0, ColonyPhysics.RADIUS - 100.0)
+		start["speed"] = clampf(float(cfg.get_value("f16_start", "speed_ms", start["speed"])), 20.0, 600.0)
+		start["heading"] = 1.0 if float(cfg.get_value("f16_start", "heading", start["heading"])) >= 0.0 else -1.0     # JP: 0 などは +x 向き(向きが零ベクトルになるのを防ぐ)
+	return start
+
+
 ## 開始の状態に戻す(メニューの「初期位置に戻す」からも呼ばれる)。
 func reset_to_start() -> void:
 	flight = Flight.new(ColonyPhysics)
@@ -92,15 +115,17 @@ func reset_to_start() -> void:
 		fcs = FCS.new()
 	fcs.reset()
 	fcs.prepare(flight)
-	var pos: Vector3 = ColonyPhysics.surface_position(0.0, 0.0, START_ALTITUDE)
+	var start := _start_state()
+	var pos: Vector3 = ColonyPhysics.surface_position(start["angle"], start["axial"], start["altitude"])
 	var up: Vector3 = ColonyPhysics.up_at(pos)
-	var fwd := Vector3(1.0, 0.0, 0.0)
+	var fwd := Vector3(signf(start["heading"]), 0.0, 0.0)
 	var right := fwd.cross(up).normalized()
 	flight.pos = pos
-	flight.vel = fwd * START_SPEED
+	flight.vel = fwd * start["speed"]
 	flight.basis = Basis(right, deg_to_rad(START_ALPHA)) * Basis(right, up, -fwd)
 	flight.thrust = START_THRUST
 	flight.colliders = props.colliders       # 建物の判定のデータは、ColonyProps が作ったものをそのまま使う
+	flight.terrain = shell.terrain           # 地形の高さの表(無ければ null = 平らな床)。ColonyShell が読み込んだものをそのまま使う
 	flight.pitch_trim_dh = START_TRIM_DH
 	throttle = _throttle_for_thrust(START_THRUST)
 	flight.throttle = throttle
@@ -192,8 +217,10 @@ func _update_look(delta: float) -> void:
 ## 墜落した位置を、地面の少し上へ戻す(そのままだと、地面の下から見ることになる)。
 func _rest_on_ground() -> void:
 	var radial: Vector3 = ColonyPhysics.radial_at(flight.pos)
-	if radial.length() > 1.0 and ColonyPhysics.altitude_at(flight.pos) < 0.5:
-		var r := radial.normalized() * (ColonyPhysics.RADIUS - 0.5)
+	# JP: 地形があるときは、床でなく地面(地形の高さ + 0.5 m)の上へ戻す。山腹で墜落して、地形の中から見続けないため
+	var rest_alt: float = flight.ground_height() + 0.5
+	if radial.length() > 1.0 and ColonyPhysics.altitude_at(flight.pos) < rest_alt:
+		var r := radial.normalized() * (ColonyPhysics.RADIUS - rest_alt)
 		flight.pos = Vector3(flight.pos.x, r.y, r.z)
 
 

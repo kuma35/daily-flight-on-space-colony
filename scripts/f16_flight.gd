@@ -53,6 +53,7 @@ var omega := Vector3.ZERO            # (p, q, r) 機体軸
 var thrust := 0.0
 var crashed := false
 var crash_reason := ""              # 墜落の理由: "ground"(地面)、"end_wall"(円筒の端の壁)、"building"(建物)
+var terrain = null                  # TerrainField(地形の高さの表)。無ければ(null)、地面は平らな床。場面が、ColonyShell のものをセットする
 var colliders := PackedFloat32Array()   # 建物の判定のデータ(colony_collision.gd)。ColonyProps が作ったものを、場面がセットする
 
 # 操縦入力(−1〜1。スロットルは 0〜1)
@@ -102,6 +103,11 @@ func air_density(p: Vector3) -> float:
 	var w: float = physics.OMEGA
 	var big_r: float = physics.RADIUS
 	return RHO0 * exp(-w * w * (big_r * big_r - r * r) / (2.0 * GAS_R * TEMP))
+
+
+## 真下の地面の、床からの高さ(m)。地形が無ければ 0。
+func ground_height() -> float:
+	return terrain.ground_at(pos) if terrain != null else 0.0
 
 
 # --- 操縦と舵面 ----------------------------------------------------------------
@@ -254,7 +260,7 @@ func step(dt: float) -> void:
 	var nq := Quaternion(q0.x + sum_q.x * dt, q0.y + sum_q.y * dt, q0.z + sum_q.z * dt, q0.w + sum_q.w * dt).normalized()
 	basis = Basis(nq)
 	# 判定は、見えている地面より GROUND_MARGIN 下げてある(かすったくらいでは墜落しない。colony_collision.gd)
-	if physics.altitude_at(pos) <= -Collision.GROUND_MARGIN:
+	if physics.altitude_at(pos) - ground_height() <= -Collision.GROUND_MARGIN:
 		crashed = true
 		crash_reason = "ground"
 		vel = Vector3.ZERO
@@ -283,7 +289,7 @@ func flight_data() -> Dictionary:
 	var pitch_deg := rad_to_deg(asin(clampf(fwd.dot(up), -1.0, 1.0)))
 	# 右翼下げが正: 右翼の向きの上方成分が負なら右翼下げ
 	var roll_deg := rad_to_deg(atan2(-right.dot(up), basis.y.dot(up)))
-	info["altitude"] = physics.altitude_at(pos)
+	info["altitude"] = physics.altitude_at(pos) - ground_height()      # 電波高度: 地面(地形があれば、その高さ)の上
 	info["pitch_deg"] = pitch_deg
 	info["roll_deg"] = roll_deg
 	info["felt_g"] = physics.felt_gravity(pos, vel)

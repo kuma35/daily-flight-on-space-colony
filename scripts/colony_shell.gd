@@ -19,6 +19,10 @@ const AXIAL_SEGMENTS := 100
 const LAND_SECTORS := [0, 2, 4]
 const WINDOW_SECTORS := [1, 3, 5]
 
+## 地形(高さの表の読み込みと、メッシュ作り)。`class_name` でなく preload で参照する(`--script` の検査で認識されないため)。
+const TerrainFieldScript = preload("res://scripts/terrain_field.gd")
+const TerrainMeshScript = preload("res://scripts/terrain_mesh.gd")
+
 ## 部屋の周囲に密に置く畑・林のパッチ数と、その広がり(m)。
 const NEAR_PATCHES := 1200
 const NEAR_RANGE := 2500.0
@@ -47,14 +51,32 @@ const SCATTER_SEED := 20260827
 const PATCH_LIFT := 0.10
 const LIGHT_LIFT := 0.10
 
+## 地形(`terrain_field.gd`)の置き場所と、メッシュの粗さ(セル何個おきに頂点を置くか。1 = 10 m 間隔)。
+## JP: データが無ければ、地形なし(今までの平らな陸)。データは PLATEAU 由来で、リポジトリに入れない(user:// に置く)。
+## 地形を使うか。既定は使わない(歩行・ビークルの物理は平らな床のままなので、colony.tscn では地形を出さない)。飛行の場面(f16.tscn)だけ true。
+@export var use_terrain := false
+@export var terrain_dir := "user://terrain/okutama"
+@export var terrain_step := 3
+
+## 読み込んだ地形(無ければ null)。飛行の衝突判定が、地面の高さに使う。
+var terrain = null
+
 var _window_material: StandardMaterial3D
 var _light_material: StandardMaterial3D
 
 
 func _ready() -> void:
+	if use_terrain:
+		var field = TerrainFieldScript.new()
+		terrain = field if field.load(terrain_dir) else null
 	_build_sectors()
 	_scatter_patches()
 	_scatter_lights()
+
+
+## セクタ index が、地形で置き換えたセクタか。畑・街灯・道などの小物は、そこには置かない。
+func _is_terrain_sector(index: int) -> bool:
+	return terrain != null and index == terrain.sector
 
 
 # --- 内壁本体 -------------------------------------------------------------
@@ -64,7 +86,11 @@ func _build_sectors() -> void:
 		var is_land: bool = index in LAND_SECTORS
 		var mesh_instance := MeshInstance3D.new()
 		mesh_instance.name = ("Land%d" % index) if is_land else ("Window%d" % index)
-		mesh_instance.mesh = _build_sector_mesh(index, is_land)
+		if terrain != null and is_land and index == terrain.sector:
+			# JP: 地形のある陸は、高さの表から作る。地形のない所は、今までの陸と同じ色にする
+			mesh_instance.mesh = TerrainMeshScript.build(terrain, terrain_step, func(deg: float, axial: float) -> Color: return _surface_color(deg, axial, true))
+		else:
+			mesh_instance.mesh = _build_sector_mesh(index, is_land)
 		mesh_instance.material_override = _land_material() if is_land else _make_window_material()
 		# JP: 内壁は自分自身に影を落とす意味がないうえ、30km 先まで影を計算させたくない。
 		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -190,18 +216,25 @@ func _add_patch_layer(
 	multimesh.instance_count = count
 
 	var half_sector: float = ColonyPhysics.SECTOR_DEGREES * 0.5
+	var kept := 0
 	for i in count:
 		var sector: int = sectors[rng.randi() % sectors.size()]
 		var deg := sector * ColonyPhysics.SECTOR_DEGREES + rng.randf_range(-half_sector, half_sector)
 		var axial := rng.randf_range(-axial_range, axial_range)
 		var length := rng.randf_range(min_length, max_length)
+		# JP: 乱数は毎回同じだけ引く(他のセクタの配置を、地形の有無で変えないため)
+		var is_field := rng.randf() < 0.55
+		var tint := rng.randf() * 0.5
+		if _is_terrain_sector(sector):
+			continue
 		var pos := ColonyPhysics.surface_position(deg, axial, PATCH_LIFT)
 		# JP: 幅(Z)は 1.0 のまま。曲げた形が崩れるので伸縮させない。
-		multimesh.set_instance_transform(i, _surface_transform(pos, length, 1.0))
+		multimesh.set_instance_transform(kept, _surface_transform(pos, length, 1.0))
 		# JP: 田畑(明るい黄緑)と雑木林(濃い緑)を混ぜる。一様な緑だと平面に見えてしまう。
-		var is_field := rng.randf() < 0.55
 		var base := Color(0.55, 0.66, 0.26) if is_field else Color(0.16, 0.27, 0.13)
-		multimesh.set_instance_color(i, base.lerp(Color(0.35, 0.45, 0.20), rng.randf() * 0.5))
+		multimesh.set_instance_color(kept, base.lerp(Color(0.35, 0.45, 0.20), tint))
+		kept += 1
+	multimesh.visible_instance_count = kept     # JP: 地形のセクタ(畑・林を置かない)を除いた数だけ描く。instance_count を変えるとバッファが消える
 
 	var instance := MultiMeshInstance3D.new()
 	instance.name = node_name
@@ -265,6 +298,7 @@ func _scatter_lights() -> void:
 	multimesh.instance_count = LIGHT_COUNT
 
 	var half_sector: float = ColonyPhysics.SECTOR_DEGREES * 0.5
+	var kept := 0
 	for i in LIGHT_COUNT:
 		var near_home := rng.randf() < 0.45
 		var sector: int = 0 if near_home else LAND_SECTORS[rng.randi() % LAND_SECTORS.size()]
@@ -272,8 +306,12 @@ func _scatter_lights() -> void:
 		var reach := NEAR_RANGE if near_home else ColonyPhysics.LENGTH * 0.5
 		var axial := rng.randf_range(-reach, reach)
 		var size := rng.randf_range(6.0, 14.0)
+		if _is_terrain_sector(sector):      # JP: 地形のセクタには、街灯を置かない(乱数は同じだけ引く)
+			continue
 		var pos := ColonyPhysics.surface_position(deg, axial, LIGHT_LIFT)
-		multimesh.set_instance_transform(i, _surface_transform(pos, size, size))
+		multimesh.set_instance_transform(kept, _surface_transform(pos, size, size))
+		kept += 1
+	multimesh.visible_instance_count = kept
 
 	_light_material = StandardMaterial3D.new()
 	_light_material.albedo_color = Color(1.0, 0.93, 0.78)
