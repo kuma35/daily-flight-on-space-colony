@@ -187,7 +187,7 @@ func _test_extreme(label: String, bank: float, stick: float, secs: float, speed:
 		mean_alpha_err = err_sum / err_n
 		print("  迎角の指令との差(1 s 以降): 絶対値の平均 %.2f°、符号つきの平均 %+.2f°(+ は指令より低い)" % [mean_alpha_err, err_signed / err_n])
 	_expect("%s: 墜落しない" % label, f.crashed, false)
-	# JP: 迎角の応答の遅れで、引き始めの過渡に 9G を 1G 程度超える(約 0.2 s)。既知(SPEC.md の引き継ぎ)。持続的な超過は無い
+	# JP: 迎角の応答の遅れで、引き始めの過渡に 9G を 1G 程度超える(約 0.2 s)。許容(ユーザー判断 2026-11-03。実機の終極荷重は 9G の 1.5 倍 = 13.5G。AIRCRAFT.md)。持続的な超過は無い
 	_expect("%s: 荷重が 10.5G 以下(過渡の行き過ぎを含む)" % label, peak < 10.5, true)
 	_expect("%s: 迎角が %.1f° 以下" % [label, alpha_limit], peak_alpha < alpha_limit, true)
 	if stick == 0.0:
