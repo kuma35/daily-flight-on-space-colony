@@ -108,25 +108,31 @@ def _fill_holes(height, mask, cell, lake_min_m2):
     near = ndimage.distance_transform_edt(~mask, return_distances=False, return_indices=True)
     filled = height[near[0], near[1]]                  # まず全部を、最も近い実測の升で埋める
     labels, n = ndimage.label(~mask)                   # 上下左右でつながる穴(4 近傍)
+    sizes = np.bincount(labels.ravel(), minlength=n + 1)
+    objs = ndimage.find_objects(labels)
+    rows, cols = mask.shape
     border = np.zeros_like(mask)
     border[0, :] = border[-1, :] = border[:, 0] = border[:, -1] = True
     touching = set(np.unique(labels[border & ~mask]).tolist())
     for i in range(1, n + 1):
-        comp = labels == i
-        area = float(comp.sum()) * cell * cell
+        area = float(sizes[i]) * cell * cell
         if area < lake_min_m2:
             continue                                   # 小さな穴(川筋など)は、近傍の複製のまま
-        ring = ndimage.binary_dilation(comp) & mask    # 穴に接する実測の升(岸)
-        info = {"cells": int(comp.sum()), "area_m2": area, "touches_sheet_edge": i in touching, "ring_cells": int(ring.sum())}
+        sl = objs[i - 1]                               # 外接する箱(1 升広げる)の中だけで処理する
+        r0, r1 = max(sl[0].start - 1, 0), min(sl[0].stop + 1, rows)
+        c0, c1 = max(sl[1].start - 1, 0), min(sl[1].stop + 1, cols)
+        comp = labels[r0:r1, c0:c1] == i
+        ring = ndimage.binary_dilation(comp) & mask[r0:r1, c0:c1]       # 穴に接する実測の升(岸)
+        info = {"cells": int(sizes[i]), "area_m2": area, "touches_sheet_edge": i in touching, "ring_cells": int(ring.sum())}
         if ring.sum() < LAKE_RING_MIN_CELLS:
             others.append(info)
             continue
-        rh = height[ring]
+        rh = height[r0:r1, c0:c1][ring]
         q5, q25, q50, q75, q95 = (float(np.percentile(rh, q)) for q in (5, 25, 50, 75, 95))
         info.update({"ring_iqr_m": q75 - q25, "ring_spread_5_95_m": q95 - q5, "level_m": q50})
         if (q75 - q25) <= LAKE_RING_IQR_M and (q95 - q5) <= LAKE_RING_SPREAD_M:
-            filled[comp] = q50                         # 岸の高さの中央値で平らに
-            water |= comp
+            filled[r0:r1, c0:c1][comp] = q50           # 岸の高さの中央値で平らに
+            water[r0:r1, c0:c1] |= comp
             lakes.append(info)
         else:
             others.append(info)
@@ -242,8 +248,11 @@ def write_output(out_dir, height, mask, water, meta, cell, force):
     既存の出力フォルダは、force が無ければ上書きしない。
     """
     out_dir = os.path.abspath(out_dir)
-    if os.path.exists(out_dir) and os.listdir(out_dir) and not force:
-        sys.exit("出力先が空でない: %s (上書きするなら --force)" % out_dir)
+    if os.path.exists(out_dir) and os.listdir(out_dir):
+        if not force:
+            sys.exit("出力先が空でない: %s (上書きするなら --force)" % out_dir)
+        if not {"meta.json", "height.npy"} <= set(os.listdir(out_dir)):
+            sys.exit("出力先が、このツールの出力に見えない(meta.json と height.npy が無い)ので、--force でも消さない: %s" % out_dir)
     tmp = out_dir + ".tmp"
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp)
