@@ -34,6 +34,10 @@ const RAILING_HEIGHT := 1.2
 const RAILING_THICKNESS := 0.35
 
 const Collision = preload("res://scripts/colony_collision.gd")
+const TerrainBuildingsScript = preload("res://scripts/terrain_buildings.gd")
+
+## 地形のセクタの建物を、軸方向にこの長さ(m)ごとの塊(MultiMesh)に分ける(視錐台カリングのため)。
+const TERRAIN_BUILDING_CHUNK := 3000.0
 
 ## 飛行の衝突判定のデータ(建物ごとの箱。形式は colony_collision.gd)。建物を作るときに 1 回だけ積む。
 var colliders := PackedFloat32Array()
@@ -54,6 +58,7 @@ func _ready() -> void:
 	_build_bridges()
 	_build_home()
 	_build_district()
+	_build_terrain_buildings()
 
 
 func _make_materials() -> void:
@@ -175,6 +180,50 @@ func _box(
 
 
 # --- 道 -------------------------------------------------------------------
+
+## 地形のセクタの建物(アクセント。SPEC.md の D3)。地形があり、`<terrain_dir>/buildings.f32` があるときだけ置く。
+## 見た目は単位の箱の MultiMesh(軸方向の塊ごと。影なし)、判定は既存の箱(append_building)。
+func _build_terrain_buildings() -> void:
+	var parent := get_parent()
+	var shell: Node = parent.get_node_or_null("ColonyShell") if parent != null else null
+	if shell == null or shell.get("terrain") == null:
+		return
+	var table = TerrainBuildingsScript.new()
+	if not table.load(str(shell.get("terrain_dir")), shell.terrain.meta):
+		return
+	var center_deg: float = shell.terrain.center_deg()
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3.ONE
+	var chunks := {}                                # 塊の番号 → 建物の番号の配列
+	for i in table.count():
+		var key := int(floor((table.axial_of(i) + ColonyPhysics.LENGTH * 0.5) / TERRAIN_BUILDING_CHUNK))
+		if not chunks.has(key):
+			chunks[key] = []
+		chunks[key].append(i)
+	var root := Node3D.new()
+	root.name = "TerrainBuildings"
+	add_child(root)
+	for key in chunks:
+		var ids: Array = chunks[key]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.mesh = mesh
+		mm.instance_count = ids.size()
+		for n in ids.size():
+			var p: Dictionary = table.placement(ColonyPhysics, center_deg, ids[n])
+			var up: Vector3 = p.up
+			var h: float = p.height
+			var sink: float = p.sink
+			var basis := Basis(p.right * float(p.width), up * (h + sink), p.depth_dir * float(p.depth))
+			mm.set_instance_transform(n, Transform3D(basis, p.base + up * ((h - sink) * 0.5)))
+			Collision.append_building(colliders, p.base, up, p.right, p.width, p.depth, h)
+		var node := MultiMeshInstance3D.new()
+		node.name = "Chunk%d" % key
+		node.multimesh = mm
+		node.material_override = _wall_material
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(node)
+
 
 ## 地形で置き換えたセクタ(ColonyShell が読み込んだもの)。無ければ -1。
 func _terrain_sector() -> int:

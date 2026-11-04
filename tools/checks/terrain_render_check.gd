@@ -7,7 +7,7 @@ extends SceneTree
 ## 保存先: user://terrain_render_<番号>.png。地形のデータが無いときは何もしない。
 
 const DEV_CFG := "user://dev_terrain_check.cfg"    # 利用者の dev.cfg は触らない専用のファイル
-const SHOTS := [
+var SHOTS := [
 	# [ラベル, 角度(度), 軸方向(m), 高度(m), 向き]
 	["谷の入口を東へ", 105.0, -6000.0, 900.0, 1],
 	["湖の上空", 120.0, -1500.0, 1400.0, 1],
@@ -27,7 +27,23 @@ func _initialize() -> void:
 		print("地形のデータが無いので、飛ばす")
 		quit()
 		return
+	_add_building_shot()
 	_start_shot()
+
+
+## 建物のデータがあれば、いちばん高い建物の手前の上空からの視点を足す(建物の見た目の確認)。
+func _add_building_shot() -> void:
+	var bytes := FileAccess.get_file_as_bytes("user://terrain/okutama/buildings.f32")
+	if bytes.size() == 0 or bytes.size() % 36 != 0:
+		return
+	var v := bytes.to_float32_array()
+	var best := 0
+	for i in v.size() / 9:
+		if v[i * 9 + 5] > v[best * 9 + 5]:
+			best = i
+	var o := best * 9
+	SHOTS.append(["建物(最も高い 1 棟の手前)", 120.0 + v[o + 1], v[o] - 250.0, v[o + 2] + 120.0, 1])
+	SHOTS.append(["建物(真上から)", 120.0 + v[o + 1], v[o], v[o + 2] + 400.0, 1])
 
 
 func _start_shot() -> void:
