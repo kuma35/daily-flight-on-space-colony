@@ -114,7 +114,7 @@ done)"
 	echo
 	echo "## 含まれていないもの"
 	echo
-	echo "開発用のドキュメント(\`CLAUDE.md\` / \`SPEC.md\`)と git 履歴は含まない。"
+	echo "開発用のドキュメント(\`CLAUDE.md\` / \`SPEC.md\` / \`SPECS/\`)と git 履歴は含まない。"
 	echo "仕様や判断の経緯は元リポジトリを参照。"
 } > "${DEST}/README.md"
 

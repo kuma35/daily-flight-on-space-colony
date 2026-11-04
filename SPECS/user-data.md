@@ -1,0 +1,36 @@
+# ユーザーデータ `user://ui.cfg`(2026-11-01)
+
+メニュー(☰)で変える UI の設定。保存先は
+`~/.local/share/godot/app_userdata/Daily Flight on Space Colony/ui.cfg`。
+**リポジトリには入れない**(個人の設定で、アプリは `user://` のこ
+こしか読まない。ユーザー指示 2026-11-01)。
+読み書きは `scripts/ui_state.gd`(Autoload `UiState`)。品質設定の
+`settings.cfg`(`GameSettings`)とは別のファイル。
+
+```ini
+[ui]
+
+hud_color_preset=2
+hud_units=0
+airbrake_button=4
+```
+
+| キー | 型 | 範囲 | 既定 | 意味 |
+|---|---|---|---|---|
+| `hud_color_preset` | int | 0〜2 | 0 | F-16 の HUD の色。0 = 緑、1 = アンバー、2 = 赤(`HudF16.ColorPreset` の GREEN / AMBER / RED。CUSTOM(3)は保存しない) |
+| `hud_units` | int | 0〜1 | 0 | F-16 の HUD の速度・高度の単位(2026-11-03)。0 = ノット(kt)・フィート(ft)(実機と同じ)、1 = km/h・メートル(m)(`HudF16.Units` の IMPERIAL / METRIC)。メニュー(☰)「HUD の単位」で切り替え。速度・高度テープの下に、主単位と括弧の中に別の単位の値を出す(`kt(432km/h)` `ft(300m)` / `km/h(233kt)` `m(984ft)`) |
+| `airbrake_button` | int | 0〜6 | 4 | エアブレーキのジョイスティックのボタン番号(`InputActions.set_airbrake_button`)。範囲 0〜6 はユーザー指定。キーは `H` 固定で、ここでは変えない |
+
+- ファイルが無い・キーが無いときは既定値。範囲外の値は範囲内へ丸
+  める(`clampi`)。壊れていて読めないときも既定値で始まる。
+- 書くときは、メモリ上の全項目を毎回書き直
+  す(`UiState._save()`)。片方だけ変えても、もう片方は消えない。
+  保存に失敗したら警告を出す。
+- 保存先は `UiState.cfg_path` で差し替えられる。検
+  査(`input_actions_check`、`f16_scene_check`)は
+  `user://ui_check.cfg` に差し替え、利用者の
+  `ui.cfg` を触らない。
+- 項目を足すときは `UiState` の変数・`set_*`・`_save()`・読み込
+  み(`_ready`)に足し、この表にも書く。
+- 操作説明の表示・メッセージの表示(`help_visible`
+  `messages_visible`)は保存しない(起動のたびに表示)。
