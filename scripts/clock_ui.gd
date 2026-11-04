@@ -8,6 +8,11 @@ extends CanvasLayer
 @onready var label: Label = $Panel/Margin/Label
 
 
+func _ready() -> void:
+	# JP: ゲーム全体の一時停止中も、「一時停止」の表示を更新する。
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
 func _process(_delta: float) -> void:
 	var text := _format()
 	if text != label.text:
@@ -17,7 +22,7 @@ func _process(_delta: float) -> void:
 func _format() -> String:
 	var line := "%d日目  %02d:%02d" % [TimeState.day, TimeState.hour(), TimeState.minute()]
 	var mark := ""
-	if TimeState.paused:
+	if TimeState.game_paused or TimeState.paused:
 		mark = "一時停止"
 	elif TimeState.time_scale > 1.0:
 		mark = "x%d" % int(TimeState.time_scale)

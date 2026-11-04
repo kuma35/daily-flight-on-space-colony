@@ -56,12 +56,15 @@ def sample(grid, rows_f, cols_f, order=1):
     return ndimage.map_coordinates(grid, [rows_f, cols_f], order=order, mode="nearest")
 
 
-def cut_strip(hrel, cover, wclass, lx, ly, bearing, cell, na, nt, k_shift=0.0, chunk=60):
+def cut_strip(hrel, cover, wclass, lx, ly, bearing, cell, na, nt, k_shift=0.0, chunk=60, length=LENGTH, return_hits=False):
     """Return (height, flags) of the strip mapped onto the colony floor.
 
     JP: 帯を、床の (軸方向 na 個 x 角度 nt 個) の表にする。hrel = 高度 0 からの地形の高さ(m。水面を含む)、
     cover = 地形がある範囲、wclass = 水のクラス(0 なし、1 川、2 湖)。lx, ly = 帯の中心(格子の m)、bearing = 北から東回りの向き。
-    光線の当たり方は、モジュールの説明参照。chunk 行ずつ処理する(メモリのため)。
+    光線の当たり方は、モジュールの説明参照。chunk 行ずつ処理する(メモリのため)。length = 軸方向の長さ(既定は帯の全長。
+    `strip_pieces.py` が、1 片ぶん(10 km)だけを切り出すときに指定する)。
+    return_hits = True なら、(height, flags, X, Y) を返す。X, Y = 床の各点の光線が地形に当たる所の格子の座標(m。東・北)。
+    航空写真を貼る位置を決めるのに使う(`tools/gsi/`)。
     """
     rows, cols = hrel.shape
     a = math.radians(bearing)
@@ -73,9 +76,11 @@ def cut_strip(hrel, cover, wclass, lx, ly, bearing, cell, na, nt, k_shift=0.0, c
     # 地形が床より下でも当たる距離まで調べる: 地形が z のとき、角度 θ の光線は ρ = (R - z)/cos θ で当たる(θ の最大でも届くように)
     rho1 = (R - min(zmin, 0.0)) / float(np.cos(np.radians(SECTOR_DEG / 2))) + 50.0
     thetas = np.radians(-SECTOR_DEG / 2 + (np.arange(nt) + 0.5) * SECTOR_DEG / nt)
-    along = -LENGTH / 2 + (np.arange(na) + 0.5) * LENGTH / na
+    along = -length / 2 + (np.arange(na) + 0.5) * length / na
     height = np.zeros((na, nt), np.float32)
     flags = np.zeros((na, nt), np.uint8)
+    hit_x = np.zeros((na, nt), np.float64) if return_hits else None
+    hit_y = np.zeros((na, nt), np.float64) if return_hits else None
     rho_s = np.linspace(rho0, rho1, RAY_SAMPLES)
     sin_t, cos_t = np.sin(thetas), np.cos(thetas)
 
@@ -123,6 +128,11 @@ def cut_strip(hrel, cover, wclass, lx, ly, bearing, cell, na, nt, k_shift=0.0, c
              + (covered & (wc == 1)).astype(np.uint8) * FLAG_RIVER)
         height[i0:i1] = h_val.reshape(n_a, nt).astype(np.float32)
         flags[i0:i1] = f.reshape(n_a, nt)
+        if return_hits:
+            hit_x[i0:i1] = Xh.reshape(n_a, nt)
+            hit_y[i0:i1] = Yh.reshape(n_a, nt)
+    if return_hits:
+        return height, flags, hit_x, hit_y
     return height, flags
 
 

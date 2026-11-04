@@ -29,6 +29,7 @@ func _exit_tree() -> void:
 
 func _ready() -> void:
 	_snap_to_shell(vehicle)
+	_snap_to_shell(player)
 	_set_riding(false)
 
 
@@ -39,7 +40,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		_toggle_ride()
 	elif event.is_action_pressed(&"board_f16"):
 		if not SceneRouter.busy:
-			SceneRouter.go_f16()
+			# JP: ロボット・ビークルのいた場所の上空から、F-16 で始める(絶対高度 2000 ft。地形・建物と干渉しない高さ)
+			var body: CharacterBody3D = vehicle if riding else player
+			SceneRouter.go_f16_from(body.global_position, -body.global_transform.basis.z)
 	elif event.is_action_pressed(&"enter_exit"):
 		# JP: 部屋の出口は描画しない方針なので、場所を問わず E だけで切り替える。
 		if not SceneRouter.busy:
@@ -54,6 +57,21 @@ func spawn_in_vehicle(spawn: Transform3D) -> void:
 	if vehicle.mode != vehicle.Mode.DRONE:
 		vehicle.toggle_mode()
 	_set_riding(true)
+
+
+## ロボットが、指定の位置に立った状態にする(開発用の開始位置。ビークルは、その横の地面に置く)。
+func spawn_robot(transform: Transform3D) -> void:
+	player.global_transform = transform
+	player.velocity = Vector3.ZERO
+	var side := transform.basis.x.normalized()
+	var vpos := transform.origin + side * 4.0
+	var angle := ColonyPhysics.angle_deg_at(vpos)
+	vehicle.global_transform = ColonyPhysics.surface_transform(angle, vpos.x, ColonyPhysics.ground_height_at(vpos))
+	vehicle.velocity = Vector3.ZERO
+	if vehicle.mode != vehicle.Mode.GROUND:
+		vehicle.toggle_mode()
+	_set_riding(false)
+	player.center_view()
 
 
 func _toggle_ride() -> void:
@@ -85,11 +103,7 @@ func _set_riding(value: bool) -> void:
 ## JP: 屋外の初期位置は「部屋の上空にビークルで浮いている」状態(元プロジェクトの SPEC.md 8.13)。
 ## ロボットで降りていた場合もビークルに乗り直す。
 func reset_to_start() -> void:
-	spawn_in_vehicle(ColonyPhysics.surface_transform(
-		SceneRouter.OUTDOOR_SPAWN_ANGLE,
-		SceneRouter.OUTDOOR_SPAWN_AXIAL,
-		SceneRouter.OUTDOOR_SPAWN_ALTITUDE
-	))
+	spawn_in_vehicle(SceneRouter.outdoor_spawn_transform())
 	vehicle.center_view()
 	guide.show_line("出発地点に戻ってきた。")
 
@@ -99,8 +113,9 @@ func reset_to_start() -> void:
 ## 物理を止めているので、そのずれが直らないまま残る。開始時に一度だけ整えておく。
 func _snap_to_shell(body: CharacterBody3D) -> void:
 	var pos := body.global_position
+	# JP: 地形があれば、その場所の地面の高さの上に載せる(地形の中に埋まらない)。
 	body.global_transform = ColonyPhysics.surface_transform(
-		ColonyPhysics.angle_deg_at(pos), pos.x
+		ColonyPhysics.angle_deg_at(pos), pos.x, ColonyPhysics.ground_height_at(pos)
 	)
 
 
@@ -110,6 +125,6 @@ func _place_player_beside_vehicle() -> void:
 	var side := vehicle.global_transform.basis.x.normalized()
 	var pos := vehicle.global_position + side * DISMOUNT_OFFSET
 	player.global_position = ColonyPhysics.surface_position(
-		ColonyPhysics.angle_deg_at(pos), pos.x
+		ColonyPhysics.angle_deg_at(pos), pos.x, ColonyPhysics.ground_height_at(pos)
 	)
 	player.velocity = Vector3.ZERO

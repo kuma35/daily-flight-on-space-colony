@@ -13,7 +13,8 @@ JP: PLATEAU の CityGML 配布 ZIP の中の地形ファイル(udx/dem/*.gml)を
   水は、`wtr_to_grid.py`(水部モデル)で、同じ格子に足す。`--force` で再実行すると、その出力も消えるので、続けて実行し直す。
 
 使い方:
-    python3 -I tools/plateau/dem_mosaic.py <CityGML ZIP の URL> <出力フォルダ> [升の大きさ m(既定 10)] [--force]
+    python3 -I tools/plateau/dem_mosaic.py <CityGML ZIP の URL> <出力フォルダ> [升の大きさ m(既定 10)] [--bbox 緯度min 経度min 緯度max 経度max] [--force]
+  --bbox: この範囲(度)と重なる区画だけを読む(市域が広く、使う範囲が一部のとき。倉敷など。区画の範囲は、ファイル名のメッシュコードから)。
     python3 -I tools/plateau/dem_mosaic.py --self-test
 
 **出力先は、git の作業ツリーの中であってはならない**(`dem_to_grid.py` の `check_outside_git` と同じ。PLATEAU 由来のデータを
@@ -96,6 +97,16 @@ def main():
     """Command line entry point (see the module docstring for usage)."""
     args = [a for a in sys.argv[1:] if a != "--force"]
     force = "--force" in sys.argv[1:]
+    bbox = None
+    if "--bbox" in args:
+        i = args.index("--bbox")
+        try:
+            bbox = [float(v) for v in args[i + 1:i + 5]]
+        except ValueError:
+            sys.exit("--bbox の値が数値でない")
+        if len(bbox) != 4 or bbox[0] >= bbox[2] or bbox[1] >= bbox[3]:
+            sys.exit("--bbox は 緯度min 経度min 緯度max 経度max(min < max)の 4 つ")
+        del args[i:i + 5]
     if args and args[0] == "--self-test":
         sys.exit(1 if self_test() else 0)
     if len(args) < 2:
@@ -121,8 +132,12 @@ def main():
     bad = [n for n, b in bounds.items() if b is None]
     if bad:
         sys.exit("メッシュコードが読めないファイル: %s" % bad)
+    if bbox is not None:
+        files = [n for n in files if bounds[n][0] < bbox[2] and bounds[n][2] > bbox[0] and bounds[n][1] < bbox[3] and bounds[n][3] > bbox[1]]
+        bounds = {n: bounds[n] for n in files}
+        print("--bbox %s と重なる区画: %d 個" % (bbox, len(files)), flush=True)
     if not files:
-        sys.exit("udx/dem/ に地形のファイルが無い")
+        sys.exit("udx/dem/ に地形のファイルが無い(または --bbox と重なる区画が無い)")
     lat_min = min(b[0] for b in bounds.values())
     lon_min = min(b[1] for b in bounds.values())
     lat_max = max(b[2] for b in bounds.values())
@@ -189,7 +204,7 @@ def main():
                           "値は、重心がその升に入った三角形の、水平に投影した面積による重みつき平均(ファイルをまたいで足し込む)",
         "fill": "mask=False の升: 最も近い実測の升の値で埋めた(複製)。湖の判定はしない(water.npy は全部 False)。"
                 "水(湖・川)の位置と水面の高さは、wtr_to_grid.py が water_class.npy / water_surface_m.npy として足す。湖の穴の値は水面ではない",
-        "source_zip": url, "skipped_poslists": skipped_total,
+        "source_zip": url, "bbox": bbox, "skipped_poslists": skipped_total,
         "retrieved": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
         "tool": "tools/plateau/dem_mosaic.py (git %s)" % _tool_version(),
         "license_note": LICENSE_NOTE,

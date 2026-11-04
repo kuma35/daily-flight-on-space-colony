@@ -22,12 +22,14 @@ var _follow: Node3D
 var _environment: Environment
 # 型注釈を付けていないのは意図的。sky_lighting.gd と同じ理由(class_name を避けている)。
 var _shell
+var _props
 
 
 func _ready() -> void:
 	var scene := get_parent()
 	_environment = scene.get_node("WorldEnvironment").environment
 	_shell = scene.get_node("ColonyShell")
+	_props = scene.get_node_or_null("ColonyProps")
 	_apply(TimeState.hour_float())
 
 
@@ -61,6 +63,9 @@ func _apply(h: float) -> void:
 	# 採光窓はミラーが開いている間だけ光る。夜は街明かりだけが残る。
 	_shell.set_window_glow(light["window"], light["sun_color"])
 	_shell.set_street_lights(1.0 - light["window"])
+	# 夜は、地形の建物を少し明るくする(夜の風景が寂しいため。昼と同じ明るさでもよい。後で調整する)。
+	if _props != null:
+		_props.set_building_glow(1.0 - light["window"])
 
 
 ## 太陽の向き。頭上の採光窓から差し、朝夕は円周方向に傾く。

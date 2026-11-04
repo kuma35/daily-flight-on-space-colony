@@ -19,6 +19,8 @@ extends CanvasLayer
 
 
 func _ready() -> void:
+	# JP: ゲーム全体の一時停止(P)中も、メニューは操作できる(初期位置に戻す・終了)。
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	hamburger.pressed.connect(_toggle)
 	help_check.toggled.connect(UiState.set_help_visible)
 	message_check.toggled.connect(UiState.set_messages_visible)

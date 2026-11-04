@@ -28,6 +28,15 @@ const LOOK_PITCH_MAX := 90.0
 const LOOK_RATE := 400.0
 ## 墜落してから最初の状態に戻すまでの秒数。
 const RESTART_DELAY := 3.0
+## 屋外(ロボット・ビークルのいた場所)から乗るときの、出発の絶対高度(ft。HUD の既定の単位。床からの高さ)と、前方の地形の最も高い所の上の余裕(m)、
+## 前方で地形を調べる距離(m)と間隔(m)。建物は高さ 72 m が最大なので、絶対高度 2000 ft(610 m)には届かない。
+const SPAWN_ALTITUDE_FT := 2000.0
+const SPAWN_TERRAIN_CLEARANCE := 100.0
+const SPAWN_LOOKAHEAD := 3000.0
+const SPAWN_LOOKAHEAD_STEP := 50.0
+## 端の壁の手前この距離(m)以内で、壁のほうを向くなら、向きを反対にする(150 m/s で約 20 秒ぶん)。
+const SPAWN_END_MARGIN := 3000.0
+const FEET := 0.3048
 
 @onready var camera: Camera3D = $Camera
 @onready var hud = $HudLayer/HudF16
@@ -104,7 +113,33 @@ func _start_state() -> Dictionary:
 		start["altitude"] = clampf(float(cfg.get_value("f16_start", "altitude_m", start["altitude"])), 1.0, ColonyPhysics.RADIUS - 100.0)
 		start["speed"] = clampf(float(cfg.get_value("f16_start", "speed_ms", start["speed"])), 20.0, 600.0)
 		start["heading"] = 1.0 if float(cfg.get_value("f16_start", "heading", start["heading"])) >= 0.0 else -1.0     # JP: 0 などは +x 向き(向きが零ベクトルになるのを防ぐ)
+	# 屋外(ロボット・ビークルのいた場所)から乗ったときは、その場所の上空から(開発用の設定より優先)。高度は、絶対高度 2000 ft。
+	# ただし、前方 3 km の地形の最も高い所の 100 m 上より低ければ、その高さにする(山へ突っ込まない)。
+	var from_outdoor: Dictionary = SceneRouter.f16_start
+	if not from_outdoor.is_empty():
+		start["angle"] = float(from_outdoor["angle_deg"])
+		start["axial"] = clampf(float(from_outdoor["axial_m"]), -14000.0, 14000.0)
+		start["heading"] = 1.0 if float(from_outdoor["heading"]) >= 0.0 else -1.0
+		# 端の壁(軸方向 ±15000 m)の手前 SPAWN_END_MARGIN(m)以内で、壁のほうを向くなら、反対向きにする(150 m/s で数秒で壁に当たるため)
+		if float(start["axial"]) * float(start["heading"]) > ColonyPhysics.LENGTH * 0.5 - SPAWN_END_MARGIN:
+			start["heading"] = -float(start["heading"])
+		start["speed"] = START_SPEED                         # 速度は、dev.cfg の [f16_start] でなく、既定(屋外の位置が優先)
+		start["altitude"] = spawn_altitude(start["angle"], start["axial"], start["heading"])
 	return start
+
+
+## 出発の高度(m。床から)。絶対高度 2000 ft(609.6 m)。前方(heading の側)3 km の地形の最も高い所の SPAWN_TERRAIN_CLEARANCE 上より低ければ、その高さ。
+func spawn_altitude(angle: float, axial: float, heading: float) -> float:
+	var altitude := SPAWN_ALTITUDE_FT * FEET
+	var terrain = shell.terrain if shell != null else null
+	if terrain != null:
+		var peak := 0.0
+		var steps := int(SPAWN_LOOKAHEAD / SPAWN_LOOKAHEAD_STEP)
+		for k in steps + 1:
+			var ax := clampf(axial + signf(heading) * SPAWN_LOOKAHEAD_STEP * float(k), -14999.0, 14999.0)
+			peak = maxf(peak, terrain.surface_altitude(angle, ax))
+		altitude = maxf(altitude, peak + SPAWN_TERRAIN_CLEARANCE)
+	return clampf(altitude, 1.0, ColonyPhysics.RADIUS - 100.0)
 
 
 ## 開始の状態に戻す(メニューの「初期位置に戻す」からも呼ばれる)。

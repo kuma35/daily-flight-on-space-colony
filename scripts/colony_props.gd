@@ -38,6 +38,16 @@ const TerrainBuildingsScript = preload("res://scripts/terrain_buildings.gd")
 
 ## 地形のセクタの建物を、軸方向にこの長さ(m)ごとの塊(MultiMesh)に分ける(視錐台カリングのため)。
 const TERRAIN_BUILDING_CHUNK := 3000.0
+## 地形の建物の色(昼)。夜は、この色を自己発光させる(`set_building_glow`)。
+const TERRAIN_BUILDING_COLOR := Color(0.86, 0.84, 0.79)
+
+## 描かない建物(屋内の場面で、部屋がある建物。窓から外を見るのに、その建物の箱が邪魔になるため)。skip_terrain = その地形のフォルダ名("" = 無し。
+## セクタでなく名前で決める: 同じセクタを主張する地形が 2 つあって、片方が捨てられても、別の建物を消さない)、
+## skip_index = その地形の buildings.f32 の行番号。`_ready` の前(add_child の前)に設定する。
+var skip_terrain := ""
+var skip_index := -1
+
+var _terrain_building_material: StandardMaterial3D
 
 ## 飛行の衝突判定のデータ(建物ごとの箱。形式は colony_collision.gd)。建物を作るときに 1 回だけ積む。
 var colliders := PackedFloat32Array()
@@ -56,8 +66,9 @@ func _ready() -> void:
 	_make_materials()
 	_build_roads()
 	_build_bridges()
-	_build_home()
-	_build_district()
+	if not _is_terrain_sector(0):         # JP: 部屋のあるセクタ 0 が地形(倉敷)のときは、家・住宅地を作らない(地形の建物に置き換わる)
+		_build_home()
+		_build_district()
 	_build_terrain_buildings()
 
 
@@ -181,28 +192,40 @@ func _box(
 
 # --- 道 -------------------------------------------------------------------
 
-## 地形のセクタの建物(アクセント。SPEC.md の D3)。地形があり、`<terrain_dir>/buildings.f32` があるときだけ置く。
-## 見た目は単位の箱の MultiMesh(軸方向の塊ごと。影なし)、判定は既存の箱(append_building)。
+## 地形のセクタの建物(アクセント。SPECS/terrain-godot.md の D3)。地形のセクタごとに、`<その地形のフォルダ>/buildings.f32` が
+## あるときだけ置く。見た目は単位の箱の MultiMesh(軸方向の塊ごと。影なし)、判定は既存の箱(append_building)。
 func _build_terrain_buildings() -> void:
-	var parent := get_parent()
-	var shell: Node = parent.get_node_or_null("ColonyShell") if parent != null else null
-	if shell == null or shell.get("terrain") == null:
+	_terrain_building_material = StandardMaterial3D.new()
+	_terrain_building_material.albedo_color = TERRAIN_BUILDING_COLOR
+	_terrain_building_material.roughness = 0.85
+	_terrain_building_material.emission_enabled = true
+	_terrain_building_material.emission = TERRAIN_BUILDING_COLOR
+	_terrain_building_material.emission_energy_multiplier = 0.0
+	var set = _terrain_set()
+	if set == null:
 		return
+	var root := Node3D.new()
+	root.name = "TerrainBuildings"
+	add_child(root)
+	for field in set.fields:
+		_build_field_buildings(root, field)
+
+
+func _build_field_buildings(root: Node3D, field) -> void:
 	var table = TerrainBuildingsScript.new()
-	if not table.load(str(shell.get("terrain_dir")), shell.terrain.meta):
+	if not table.load(field.dir, field.meta):
 		return
-	var center_deg: float = shell.terrain.center_deg()
+	var center_deg: float = field.center_deg()
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3.ONE
 	var chunks := {}                                # 塊の番号 → 建物の番号の配列
 	for i in table.count():
+		if skip_terrain != "" and field.dir.get_file() == skip_terrain and i == skip_index:
+			continue                                # 屋内の部屋がある建物は描かない
 		var key := int(floor((table.axial_of(i) + ColonyPhysics.LENGTH * 0.5) / TERRAIN_BUILDING_CHUNK))
 		if not chunks.has(key):
 			chunks[key] = []
 		chunks[key].append(i)
-	var root := Node3D.new()
-	root.name = "TerrainBuildings"
-	add_child(root)
 	for key in chunks:
 		var ids: Array = chunks[key]
 		var mm := MultiMesh.new()
@@ -218,30 +241,41 @@ func _build_terrain_buildings() -> void:
 			mm.set_instance_transform(n, Transform3D(basis, p.base + up * ((h - sink) * 0.5)))
 			Collision.append_building(colliders, p.base, up, p.right, p.width, p.depth, h)
 		var node := MultiMeshInstance3D.new()
-		node.name = "Chunk%d" % key
+		node.name = "Sector%d_Chunk%d" % [field.sector, key]
 		node.multimesh = mm
-		node.material_override = _wall_material
+		node.material_override = _terrain_building_material
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(node)
 
 
-## 地形で置き換えたセクタ(ColonyShell が読み込んだもの)。無ければ -1。
-func _terrain_sector() -> int:
+## 夜の建物の明るさ(0〜1)。夜は、地形の建物を自己発光させて、暗い風景を少し明るくする(昼は 0 = 発光なし)。
+## 照明(`colony_lighting.gd` / `sky_lighting.gd`)が、毎フレーム呼ぶ。最大の強さは BUILDING_GLOW_MAX(後で調整する)。
+const BUILDING_GLOW_MAX := 0.6
+
+
+func set_building_glow(level: float) -> void:
+	if _terrain_building_material != null:
+		_terrain_building_material.emission_energy_multiplier = clampf(level, 0.0, 1.0) * BUILDING_GLOW_MAX
+
+
+## ColonyShell が読み込んだ地形(`terrain_set.gd`)。無ければ null。
+func _terrain_set():
 	var parent := get_parent()
-	if parent == null:
-		return -1
-	var shell: Node = parent.get_node_or_null("ColonyShell")
-	if shell != null and shell.get("terrain") != null:
-		return int(shell.terrain.sector)
-	return -1
+	var shell: Node = parent.get_node_or_null("ColonyShell") if parent != null else null
+	return shell.get("terrain") if shell != null else null
+
+
+## セクタ index が、地形で置き換えたセクタか。道・家・住宅地は、そこには作らない。
+func _is_terrain_sector(index: int) -> bool:
+	var set = _terrain_set()
+	return set != null and set.has_sector(index)
 
 
 func _build_roads() -> void:
 	# JP: 円周方向の道。橋とつながるよう陸地セクタを端から端まで通す。
 	var half: float = ColonyPhysics.SECTOR_DEGREES * 0.5
-	var terrain_sector := _terrain_sector()
 	for sector: int in ColonyPhysics.LAND_SECTORS:
-		if sector == terrain_sector:      # JP: 地形のセクタには、道を引かない(地面が平らでないため)
+		if _is_terrain_sector(sector):      # JP: 地形のセクタには、道を引かない(地面が平らでないため)
 			continue
 		var center: float = sector * ColonyPhysics.SECTOR_DEGREES
 		_add_arc_strip(
@@ -249,8 +283,10 @@ func _build_roads() -> void:
 			ColonyPhysics.BRIDGE_AXIAL, ROAD_WIDTH, ROAD_LIFT, RING_ROAD_SEGMENTS,
 				_road_material, false
 		)
-	# JP: 軸方向の道。こちらを走ってもコリオリは効かない(元プロジェクトの SPEC.md 8.3 帰結4)。
+	# JP: 軸方向の道。こちらを走ってもコリオリは効かない(元プロジェクトの SPEC.md 8.3 帰結4)。セクタ 0 が地形のときは引かない。
 	for i in AXIAL_ROAD_ANGLES.size():
+		if _is_terrain_sector(0):
+			break
 		_add_axial_strip(
 			"AxialRoad%d" % i, AXIAL_ROAD_ANGLES[i],
 			-AXIAL_ROAD_REACH, AXIAL_ROAD_REACH, ROAD_WIDTH, ROAD_LIFT, _road_material

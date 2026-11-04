@@ -12,6 +12,9 @@ const SUN_AZIMUTH_DEG := 55.0
 ## 天井灯の基準の明るさ。キーフレームの ceiling 倍率を掛けて使う。
 const CEILING_BASE_ENERGY := 4.0
 
+## 屋外(colony.tscn)の霧の濃さ。窓の外に本物のコロニーを置いたとき(`set_world`)、これに揃える。
+const OUTDOOR_FOG_DENSITY := 5e-05
+
 ## 時刻ごとの光のキーフレーム。屋外シーンと色調を揃えるため共有している。
 const LightKeys := preload("res://scripts/light_keys.gd")
 
@@ -22,8 +25,23 @@ const LightKeys := preload("res://scripts/light_keys.gd")
 # グローバルクラスのキャッシュが未生成の初回起動でパースエラーになるため。
 @onready var colony_view = $ColonyView
 
+## 本物のコロニー(地形つき)を窓の外に置いたとき(`set_world`)の、シェルと小物。無ければ、簡易な景色(colony_view)。
+var _world_shell
+var _world_props
+
 
 func _ready() -> void:
+	_apply(TimeState.hour_float())
+
+
+## 窓の外の景色を、本物のコロニー(`ColonyShell` と `ColonyProps`。地形つき)に差し替える。簡易な景色(ColonyView)は捨てる。
+func set_world(shell, props) -> void:
+	_world_shell = shell
+	_world_props = props
+	environment.fog_density = OUTDOOR_FOG_DENSITY                # 窓の外の本物のコロニーは、屋外と同じ霧の濃さで見せる(部屋の霧は、簡易な景色用に濃い)
+	if colony_view != null:
+		colony_view.queue_free()
+		colony_view = null
 	_apply(TimeState.hour_float())
 
 
@@ -56,7 +74,13 @@ func _apply(h: float) -> void:
 	environment.fog_light_color = LightKeys.fog_color(light)
 
 	# 向かいの採光窓はミラーが開いている間だけ光る
-	colony_view.set_window_glow(light["window"], light["sun_color"])
+	if _world_shell != null:
+		_world_shell.set_window_glow(light["window"], light["sun_color"])
+		_world_shell.set_street_lights(1.0 - light["window"])
+		if _world_props != null:
+			_world_props.set_building_glow(1.0 - light["window"])        # 夜は建物を少し明るくする(屋外と同じ)
+	elif colony_view != null:
+		colony_view.set_window_glow(light["window"], light["sun_color"])
 
 
 ## 太陽の向き。南東の低い位置から昇り、南(+Z)を最高高度で通って南西へ沈む。

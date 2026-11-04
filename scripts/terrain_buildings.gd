@@ -7,7 +7,7 @@ extends RefCounted
 ##
 ## データは `user://terrain/<名前>/buildings.f32`(リポジトリには入れない。PLATEAU 由来で、再配布の条件を問い合わせ中。
 ## `INQUIRY-LICENSE.md` §6.5)。ファイルが無ければ建物なし。
-## `buildings.json`(ツールが書く。向き・k・高度 0・帯の中心)があれば、地形の meta.json と合っているかを確かめる
+## `buildings.json`(ツールが書く。向き・k・高度 0・帯の中心、または片の位置)があれば、地形の meta.json と合っているかを確かめる
 ## (帯を作り直したのに古い建物を読むと、浮く・埋まる)。
 ## 形式: little-endian の float32、1 棟 STRIDE 個: [a(軸方向 m)、θ(度。セクタの中心から。スピンワードが正)、
 ## 床からの高さ m(箱の底)、幅 m(軸方向に近い辺)、奥行き m、高さ m、yaw(度。幅の辺が軸方向となす角。スピンワード側へ回るのが正)、
@@ -56,10 +56,20 @@ func _matches_strip(dir: String, terrain_meta: Dictionary) -> bool:
 	if typeof(b) != TYPE_DICTIONARY:
 		push_warning("建物の buildings.json が読めない: %s" % jp)
 		return false
-	var bc = b.get("strip_center_grid_m", [])
-	var tc = terrain_meta.get("strip_center_grid_m", [])
-	var ok: bool = bc is Array and tc is Array and bc.size() == 2 and tc.size() == 2 \
-		and absf(float(bc[0]) - float(tc[0])) < 1.0 and absf(float(bc[1]) - float(tc[1])) < 1.0
+	var ok := false
+	if b.has("pieces") or terrain_meta.has("pieces"):      # 片ごとの帯(strip_pieces.py): 片の東の縁・北端が同じか
+		var bp = b.get("pieces", [])
+		var tp = terrain_meta.get("pieces", [])
+		ok = bp is Array and tp is Array and bp.size() == tp.size() and bp.size() > 0
+		if ok:
+			for i in bp.size():
+				ok = ok and bp[i] is Dictionary and tp[i] is Dictionary and absf(float(bp[i].get("piece_east", -1.0)) - float(tp[i].get("piece_east", -2.0))) < 1.0 \
+					and absf(float(bp[i].get("y_top", -1.0)) - float(tp[i].get("y_top", -2.0))) < 1.0
+	else:
+		var bc = b.get("strip_center_grid_m", [])
+		var tc = terrain_meta.get("strip_center_grid_m", [])
+		ok = bc is Array and tc is Array and bc.size() == 2 and tc.size() == 2 \
+			and absf(float(bc[0]) - float(tc[0])) < 1.0 and absf(float(bc[1]) - float(tc[1])) < 1.0
 	for key in ["bearing_deg", "k_m", "zero_elevation_m"]:
 		ok = ok and b.has(key) and terrain_meta.has(key) and absf(float(b[key]) - float(terrain_meta[key])) < 1e-3
 	if not ok:

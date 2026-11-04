@@ -41,6 +41,33 @@ const LAND_CONSTRAINT_ALTITUDE := 2.0
 const SHORE_MARGIN_DEG := 0.02
 
 
+## 歩行・走行の地面に使う地形(`terrain_set.gd`。無ければ null = 平らな床)。`ColonyShell` が、地形を読んだら登録する(屋外の場面)。
+var terrain = null
+
+
+## 位置 pos の真下の、見えている地面の高さ(m。床から)。地形が無ければ 0。
+## JP: ロボット・ビークルは、この高さより下へ潜らない(`constrain_to_shell`)。描画メッシュの面(節の補間)と、10 m の表の補間の高いほう
+## (`TerrainField.surface_altitude`)なので、見える地面にめり込まない。
+func ground_height_at(pos: Vector3) -> float:
+	return terrain.surface_at(pos) if terrain != null else 0.0
+
+
+## 位置 pos の、地面からの高さ(m)。地形の上でも、足元からの高さになる。
+func clearance_at(pos: Vector3) -> float:
+	return altitude_at(pos) - ground_height_at(pos)
+
+
+## 登れる斜面の傾き(高さ / 水平距離)の上限。前の位置から水平に進んだ先の地面が、前の位置の地面より、進んだ水平距離のこの倍を超えて高いとき
+## (地面そのものの傾きが約 60° 超 = 崖)は、地面へ登らず、前のステップの位置へ戻して、壁として止める(崖を登らない。セクタの縁・端・被覆の境・
+## 片のつなぎ目の崖)。**地面の傾きで判定する**ので、ロボット(1 ステップ 0.07 m)でもビークル(0.5 m)でも、同じ傾きで止まる。
+## (旧版は「1 ステップの押し上げ量」で判定していたので、ロボットは傾き 7 程度まで登れ、288 m の崖を数秒で駆け上がった。)
+const MAX_CLIMB_SLOPE := 1.7
+## 崖で止めるときの、地面の高さの差の下限(m)。これ以下の小さな差(数値の誤差)は、そのまま登る。
+const MIN_BLOCK_RISE := 0.05
+## 前の位置へ戻してよい、1 ステップの移動の上限(m)。これより離れていれば、物理でなく移動(出現・テレポート)なので、戻さず、地面へ登る。
+const MAX_STEP_DISTANCE := 20.0
+
+
 ## 位置の、円筒軸に垂直な成分。中心軸から外向きのベクトルになる。
 func radial_at(pos: Vector3) -> Vector3:
 	return Vector3(0.0, pos.y, pos.z)
@@ -130,12 +157,32 @@ func constrain_to_shell(body: CharacterBody3D, ground_offset := 0.0) -> bool:
 	_constrain_axial(body)
 	var radial := radial_at(body.global_position)
 	var r := radial.length()
-	var limit := RADIUS - ground_offset
+	# JP: 地形があれば、見えている地面の高さぶん、内壁が内側へ上がる。
+	var ground := ground_height_at(body.global_position)
+	var limit := RADIUS - ground_offset - ground
 	if r < limit:
+		body.set_meta(&"_shell_prev_pos", body.global_position)
 		return false
+	# 崖: 前のステップの位置(地面の上か、地面に載せた位置)から、水平に moved_h 進んだ先の地面が、前の位置の地面より、MAX_CLIMB_SLOPE × moved_h を超えて高い
+	# (= 地面そのものの傾きが約 60° 超)とき、地面へ登らず、前の位置へ戻して止める。速さに依らない(1 ステップの押し上げ量でなく、地面の傾きで判定する)。
+	if ground > 0.0 and body.has_meta(&"_shell_prev_pos"):
+		var prev: Vector3 = body.get_meta(&"_shell_prev_pos")
+		var delta := body.global_position - prev
+		var up := up_at(body.global_position)
+		var moved_h := (delta - up * delta.dot(up)).length()               # 地面に沿って(水平に)進んだ距離
+		if moved_h > 0.001 and delta.length() <= MAX_STEP_DISTANCE:
+			var rise := ground - ground_height_at(prev)
+			if rise > MIN_BLOCK_RISE and rise > MAX_CLIMB_SLOPE * moved_h:
+				body.global_position = prev
+				# 水平方向の速度だけ 0 にする(崖の向きは分からないので、止まるだけ)。上下の速度は残す(空中なら、壁沿いに落ちる)。戻した位置での「上」で分ける
+				var up_prev := up_at(prev)
+				body.velocity = up_prev * body.velocity.dot(up_prev)
+				# 接地を返すのは、前の位置が地面に接していたときだけ(空中から崖に触れたときは、接地ではない)
+				return radial_at(prev).length() >= RADIUS - ground_offset - ground_height_at(prev) - 0.05
 	var outward := radial / r
 	# JP: 内壁の内側へ引き戻す。X(軸方向)はそのまま。
 	body.global_position = Vector3(body.global_position.x, outward.y * limit, outward.z * limit)
+	body.set_meta(&"_shell_prev_pos", body.global_position)         # 地面の上に載せた位置を覚える(次のステップが崖なら、ここへ戻す)
 	var outward_speed := body.velocity.dot(outward)
 	if outward_speed > 0.0:
 		body.velocity -= outward * outward_speed

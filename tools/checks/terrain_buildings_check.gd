@@ -85,6 +85,21 @@ func _test_strip_match() -> void:
 	other["strip_center_grid_m"] = [100.0, 300.0]
 	_expect("中心が違う帯 → false", Buildings.new().load(DIR, other), false)
 	_expect("地形の meta が空なら確かめない → true", Buildings.new().load(DIR, {}), true)
+	# 片ごとの帯(strip_pieces.py): pieces で照合する
+	var pm := {"bearing_deg": 180.0, "k_m": 0.0, "zero_elevation_m": 4.0,
+		"pieces": [{"piece_east": 14400.0, "y_top": 11100.0}, {"piece_east": 11400.0, "y_top": 16600.0}, {"piece_east": 8400.0, "y_top": 12200.0}]}
+	var f2 := FileAccess.open(jp, FileAccess.WRITE)
+	f2.store_string(JSON.stringify(pm))
+	f2.close()
+	_expect("片ごとの帯: 同じ片 → true", Buildings.new().load(DIR, pm), true)
+	var pm2 := pm.duplicate(true)
+	pm2["pieces"][1]["y_top"] = 17600.0
+	_expect("片ごとの帯: 片の北端が違う → false(警告が出る)", Buildings.new().load(DIR, pm2), false)
+	_expect("片ごとの帯と、1 本の帯の地形 meta → false", Buildings.new().load(DIR, meta), false)
+	var f3 := FileAccess.open(jp, FileAccess.WRITE)
+	f3.store_string(JSON.stringify({"bearing_deg": 180.0, "k_m": 0.0, "zero_elevation_m": 4.0, "pieces": [1, 2, 3]}))
+	f3.close()
+	_expect("pieces の中身が壊れている → false(実行時エラーにならない)", Buildings.new().load(DIR, pm), false)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(jp))
 	_expect("buildings.json が無ければ確かめない → true", Buildings.new().load(DIR, other), true)
 

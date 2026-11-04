@@ -5,7 +5,7 @@ extends SceneTree
 ##   DISPLAY=:0 godot4 --path . --script res://tools/checks/terrain_perf.gd --resolution 1280x720
 ##
 ## 目標は約 24fps(約 41.7 ms)。専用の user://dev_terrain_check.cfg を書き、終わったら消す(f16_perf.gd と同じ作法で、垂直同期オフ)。
-## step = 0 は「地形なし」(平らな床)の比較用。
+## step = 0 は「地形なし」(平らな床。家と住宅地が残る)の比較用。step ≠ 0 は奥多摩だけを読む(`terrain_names`)。
 
 const WARMUP_FRAMES := 60
 const MEASURE_FRAMES := 240
@@ -46,6 +46,7 @@ func _start_case() -> void:
 		shell.terrain_dir = "user://terrain/__none__"
 	else:
 		shell.terrain_step = step
+		shell.terrain_names = PackedStringArray(["okutama"])      # 奥多摩だけ(記録済みの基準値と比べるため。倉敷・豊橋は読まない)
 	var t0 := Time.get_ticks_usec()
 	root.add_child(_scene)
 	print("  (step %d: 場面の生成 %.0f ms)" % [step, (Time.get_ticks_usec() - t0) / 1000.0])

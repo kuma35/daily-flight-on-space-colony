@@ -10,3 +10,8 @@ export_presets.cfg
 # Python のキャッシュ
 __pycache__/
 *.pyc
+
+# 開発用データベースの SQLite の一時ファイル(provenance.sqlite 本体は入れる)
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm

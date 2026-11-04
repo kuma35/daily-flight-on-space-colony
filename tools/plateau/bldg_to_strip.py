@@ -6,16 +6,17 @@ JP: PLATEAU の建築物(LOD1。CityGML の `udx/bldg/*.gml`)を、`strip_cut.py
 次の建物は**省く**(SPEC.md の変形の設計: 境界にかかった建物は、可能なら省く):
   outside  足跡の角が、帯(軸方向 ±15 km、角度 ±30°)の外へ出る
   nocover  足跡の標本点が、地形のない所(被覆なし)にかかる(境界にかかる建物)
-  cut      足跡の標本点が、床に切り抜かれた所にかかる
   water    足跡の標本点が、湖・川にかかる
   slope    足跡の中で帯の高さが大きく違う(--max-spread m。箱が浮く・埋まる)
+  cut      足跡の標本点が、床に切り抜かれた所にかかる(`--allow-cut` で許す: 平野の都市は、地形が床より低くて「切り抜き」になる。
+           その建物は床の上に置く)
   small    足跡の短い辺が --min-side m 未満、または高さが --min-height m 未満(判定は outside などより先。理由別の数は、この順で数える)
   bad      足跡が読めない(点が 3 つ未満、高さなし)
 既定の閾値(2 / 6 / 6)は、建物をアクセント扱いにして、起伏のある地形では条件に合わないものをばっさり削る方針(2026-11-04。ユーザー)。
 奥多摩では約 370 棟になる(網羅しない)。
 
 使い方:
-    python3 -I tools/plateau/bldg_to_strip.py <地域格子のフォルダ> <帯のフォルダ> <建物 GML のフォルダ> <出力フォルダ> [--max-spread 2] [--min-side 6] [--min-height 6] [--force]
+    python3 -I tools/plateau/bldg_to_strip.py <地域格子のフォルダ> <帯のフォルダ> <建物 GML のフォルダ> <出力フォルダ> [--max-spread 2] [--min-side 6] [--min-height 6] [--allow-cut] [--force]
     python3 -I tools/plateau/bldg_to_strip.py --self-test
 
 出力フォルダ:
@@ -151,14 +152,35 @@ def strip_coords(x, y, lx, ly, bearing_deg):
     return dx * ux + dy * uy, -(dx * nx + dy * ny)
 
 
-def classify(fp_xy, height, base_z, strip, opts):
+def default_frame(strip):
+    """Return the coordinate frame of a single strip (JP: 1 本の帯の座標系)."""
+    return {"lx": strip["lx"], "ly": strip["ly"], "bearing": strip["bearing"], "a_off": 0.0, "a_half": LENGTH / 2}
+
+
+def piece_frames(strip_meta):
+    """Return the frame of every piece of a strip made by strip_pieces.py (None for a single strip).
+
+    JP: `strip_pieces.py` の帯(片 3 つ)の、片ごとの座標系。片の中心(東の縁 − 1.5 km、北端 − 5 km)、向き = 南向き(bearing)、
+    a_off = 片の中心の軸方向の位置(片 p は −15 km + 10 km x p + 5 km)、a_half = 片の長さの半分。
+    """
+    if "pieces" not in strip_meta:
+        return None
+    w, l = strip_meta["piece_width_m"], strip_meta["piece_length_m"]
+    return [{"lx": p["piece_east"] - w / 2, "ly": p["y_top"] - l / 2, "bearing": strip_meta["bearing_deg"],
+             "a_off": -LENGTH / 2 + l * (k + 0.5), "a_half": l / 2, "half_w": w / 2} for k, p in enumerate(strip_meta["pieces"])]
+
+
+def classify(fp_xy, height, base_z, strip, opts, frame=None):
     """Return (reason, record or None) for one building.
 
     JP: 建物 1 棟を、置く / 省くに分ける。fp_xy = 足跡の (東 x, 北 y)(m)。strip = 帯の情報の dict。
+    frame = 座標系(片ごとの帯のとき、建物が入る片のもの。省略すると 1 本の帯)。a は frame の中心からの軸方向の位置で、
+    frame["a_off"] を足して、帯全体の軸方向の位置にする。
     """
+    frame = frame or default_frame(strip)
     if fp_xy is None or not np.isfinite(height) or height <= 0:
         return "bad", None
-    lx, ly, bearing = strip["lx"], strip["ly"], strip["bearing"]
+    lx, ly, bearing = frame["lx"], frame["ly"], frame["bearing"]
     ax = np.array([strip_coords(x, y, lx, ly, bearing) for x, y in fp_xy])        # (N, 2) = (a, xr)
     cx, cy, w, d, yaw = min_area_rect(ax)
     if w <= 0 or d <= 0:
@@ -172,27 +194,28 @@ def classify(fp_xy, height, base_z, strip, opts):
         for sd in (-0.5, 0.5):
             corners.append((cx + sw * w * ux_ - sd * d * uy_, cy + sw * w * uy_ + sd * d * ux_))
     pts = np.vstack([ax, np.array(corners), [[cx, cy]]])
-    half_a = LENGTH / 2
+    half_a = LENGTH / 2                                   # 表の添字用(帯全体の長さの半分)
+    a_off, a_half = frame["a_off"], frame["a_half"]
     # 角度: 床の高さ z(平面)のとき、横 xr の点は θ = atan2(xr, R − z)。z は足元の標高(高度 0 基準)
     z_base = base_z - strip["zero"] + strip["k"]
     theta = np.degrees(np.arctan2(pts[:, 1], R - z_base))
-    if (np.abs(pts[:, 0]) >= half_a).any() or (np.abs(theta) >= SECTOR_DEG / 2).any():
+    if (np.abs(pts[:, 0]) >= a_half).any() or (np.abs(theta) >= SECTOR_DEG / 2).any():
         return "outside", None
     na, nt = strip["height"].shape
-    ia = np.clip(((pts[:, 0] + half_a) / (LENGTH / na)).astype(int), 0, na - 1)
+    ia = np.clip(((pts[:, 0] + a_off + half_a) / (LENGTH / na)).astype(int), 0, na - 1)
     it = np.clip(((theta + SECTOR_DEG / 2) / (SECTOR_DEG / nt)).astype(int), 0, nt - 1)
     # 足跡の内側も調べる(長方形の内側を格子で)
     gs = np.linspace(-0.5, 0.5, 5)
     inner = [(cx + sw * w * ux_ - sd * d * uy_, cy + sw * w * uy_ + sd * d * ux_) for sw in gs for sd in gs]
     inner = np.array(inner)
     th_in = np.degrees(np.arctan2(inner[:, 1], R - z_base))
-    ia2 = np.clip(((inner[:, 0] + half_a) / (LENGTH / na)).astype(int), 0, na - 1)
+    ia2 = np.clip(((inner[:, 0] + a_off + half_a) / (LENGTH / na)).astype(int), 0, na - 1)
     it2 = np.clip(((th_in + SECTOR_DEG / 2) / (SECTOR_DEG / nt)).astype(int), 0, nt - 1)
     ia_all, it_all = np.concatenate([ia, ia2]), np.concatenate([it, it2])
     fl = strip["flags"][ia_all, it_all]
     if not (fl & FLAG_COVERED).all():
         return "nocover", None
-    if (fl & FLAG_CUT).any():
+    if (fl & FLAG_CUT).any() and not opts.get("allow_cut"):
         return "cut", None
     if (fl & (FLAG_LAKE | FLAG_RIVER)).any():
         return "water", None
@@ -200,7 +223,7 @@ def classify(fp_xy, height, base_z, strip, opts):
     spread = float(hs.max() - hs.min())
     if spread > opts["max_spread"]:
         return "slope", None
-    c_a, c_th = float(cx), float(math.degrees(math.atan2(cy, R - z_base)))
+    c_a, c_th = float(cx + a_off), float(math.degrees(math.atan2(cy, R - z_base)))
     floor_h = float(strip["height"][int(np.clip((c_a + half_a) / (LENGTH / na), 0, na - 1)),
                                      int(np.clip((c_th + SECTOR_DEG / 2) / (SECTOR_DEG / nt), 0, nt - 1))])
     return "kept", (c_a, c_th, floor_h, float(w), float(d), float(height), fold_yaw(yaw), spread)
@@ -212,12 +235,12 @@ def load_strip(strip_dir, grid_dir):
         sm = json.load(f)
     with open(os.path.join(grid_dir, "meta.json"), encoding="utf-8") as f:
         gm = json.load(f)
-    lx, ly = sm["strip_center_grid_m"]
+    lx, ly = sm.get("strip_center_grid_m", [0.0, 0.0])         # 片ごとの帯には、帯の中心が無い(片の座標系は piece_frames)
     return {
         "lx": lx, "ly": ly, "bearing": sm["bearing_deg"], "zero": sm["zero_elevation_m"], "k": sm["k_m"],
         "height": np.load(os.path.join(strip_dir, "height.npy")), "flags": np.load(os.path.join(strip_dir, "flags.npy")),
         "o_lat": gm["origin_lat_deg"], "o_lon": gm["origin_lon_deg"], "m_lat": gm["m_per_deg_lat"], "m_lon": gm["m_per_deg_lon"],
-        "strip_meta": sm,
+        "strip_meta": sm, "frames": piece_frames(sm),
     }
 
 
@@ -239,14 +262,30 @@ def run(strip, files, opts):
                 counts["bad"] += 1
                 continue
             xy = np.column_stack([(fp[:, 1] - strip["o_lon"]) * strip["m_lon"], (fp[:, 0] - strip["o_lat"]) * strip["m_lat"]])
-            reason, rec = classify(xy, height, base, strip, opts)
+            frame = None
+            if strip["frames"] is not None:                    # 片ごとの帯: 足跡の中心が入る片の座標系を使う(どの片にも入らなければ outside)
+                cxy = xy.mean(axis=0)
+                best = None
+                for fr in strip["frames"]:
+                    a_l, xr_l = strip_coords(cxy[0], cxy[1], fr["lx"], fr["ly"], fr["bearing"])
+                    # 軸方向は片の長さの中。横は、中心線に最も近い片(片の境の近くで、同じ地面が 2 つの片に写るので、近い方に置く)。
+                    # 横は、地形が床より低いとき、床の端(θ = ±30°)で中心から約 ±1732 m まで写る(strip_pieces.py の説明)。θ の検査は classify が行う
+                    if abs(a_l) < fr["a_half"] and abs(xr_l) < 1800.0 and (best is None or abs(xr_l) < best[0]):
+                        best = (abs(xr_l), fr)
+                frame = best[1] if best else None
+                if frame is None:
+                    counts["outside"] += 1
+                    continue
+            reason, rec = classify(xy, height, base, strip, opts, frame)
             counts[reason] += 1
             if rec is not None:
                 a, th, fh, w, d, h, yaw, spread = rec
                 recs.append([a, th, fh, w, d, h, yaw, i, spread])
             elif reason != "bad":
                 x, y = xy.mean(axis=0)
-                a, xr = strip_coords(x, y, strip["lx"], strip["ly"], strip["bearing"])
+                fr = frame or default_frame(strip)
+                a, xr = strip_coords(x, y, fr["lx"], fr["ly"], fr["bearing"])
+                a += fr["a_off"]
                 omitted.append([a, math.degrees(math.atan2(xr, R - (base - strip["zero"] + strip["k"]))), REASONS.index(reason)])
     return (np.array(recs, np.float32).reshape(-1, 9), np.array(omitted, np.float32).reshape(-1, 3), counts, idx)
 
@@ -310,6 +349,25 @@ def self_test():
     check("段差が大きい建物は slope", r == "slope")
     r, _ = classify(square(0, 0, 3.0), 20.0, 0.0, strip, {"min_side": 10.0, "min_height": 0.0, "max_spread": 6.0})
     check("短い辺が min_side 未満は small", r == "small")
+    # 片ごとの帯: piece_frames の位置と、allow_cut(床に切り抜かれた所の建物を置く)
+    smeta = {"bearing_deg": 180.0, "piece_width_m": 3000.0, "piece_length_m": 10000.0,
+             "pieces": [{"piece_east": 9000.0, "y_top": 20000.0}, {"piece_east": 6000.0, "y_top": 18000.0}, {"piece_east": 3000.0, "y_top": 16000.0}]}
+    fr = piece_frames(smeta)
+    check("piece_frames: 3 片、片 p の軸方向の中心 = −10 / 0 / +10 km、中心 = (東の縁 − 1.5 km、北端 − 5 km)",
+          len(fr) == 3 and [f["a_off"] for f in fr] == [-10000.0, 0.0, 10000.0] and (fr[1]["lx"], fr[1]["ly"]) == (4500.0, 13000.0))
+    check("piece_frames: 片の無い帯は None", piece_frames({"bearing_deg": 69.5}) is None)
+    flags_c = np.full((na, nt), FLAG_COVERED | FLAG_CUT, np.uint8)
+    strip_c = dict(strip, flags=flags_c)
+    r, _ = classify(square(0, 0), 20.0, 0.0, strip_c, opts)
+    check("切り抜き(cut)の所の建物は、既定では省く", r == "cut")
+    r, rec = classify(square(0, 0), 20.0, 0.0, strip_c, dict(opts, allow_cut=True))
+    check("allow_cut なら、床(高さ 0)の上に置く", r == "kept" and abs(rec[2]) < 1e-6)
+    # 片 1(中心 (4500, 13000)、軸方向 0)の中で、北 1 km・西 800 m の建物の軸方向の位置 = −1000 m、θ > 0
+    fr1 = fr[1]
+    pt_e, pt_n = fr1["lx"] - 800.0, fr1["ly"] + 1000.0
+    sq = np.array([(pt_e - 10, pt_n - 10), (pt_e + 10, pt_n - 10), (pt_e + 10, pt_n + 10), (pt_e - 10, pt_n + 10)])
+    r, rec = classify(sq, 20.0, 0.0, strip, opts, fr1)
+    check("片 1 の建物: a = −1000 m + 片の中心(0)、θ > 0", r == "kept" and abs(rec[0] + 1000.0) < 1.0 and rec[1] > 0.0)
     # GML の読み
     gml = ("<bldg:Building gml:id='x'><bldg:measuredHeight uom='m'>12.5</bldg:measuredHeight>"
            "<bldg:lod0RoofEdge><gml:MultiSurface><gml:posList>35.0 139.0 0 35.0 139.001 0 35.001 139.001 0 35.001 139.0 0 35.0 139.0 0</gml:posList>"
@@ -334,7 +392,8 @@ def main():
     if argv and argv[0] == "--self-test":
         sys.exit(1 if self_test() else 0)
     force = "--force" in argv
-    argv = [a for a in argv if a != "--force"]
+    allow_cut = "--allow-cut" in argv
+    argv = [a for a in argv if a not in ("--force", "--allow-cut")]
     opts_in = {"--max-spread": "2", "--min-side": "6", "--min-height": "6"}
     pos = []
     i = 0
@@ -353,7 +412,7 @@ def main():
         sys.exit(__doc__)
     grid_dir, strip_dir, gml_dir, out_dir = [os.path.expanduser(p).rstrip("/") for p in pos[:4]]
     try:
-        opts = {"max_spread": float(opts_in["--max-spread"]), "min_side": float(opts_in["--min-side"]), "min_height": float(opts_in["--min-height"])}
+        opts = {"max_spread": float(opts_in["--max-spread"]), "min_side": float(opts_in["--min-side"]), "min_height": float(opts_in["--min-height"]), "allow_cut": allow_cut}
     except ValueError as e:
         sys.exit("オプションの値が数値でない: %s" % e)
     check_outside_git(out_dir)
@@ -377,8 +436,12 @@ def main():
     np.save(os.path.join(tmp, "buildings.npy"), table)
     with open(os.path.join(tmp, "buildings.json"), "w", encoding="utf-8") as f:       # Godot が、帯と合っているかを確かめる(帯の作り直しで古い建物を読まないため)
         sm = strip["strip_meta"]
-        json.dump({"bearing_deg": sm["bearing_deg"], "k_m": sm["k_m"], "zero_elevation_m": sm["zero_elevation_m"],
-                   "strip_center_grid_m": sm["strip_center_grid_m"], "count": int(len(recs))}, f, allow_nan=False)
+        side = {"bearing_deg": sm["bearing_deg"], "k_m": sm["k_m"], "zero_elevation_m": sm["zero_elevation_m"], "count": int(len(recs))}
+        if "pieces" in sm:                                      # 片ごとの帯: 中心の代わりに、片の位置
+            side["pieces"] = sm["pieces"]
+        else:
+            side["strip_center_grid_m"] = sm["strip_center_grid_m"]
+        json.dump(side, f, allow_nan=False)
     table.astype('<f4').tofile(os.path.join(tmp, "buildings.f32"))       # Godot 用の生の配列(1 棟 9 個)
     np.save(os.path.join(tmp, "omitted.npy"), omitted)
     stats = {}

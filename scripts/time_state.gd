@@ -26,7 +26,10 @@ const SCALE_STEPS := [1.0, 4.0, 16.0, 60.0]
 
 var day: int = START_DAY
 var time_sec: float = START_HOUR * 3600.0
+## 時間だけを止めるか(昼夜の進行。検査・計測が、ゲームを止めずに時刻を固定するのに使う)。
 var paused: bool = false
+## ゲーム全体の一時停止(P キー。`get_tree().paused`)。物理・操作・照明の更新が止まる。メニュー・時計の表示は動く(`PROCESS_MODE_ALWAYS`)。
+var game_paused: bool = false
 var time_scale: float = 1.0
 
 var _scale_index: int = 0
@@ -35,12 +38,14 @@ var _phase: Phase = Phase.NIGHT
 
 
 func _ready() -> void:
+	# JP: ゲーム全体を止めている間も、P(再開)を受け取り続ける必要がある。
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	_phase = phase_at_hour(hour_float())
 	_last_minute = minute()
 
 
 func _process(delta: float) -> void:
-	if paused:
+	if paused or game_paused:
 		return
 	advance(delta * BASE_TIME_RATE * time_scale)
 
@@ -49,13 +54,28 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not UiState.accepts_input():
 		return
 	if event.is_action_pressed(&"time_pause"):
-		paused = not paused
+		if not SceneRouter.busy:                       # 場面の切り替え(暗転)の最中は、止めない
+			set_game_paused(not game_paused)
+	elif game_paused:
+		return                                          # 一時停止中は、再開(P)のほかは受け付けない
 	elif event.is_action_pressed(&"time_slower"):
 		_shift_scale(-1)
 	elif event.is_action_pressed(&"time_faster"):
 		_shift_scale(1)
 	elif event.is_action_pressed(&"time_next_phase"):
 		jump_to_next_phase()
+
+
+## ゲーム全体を止める / 再開する(P キー)。`get_tree().paused` を切り替える。
+## 止めている間は、マウスカーソルを出す(メニュー ☰ を押せるように。マウスのキャプチャを解くコントローラは、止まるノードの中にあるため)。
+## 再開したら、メニューを開いていなければ、キャプチャに戻す。
+func set_game_paused(value: bool) -> void:
+	game_paused = value
+	get_tree().paused = value
+	if value:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	elif not UiState.menu_open:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 ## 指定したゲーム内秒数だけ時間を進める。日付の繰り上がりもここで処理する。

@@ -20,23 +20,49 @@ const COLOR_RIVER := Color(0.30, 0.55, 0.82)
 const COLOR_HEIGHT_MAX := 700.0
 
 
+## 地形 field のメッシュの節(軸方向・角度)を、build() と同じ規則で返す(歩行の地面の判定に、見える面と同じ節を使うため)。
+static func nodes_for(field, step: int) -> Array:
+	step = maxi(step, 1)
+	return [_nodes(field.axial_cells, field.length_m, step, _seam_cells(field)), _nodes(field.angle_cells, field.sector_degrees, step)]
+
+
 ## 軸方向または角度のノード(頂点を置く位置)を作る。cells = セルの数、span = 全体の幅、step = 間引き。
 ## 返す: [セルの番号の配列, 位置(span の中での 0〜span)の配列]。両端は、縁ちょうど(位置 0 と span)。
-static func _nodes(cells: int, span: float, step: int) -> Array:
+## extra = 必ずノードを置くセルの番号(片のつなぎ目の両側など。高さが飛ぶ所を、衝突の表と同じ 1 セルの幅の崖にするため)。
+static func _nodes(cells: int, span: float, step: int, extra := PackedInt32Array()) -> Array:
+	var ids := PackedInt32Array()
+	var i := step / 2
+	while i < cells - 1:
+		if i > 0:
+			ids.append(i)
+		i += step
+	for e in extra:
+		if e > 0 and e < cells - 1 and not (e in ids):
+			ids.append(e)
+	ids.sort()
 	var idx := PackedInt32Array()
 	var pos := PackedFloat32Array()
 	var cell := span / float(cells)
 	idx.append(0)
 	pos.append(0.0)
-	var i := step / 2
-	while i < cells - 1:
-		if i > 0:
-			idx.append(i)
-			pos.append((float(i) + 0.5) * cell)
-		i += step
+	for k in ids:
+		idx.append(k)
+		pos.append((float(k) + 0.5) * cell)
 	idx.append(cells - 1)
 	pos.append(span)
 	return [idx, pos]
+
+
+## 片のつなぎ目(strip_pieces.py の帯: meta の pieces)の両側のセルの番号。片の数 n で、軸方向を n 等分した境(高さが飛ぶ所)。
+static func _seam_cells(field) -> PackedInt32Array:
+	var out := PackedInt32Array()
+	var pieces = field.meta.get("pieces", [])
+	if pieces is Array and pieces.size() > 1:
+		for k in range(1, pieces.size()):
+			var b: int = field.axial_cells * k / pieces.size()
+			out.append(b - 1)
+			out.append(b)
+	return out
 
 
 static func _height_color(h: float) -> Color:
@@ -51,7 +77,7 @@ static func _height_color(h: float) -> Color:
 ## メッシュを作る。flat_color は、地形のない所の色を返す Callable(角度[度], 軸方向[m]) -> Color。
 static func build(field, step: int, flat_color: Callable) -> ArrayMesh:
 	step = maxi(step, 1)
-	var ax: Array = _nodes(field.axial_cells, field.length_m, step)
+	var ax: Array = _nodes(field.axial_cells, field.length_m, step, _seam_cells(field))
 	var an: Array = _nodes(field.angle_cells, field.sector_degrees, step)
 	var ai: PackedInt32Array = ax[0]
 	var ap: PackedFloat32Array = ax[1]
@@ -65,8 +91,10 @@ static func build(field, step: int, flat_color: Callable) -> ArrayMesh:
 
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
+	var uvs := PackedVector2Array()                    # 航空写真のテクスチャ(photo.webp)の位置。横 = 軸方向、縦 = 角度
 	vertices.resize(n_ax * n_an)
 	colors.resize(n_ax * n_an)
+	uvs.resize(n_ax * n_an)
 	for a in n_an:
 		var deg: float = center - half_deg + cp[a]
 		for b in n_ax:
@@ -76,6 +104,7 @@ static func build(field, step: int, flat_color: Callable) -> ArrayMesh:
 			var f: int = field.flags[cell]
 			var v := a * n_ax + b
 			vertices[v] = ColonyPhysics.surface_position(deg, axial, h)
+			uvs[v] = Vector2(ap[b] / field.length_m, cp[a] / field.sector_degrees)
 			if f & Field.FLAG_LAKE:
 				colors[v] = COLOR_LAKE
 			elif f & Field.FLAG_RIVER:
@@ -147,6 +176,7 @@ static func build(field, step: int, flat_color: Callable) -> ArrayMesh:
 			vertices.append(ColonyPhysics.surface_position(node[1], node[2], 0.0))
 			normals.append(ColonyPhysics.up_at(vertices[vertices.size() - 1]))
 			colors.append(colors[top])
+			uvs.append(uvs[top])
 			bottoms.append(vertices.size() - 1)
 		for seg in edge.size() - 1:
 			var t0: int = edge[seg][0]
@@ -161,6 +191,7 @@ static func build(field, step: int, flat_color: Callable) -> ArrayMesh:
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_NORMAL] = normals
 	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)

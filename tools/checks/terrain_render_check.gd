@@ -12,7 +12,8 @@ var SHOTS := [
 	["谷の入口を東へ", 105.0, -6000.0, 900.0, 1],
 	["湖の上空", 120.0, -1500.0, 1400.0, 1],
 	["帯の端(壁)へ", 120.0, 11000.0, 900.0, 1],
-	["地形の外(隣の陸)", 0.0, 0.0, 600.0, 1],
+	["地形の外(隣の陸。いまは倉敷の上)", 0.0, 0.0, 600.0, 1],
+	["端の壁(+x 端を、軸の近くから正面に。緑・茶・灰の帯)", 120.0, 0.0, 2600.0, 1],
 	["セクタの縁(+30°側)", 147.0, -2000.0, 300.0, 1],
 	["セクタの縁(-30°側)", 93.0, -2000.0, 300.0, 1],
 ]
@@ -23,11 +24,28 @@ var _scene: Node
 
 
 func _initialize() -> void:
-	if not FileAccess.file_exists("user://terrain/okutama/meta.json"):
+	var any := false
+	for n in ["okutama", "kurashiki", "toyohashi"]:
+		any = any or FileAccess.file_exists("user://terrain/%s/meta.json" % n)
+	if not any:
 		print("地形のデータが無いので、飛ばす")
 		quit()
 		return
 	_add_building_shot()
+	# 倉敷(セクタ 0)・豊橋(セクタ 4)があれば、片ごとに視点を足す(軸方向 −10 km / 0 / +10 km が片の中心)
+	for city in [["kurashiki", 0.0, "倉敷"], ["toyohashi", 240.0, "豊橋"]]:
+		if FileAccess.file_exists("user://terrain/%s/meta.json" % city[0]):
+			for ax in [-10000.0, 0.0, 10000.0]:
+				SHOTS.append(["%s(軸方向 %d km)" % [city[2], int(ax / 1000.0)], city[1], ax - 1500.0, 500.0, 1])
+			var bytes := FileAccess.get_file_as_bytes("user://terrain/%s/buildings.f32" % city[0])
+			if bytes.size() >= 36 and bytes.size() % 36 == 0:
+				var v := bytes.to_float32_array()
+				var best := 0
+				for i in v.size() / 9:
+					if v[i * 9 + 5] > v[best * 9 + 5]:
+						best = i
+				var o := best * 9
+				SHOTS.append(["%s(最も高い建物の手前)" % city[2], city[1] + v[o + 1], v[o] - 250.0, v[o + 2] + 100.0, 1])
 	_start_shot()
 
 

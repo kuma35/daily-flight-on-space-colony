@@ -27,12 +27,14 @@ var angle_cells := 0
 var heights := PackedFloat32Array()
 var flags := PackedByteArray()
 var meta := {}
+var dir := ""                            ## 読み込んだフォルダ(`load()` が入れる。建物のデータ `buildings.f32` もここ)
 
 
 ## ディレクトリから読む。無い・壊れているときは false(壊れているときは、理由を警告に出す)。
 ## JP: 使い方: `var f = preload("res://scripts/terrain_field.gd").new(); if f.load(dir): ...`
 ## (`class_name` を付けず、静的な生成関数も持たない。`--script` の検査で `class_name` が認識されないため)
 func load(dir: String) -> bool:
+	self.dir = dir
 	var meta_path := dir.path_join("meta.json")
 	if not FileAccess.file_exists(meta_path):
 		return false
@@ -61,6 +63,25 @@ func load(dir: String) -> bool:
 	heights = hb.to_float32_array()
 	flags = fb
 	return true
+
+
+## 航空写真のテクスチャ(`<dir>/photo.webp`。`tools/gsi/photo_bake.py` が作る。RGBA。横 = 軸方向、縦 = 角度。α = 0 は写真なし)。
+## 無い・読めないときは null(その地形は、今までどおり頂点色)。
+func load_photo() -> Image:
+	var p := dir.path_join("photo.webp")
+	if dir == "" or not FileAccess.file_exists(p):
+		return null
+	var img := Image.load_from_file(p)
+	if img == null or img.is_empty():
+		push_warning("航空写真のテクスチャが読めない: %s" % p)
+		return null
+	# 縦横比 = 軸方向の長さ : 角度の弧長(60°)。古い photo.webp(別の帯のもの)が残っていると、ずれて貼られるので、はねる
+	var want := length_m / (deg_to_rad(sector_degrees) * radius_m)
+	var got := float(img.get_width()) / float(img.get_height())
+	if absf(got / want - 1.0) > 0.02:
+		push_warning("航空写真のテクスチャの縦横比 %.2f が、地形(%.2f)と合わない。photo_bake.py で焼き直す: %s" % [got, want, p])
+		return null
+	return img
 
 
 ## 配列から設定する(検査用)。
@@ -103,6 +124,95 @@ func ground_altitude(angle_deg: float, axial: float) -> float:
 	var h10 := heights[i1 * angle_cells + j0]
 	var h11 := heights[i1 * angle_cells + j1]
 	return lerpf(lerpf(h00, h01, tj), lerpf(h10, h11, tj), ti)
+
+
+## 描画メッシュの節(頂点を置くセル)。`set_mesh_nodes()` で、メッシュを作ったときの間引き・つなぎ目と同じものを渡す。
+var _mesh_ax_idx := PackedInt32Array()
+var _mesh_ax_pos := PackedFloat32Array()
+var _mesh_an_idx := PackedInt32Array()
+var _mesh_an_pos := PackedFloat32Array()
+
+
+## 描画メッシュの節を覚える(`terrain_mesh.gd` の `_nodes` の戻り値)。歩行・走行の地面の判定(`surface_altitude`)が、
+## 見えているメッシュの面より下へ潜らないために使う。
+func set_mesh_nodes(ax: Array, an: Array) -> void:
+	_mesh_ax_idx = ax[0]
+	_mesh_ax_pos = ax[1]
+	_mesh_an_idx = an[0]
+	_mesh_an_pos = an[1]
+
+
+func _segment(pos_arr: PackedFloat32Array, pos: float) -> int:
+	var lo := 0
+	var hi := pos_arr.size() - 1
+	while hi - lo > 1:
+		var mid := (lo + hi) / 2
+		if pos_arr[mid] <= pos:
+			lo = mid
+		else:
+			hi = mid
+	return lo
+
+
+## 角度・軸方向の、**見えている地面**の高さ(m。床から)。描画メッシュの三角形の面(節の高さの補間)と、10 m の表の補間の高いほう。
+## ロボット・ビークルが、見える地面にも、判定の表にも潜らないための高さ(`ColonyPhysics.ground_height_at`)。メッシュの節が未設定なら表だけ。
+## セクタの外・地形のない範囲は 0。
+func surface_altitude(angle_deg: float, axial: float) -> float:
+	var table := ground_altitude(angle_deg, axial)
+	if _mesh_ax_idx.is_empty():
+		return table
+	var rel := relative_deg(angle_deg)
+	var half := sector_degrees * 0.5
+	if absf(rel) >= half or absf(axial) >= length_m * 0.5:
+		return table
+	var u := axial + length_m * 0.5
+	var v := rel + half
+	var b := _segment(_mesh_ax_pos, u)
+	var a := _segment(_mesh_an_pos, v)
+	var u0 := _mesh_ax_pos[b]
+	var u1 := _mesh_ax_pos[b + 1]
+	var v0 := _mesh_an_pos[a]
+	var v1 := _mesh_an_pos[a + 1]
+	var tu := clampf((u - u0) / maxf(u1 - u0, 1e-6), 0.0, 1.0)
+	var tv := clampf((v - v0) / maxf(v1 - v0, 1e-6), 0.0, 1.0)
+	var h00 := heights[_mesh_ax_idx[b] * angle_cells + _mesh_an_idx[a]]            # 角度 a・軸方向 b
+	var h01 := heights[_mesh_ax_idx[b + 1] * angle_cells + _mesh_an_idx[a]]        # 軸方向 +1
+	var h10 := heights[_mesh_ax_idx[b] * angle_cells + _mesh_an_idx[a + 1]]        # 角度 +1
+	var h11 := heights[_mesh_ax_idx[b + 1] * angle_cells + _mesh_an_idx[a + 1]]
+	# メッシュの三角形は (v0, v1, v2) と (v1, v3, v2)。v0 = (a, b)、v1 = (a, b + 1)、v2 = (a + 1, b)、v3 = (a + 1, b + 1)。
+	# まず節の高さの補間(軸方向・角度とも線形)で見積もる。急斜面では、内壁の円(半径が違う節をつなぐ弦)と放射方向の光線の交点が、
+	# この補間より 0.3 m ほどずれる(斜面 50 m / 30 m の節で)ので、実際の三角形と放射方向の線の交点で、置き換える(外れたら見積もりのまま)。
+	var mesh_h: float
+	if tu + tv <= 1.0:
+		mesh_h = h00 + (h01 - h00) * tu + (h10 - h00) * tv
+	else:
+		mesh_h = h11 + (h10 - h11) * (1.0 - tu) + (h01 - h11) * (1.0 - tv)
+	var center := center_deg()
+	var x0 := _mesh_ax_pos[b] - length_m * 0.5
+	var x1 := _mesh_ax_pos[b + 1] - length_m * 0.5
+	var th0 := deg_to_rad(center - half + v0)
+	var th1 := deg_to_rad(center - half + v1)
+	var r00 := radius_m - h00
+	var r01 := radius_m - h01
+	var r10 := radius_m - h10
+	var r11 := radius_m - h11
+	var p00 := Vector3(x0, -sin(th0) * r00, -cos(th0) * r00)
+	var p01 := Vector3(x1, -sin(th0) * r01, -cos(th0) * r01)
+	var p10 := Vector3(x0, -sin(th1) * r10, -cos(th1) * r10)
+	var p11 := Vector3(x1, -sin(th1) * r11, -cos(th1) * r11)
+	var th := deg_to_rad(angle_deg)
+	var origin := Vector3(axial, 0.0, 0.0)
+	var dir := Vector3(0.0, -sin(th), -cos(th))
+	var hit = Geometry3D.ray_intersects_triangle(origin, dir, p00, p01, p10)
+	if hit == null:
+		hit = Geometry3D.ray_intersects_triangle(origin, dir, p01, p11, p10)
+	if hit == null:
+		hit = Geometry3D.ray_intersects_triangle(origin, dir, p00, p10, p01)        # 裏向き(辺の上で、表向きだけが外れた場合)
+	if hit == null:
+		hit = Geometry3D.ray_intersects_triangle(origin, dir, p01, p10, p11)
+	if hit != null:
+		mesh_h = radius_m - (hit as Vector3 - origin).length()
+	return maxf(table, mesh_h)
 
 
 ## 位置 pos(ワールド座標)の真下の地面の高さ(m。床から)。

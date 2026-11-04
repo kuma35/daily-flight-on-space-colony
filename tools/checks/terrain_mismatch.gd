@@ -1,7 +1,7 @@
 extends SceneTree
 ## JP: 見える地面(メッシュ)と衝突の地面(10 m の表の双一次補間)のずれを、terrain_step ごとに数値で出す(headless で動く)。
 ##
-##   godot4 --headless --path . --script res://tools/checks/terrain_mismatch.gd [標本数 既定 200000]
+##   godot4 --headless --path . --script res://tools/checks/terrain_mismatch.gd -- [標本数 既定 200000] [地形のフォルダ名 既定 okutama]
 ##
 ## 方法: 被覆のある範囲(利用者の user://terrain/okutama)から、角度・軸方向を一様乱数(固定の種)で選ぶ。各点で、
 ## 中心軸からの放射方向の線(衝突は、この線の上の高度で判定する)が、メッシュの三角形と交わる高度(見える地面)を求め、
@@ -20,17 +20,20 @@ const SEED := 20261104
 func _initialize() -> void:
 	TMesh = load("res://scripts/terrain_mesh.gd")
 	var n := 200000
+	var name := "okutama"
 	for a in OS.get_cmdline_user_args():
 		if a.is_valid_int():
 			n = int(a)
+		else:
+			name = a
 	var field = Field.new()
-	if not field.load("user://terrain/okutama"):
+	if not field.load("user://terrain/%s" % name):
 		print("利用者の地形のデータが無いので、飛ばす")
 		quit()
 		return
 	var physics: Node = root.get_node("ColonyPhysics")
 	var pts := _sample_points(field, n)
-	print("標本 %d 点(内部 %d / 縁 %d)。差 = 見える地面 − 衝突の地面(m)" % [pts.size(), _count(pts, true), _count(pts, false)])
+	print("地形: %s。標本 %d 点(内部 %d / 縁 %d)。差 = 見える地面 − 衝突の地面(m)" % [name, pts.size(), _count(pts, true), _count(pts, false)])
 	for step in STEPS:
 		var t0 := Time.get_ticks_msec()
 		var mesh: ArrayMesh = TMesh.build(field, step, func(_d: float, _a: float) -> Color: return Color.WHITE)
@@ -99,7 +102,7 @@ func _segment(pos_arr: PackedFloat32Array, pos: float) -> int:
 
 
 func _measure(field, step: int, vertices: PackedVector3Array, pts: Array, physics: Node, out_in: PackedFloat32Array, out_edge: PackedFloat32Array) -> void:
-	var ax: Array = TMesh._nodes(field.axial_cells, field.length_m, step)
+	var ax: Array = TMesh._nodes(field.axial_cells, field.length_m, step, TMesh._seam_cells(field))
 	var an: Array = TMesh._nodes(field.angle_cells, field.sector_degrees, step)
 	var ap: PackedFloat32Array = ax[1]
 	var cp: PackedFloat32Array = an[1]

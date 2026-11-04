@@ -20,7 +20,7 @@ const LAND_SECTORS := [0, 2, 4]
 const WINDOW_SECTORS := [1, 3, 5]
 
 ## 地形(高さの表の読み込みと、メッシュ作り)。`class_name` でなく preload で参照する(`--script` の検査で認識されないため)。
-const TerrainFieldScript = preload("res://scripts/terrain_field.gd")
+const TerrainSetScript = preload("res://scripts/terrain_set.gd")
 const TerrainMeshScript = preload("res://scripts/terrain_mesh.gd")
 
 ## 部屋の周囲に密に置く畑・林のパッチ数と、その広がり(m)。
@@ -53,12 +53,20 @@ const LIGHT_LIFT := 0.10
 
 ## 地形(`terrain_field.gd`)の置き場所と、メッシュの粗さ(セル何個おきに頂点を置くか。1 = 10 m 間隔)。
 ## JP: データが無ければ、地形なし(今までの平らな陸)。データは PLATEAU 由来で、リポジトリに入れない(user:// に置く)。
-## 地形を使うか。既定は使わない(歩行・ビークルの物理は平らな床のままなので、colony.tscn では地形を出さない)。飛行の場面(f16.tscn)だけ true。
+## 地形を使うか。既定は使わない。屋外(colony.tscn)と飛行(f16.tscn)の場面が true。地形があれば、ロボット・ビークルは、見えている地面の上を歩く・走る
+## (`ColonyPhysics.terrain`。`register_physics`)。屋内の場面の窓の外の景色(`indoor_scene.gd`)も true(物理には登録しない)。
 @export var use_terrain := false
-@export var terrain_dir := "user://terrain/okutama"
+## 地形の置き場所(この下の、meta.json があるフォルダを、すべて読む。meta.json の sector で、陸のセクタが決まる)。
+@export var terrain_dir := "user://terrain"
+## 読む地形のフォルダ名(空なら、terrain_dir の下のすべて)。計測・検査で、一部の地形だけを読むときに使う。
+@export var terrain_names := PackedStringArray()
 @export var terrain_step := 3
+## 地形を `ColonyPhysics.terrain` に登録するか(ロボット・ビークルが地形の上を歩く。屋外・飛行の場面)。屋内の場面の窓の外の景色では false。
+@export var register_physics := true
+## 地形に航空写真(`photo.webp`。あれば)を貼るか。写真のない所(α = 0)は頂点色のまま。
+@export var use_terrain_photo := true
 
-## 読み込んだ地形(無ければ null)。飛行の衝突判定が、地面の高さに使う。
+## 読み込んだ地形(`terrain_set.gd`。1 枚も無ければ null)。飛行の衝突判定が、地面の高さに使う。
 var terrain = null
 
 var _window_material: StandardMaterial3D
@@ -67,16 +75,98 @@ var _light_material: StandardMaterial3D
 
 func _ready() -> void:
 	if use_terrain:
-		var field = TerrainFieldScript.new()
-		terrain = field if field.load(terrain_dir) else null
+		var set = TerrainSetScript.new()
+		terrain = set if set.load_base(terrain_dir, terrain_names) else null
+		if terrain != null:
+			for f in terrain.fields:
+				var nodes: Array = TerrainMeshScript.nodes_for(f, terrain_step)
+				f.set_mesh_nodes(nodes[0], nodes[1])
+			if register_physics:
+				ColonyPhysics.terrain = terrain
 	_build_sectors()
+	_build_end_caps()
 	_scatter_patches()
 	_scatter_lights()
 
 
+func _exit_tree() -> void:
+	if register_physics and ColonyPhysics.terrain != null and ColonyPhysics.terrain == terrain:
+		ColonyPhysics.terrain = null
+
+
 ## セクタ index が、地形で置き換えたセクタか。畑・街灯・道などの小物は、そこには置かない。
 func _is_terrain_sector(index: int) -> bool:
-	return terrain != null and index == terrain.sector
+	return terrain != null and terrain.has_sector(index)
+
+
+# --- 両端の壁(エンドキャップ) ---------------------------------------------
+
+## 円筒の両端(x = ±LENGTH/2)の壁の色分け(ユーザー指定 2026-11-05)。高度(床からの高さ)で、
+## 森林限界(中国地方の大山で 1300 m)までを森の緑、それより上を岩肌の茶色、2500 m 以上を、もとの灰色(コロニーの構造体・ベイブロック)にする。
+const FOREST_LINE_ALTITUDE := 1300.0
+const STRUCTURE_ALTITUDE := 2500.0
+const END_FOREST_COLOR := Color(0.17, 0.35, 0.19)
+const END_ROCK_COLOR := Color(0.44, 0.34, 0.25)
+const END_STRUCTURE_COLOR := Color(0.55, 0.56, 0.58)
+## 端の壁の円周の分割数。
+const END_CAP_SEGMENTS := 180
+## 端の壁を、端(x = ±LENGTH/2。飛行の衝突の位置。地形のスカートもここ)から、外へずらす距離(m)。同じ面に重ねると z ファイティングが出る。
+const END_CAP_OFFSET := 1.0
+
+
+## 両端の壁を作る。衝突(`f16_flight.gd` の "end_wall"。x = ±LENGTH/2)の 1 m 外(地形のスカートと重ならない)。内側から見て表になる(法線は円筒の内側向き)。
+func _build_end_caps() -> void:
+	for sign_x: float in [-1.0, 1.0]:
+		var mesh_instance := MeshInstance3D.new()
+		mesh_instance.name = "EndCap%s" % ("Plus" if sign_x > 0.0 else "Minus")
+		mesh_instance.mesh = _end_cap_mesh(sign_x * (ColonyPhysics.LENGTH * 0.5 + END_CAP_OFFSET), -sign_x)
+		var material := StandardMaterial3D.new()
+		material.vertex_color_use_as_albedo = true
+		material.roughness = 1.0
+		material.cull_mode = BaseMaterial3D.CULL_DISABLED
+		mesh_instance.material_override = material
+		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mesh_instance)
+
+
+## x の位置の円盤。リングの高度と色(同じ高度のリングを 2 本重ねて、境目をはっきりさせる): 床(+1 m 余裕)・森林限界・岩肌の始まり・構造体の始まり・軸。
+func _end_cap_mesh(x: float, normal_x: float) -> ArrayMesh:
+	var radius := ColonyPhysics.RADIUS
+	var rings := [
+		[radius + 1.0, END_FOREST_COLOR],
+		[radius - FOREST_LINE_ALTITUDE, END_FOREST_COLOR],
+		[radius - FOREST_LINE_ALTITUDE, END_ROCK_COLOR],
+		[radius - STRUCTURE_ALTITUDE, END_ROCK_COLOR],
+		[radius - STRUCTURE_ALTITUDE, END_STRUCTURE_COLOR],
+		[0.0, END_STRUCTURE_COLOR],
+	]
+	var vertices := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	for ring in rings:
+		for i in END_CAP_SEGMENTS + 1:
+			var a := TAU * float(i) / float(END_CAP_SEGMENTS)
+			vertices.append(Vector3(x, -sin(a) * float(ring[0]), -cos(a) * float(ring[0])))
+			normals.append(Vector3(normal_x, 0.0, 0.0))
+			colors.append(ring[1])
+	var indices := PackedInt32Array()
+	var row := END_CAP_SEGMENTS + 1
+	for r in rings.size() - 1:
+		for i in END_CAP_SEGMENTS:
+			var v0 := r * row + i
+			var v1 := v0 + 1
+			var v2 := v0 + row
+			var v3 := v2 + 1
+			indices.append_array(PackedInt32Array([v0, v1, v2, v1, v3, v2]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
 # --- 内壁本体 -------------------------------------------------------------
@@ -86,12 +176,18 @@ func _build_sectors() -> void:
 		var is_land: bool = index in LAND_SECTORS
 		var mesh_instance := MeshInstance3D.new()
 		mesh_instance.name = ("Land%d" % index) if is_land else ("Window%d" % index)
-		if terrain != null and is_land and index == terrain.sector:
+		if is_land and _is_terrain_sector(index):
 			# JP: 地形のある陸は、高さの表から作る。地形のない所は、今までの陸と同じ色にする
-			mesh_instance.mesh = TerrainMeshScript.build(terrain, terrain_step, func(deg: float, axial: float) -> Color: return _surface_color(deg, axial, true))
+			mesh_instance.mesh = TerrainMeshScript.build(terrain.field_for_sector(index), terrain_step, func(deg: float, axial: float) -> Color: return _surface_color(deg, axial, true))
 		else:
 			mesh_instance.mesh = _build_sector_mesh(index, is_land)
-		mesh_instance.material_override = _land_material() if is_land else _make_window_material()
+		var photo: Image = null
+		if use_terrain_photo and is_land and _is_terrain_sector(index):
+			photo = terrain.field_for_sector(index).load_photo()
+		if photo != null:
+			mesh_instance.material_override = _terrain_photo_material(photo)
+		else:
+			mesh_instance.material_override = _land_material() if is_land else _make_window_material()
 		# JP: 内壁は自分自身に影を落とす意味がないうえ、30km 先まで影を計算させたくない。
 		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mesh_instance)
@@ -154,6 +250,22 @@ func _surface_color(deg: float, axial: float, is_land: bool) -> Color:
 	# 実際の色はミラーの構造と河の構造(水深・流れ・向こうに透ける採光窓)で決まるので、
 	# 詰めるのは今後の課題(元プロジェクトの SPEC.md 9章)。
 	return Color(0.35, 0.60, 0.88).lerp(Color(0.55, 0.78, 0.97), n)
+
+
+## 航空写真つきの地形のマテリアル。写真(α > 0)は写真の色、写真のない所(α = 0)は頂点色。速度と軽さ重視で、テクスチャは 1 枚・1 回の引きだけ。
+## テクスチャは、α = 0 の所の RGB を、最も近い写真の色で広げてある(`tools/gsi/photo_bake.py` の dilate)。そのため `mix(頂点色, 写真, α)` で重ねると、
+## フィルタ・ミップマップで α が中間になる縁でも、暗い縁取りが出ない(RGB を 0 にしてあると、縁が暗くなる)。
+const PHOTO_SHADER_CODE := "shader_type spatial;\nuniform sampler2D photo : source_color, filter_linear_mipmap, repeat_disable;\nvoid fragment() {\n\tvec4 p = texture(photo, UV);\n\tALBEDO = mix(COLOR.rgb, p.rgb, p.a);\n\tROUGHNESS = 0.95;\n}\n"
+
+
+func _terrain_photo_material(photo: Image) -> ShaderMaterial:
+	photo.generate_mipmaps()
+	var shader := Shader.new()
+	shader.code = PHOTO_SHADER_CODE
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	material.set_shader_parameter("photo", ImageTexture.create_from_image(photo))
+	return material
 
 
 func _land_material() -> StandardMaterial3D:
