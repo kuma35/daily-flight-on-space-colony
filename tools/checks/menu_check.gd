@@ -65,6 +65,15 @@ func _check_toggles() -> void:
 	menu.message_check.button_pressed = false
 	print("  両方 OFF にした → 操作説明=%s メッセージ=%s (どちらも false が期待)" % [
 		help.visible, guide.visible])
+	var ui: Node = root.get_node("UiState")
+	var saved_lights: bool = ui.building_lights
+	var path_before: String = ui.cfg_path
+	ui.cfg_path = "user://menu_check_ui.cfg"          # 実際の ui.cfg を書き換えない
+	menu.lights_check.button_pressed = false
+	print("  建物の灯りを OFF にした → UiState.building_lights=%s (false が期待)" % ui.building_lights)
+	menu.lights_check.button_pressed = saved_lights
+	ui.cfg_path = path_before
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://menu_check_ui.cfg"))
 	menu.message_check.button_pressed = true
 	print("  メッセージだけ ON に戻した → 操作説明=%s メッセージ=%s" % [
 		help.visible, guide.visible])

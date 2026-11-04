@@ -13,12 +13,14 @@
 hud_color_preset=2
 hud_units=0
 airbrake_button=4
+building_lights=true
 ```
 
 | キー | 型 | 範囲 | 既定 | 意味 |
 |---|---|---|---|---|
 | `hud_color_preset` | int | 0〜2 | 0 | F-16 の HUD の色。0 = 緑、1 = アンバー、2 = 赤(`HudF16.ColorPreset` の GREEN / AMBER / RED。CUSTOM(3)は保存しない) |
 | `hud_units` | int | 0〜1 | 0 | F-16 の HUD の速度・高度の単位(2026-11-03)。0 = ノット(kt)・フィート(ft)(実機と同じ)、1 = km/h・メートル(m)(`HudF16.Units` の IMPERIAL / METRIC)。メニュー(☰)「HUD の単位」で切り替え。速度・高度テープの下に、主単位と括弧の中に別の単位の値を出す(`kt(432km/h)` `ft(300m)` / `km/h(233kt)` `m(984ft)`) |
+| `building_lights` | bool | true / false | true | 夜の建物の灯り(自己発光)(2026-11-05)。メニュー(☰)「建物の灯り(夜)」で切り替え。false のときは発光なし(昼と同じ見た目) |
 | `airbrake_button` | int | 0〜6 | 4 | エアブレーキのジョイスティックのボタン番号(`InputActions.set_airbrake_button`)。範囲 0〜6 はユーザー指定。キーは `H` 固定で、ここでは変えない |
 
 - ファイルが無い・キーが無いときは既定値。範囲外の値は範囲内へ丸

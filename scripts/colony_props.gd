@@ -35,6 +35,7 @@ const RAILING_THICKNESS := 0.35
 
 const Collision = preload("res://scripts/colony_collision.gd")
 const TerrainBuildingsScript = preload("res://scripts/terrain_buildings.gd")
+const BuildingGroundScript = preload("res://scripts/building_ground.gd")
 
 ## 地形のセクタの建物を、軸方向にこの長さ(m)ごとの塊(MultiMesh)に分ける(視錐台カリングのため)。
 const TERRAIN_BUILDING_CHUNK := 3000.0
@@ -60,6 +61,7 @@ var _home_roof_material: StandardMaterial3D
 var _road_material: StandardMaterial3D
 var _deck_material: StandardMaterial3D
 var _railing_material: StandardMaterial3D
+var _ground = null                      # 建物の屋根(building_ground.gd)。地形の建物を作ったときだけ
 
 
 func _ready() -> void:
@@ -70,6 +72,11 @@ func _ready() -> void:
 		_build_home()
 		_build_district()
 	_build_terrain_buildings()
+
+
+func _exit_tree() -> void:
+	if _ground != null and ColonyPhysics.buildings == _ground:
+		ColonyPhysics.buildings = null
 
 
 func _make_materials() -> void:
@@ -195,6 +202,7 @@ func _box(
 ## 地形のセクタの建物(アクセント。SPECS/terrain-godot.md の D3)。地形のセクタごとに、`<その地形のフォルダ>/buildings.f32` が
 ## あるときだけ置く。見た目は単位の箱の MultiMesh(軸方向の塊ごと。影なし)、判定は既存の箱(append_building)。
 func _build_terrain_buildings() -> void:
+	_ground = BuildingGroundScript.new()
 	_terrain_building_material = StandardMaterial3D.new()
 	_terrain_building_material.albedo_color = TERRAIN_BUILDING_COLOR
 	_terrain_building_material.roughness = 0.85
@@ -209,6 +217,10 @@ func _build_terrain_buildings() -> void:
 	add_child(root)
 	for field in set.fields:
 		_build_field_buildings(root, field)
+	# JP: 屋根をロボット・ビークルの地面にする(物理に登録する場面だけ。屋内の窓の外の景色は登録しない)
+	var shell: Node = get_parent().get_node_or_null("ColonyShell")
+	if shell != null and shell.get("register_physics") == true and _ground.count() > 0:
+		ColonyPhysics.buildings = _ground
 
 
 func _build_field_buildings(root: Node3D, field) -> void:
@@ -240,6 +252,7 @@ func _build_field_buildings(root: Node3D, field) -> void:
 			var basis := Basis(p.right * float(p.width), up * (h + sink), p.depth_dir * float(p.depth))
 			mm.set_instance_transform(n, Transform3D(basis, p.base + up * ((h - sink) * 0.5)))
 			Collision.append_building(colliders, p.base, up, p.right, p.width, p.depth, h)
+			_ground.add(p.base, up, p.right, p.width, p.depth, h)
 		var node := MultiMeshInstance3D.new()
 		node.name = "Sector%d_Chunk%d" % [field.sector, key]
 		node.multimesh = mm
@@ -255,7 +268,9 @@ const BUILDING_GLOW_MAX := 0.6
 
 func set_building_glow(level: float) -> void:
 	if _terrain_building_material != null:
-		_terrain_building_material.emission_energy_multiplier = clampf(level, 0.0, 1.0) * BUILDING_GLOW_MAX
+		# JP: 灯りを OFF にしているときは、発光なし(昼と同じ。従前どおり)
+		var on: bool = UiState.building_lights
+		_terrain_building_material.emission_energy_multiplier = clampf(level, 0.0, 1.0) * BUILDING_GLOW_MAX if on else 0.0
 
 
 ## ColonyShell が読み込んだ地形(`terrain_set.gd`)。無ければ null。

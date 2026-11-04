@@ -124,7 +124,12 @@ func _snap_to_shell(body: CharacterBody3D) -> void:
 func _place_player_beside_vehicle() -> void:
 	var side := vehicle.global_transform.basis.x.normalized()
 	var pos := vehicle.global_position + side * DISMOUNT_OFFSET
-	player.global_position = ColonyPhysics.surface_position(
-		ColonyPhysics.angle_deg_at(pos), pos.x, ColonyPhysics.ground_height_at(pos)
-	)
+	var h := ColonyPhysics.ground_height_at(pos)
+	# JP: 横が建物の壁なら、屋根の上(最大数十 m 上)へ飛ばさず、ビークルのいる場所に降りる
+	if h > ColonyPhysics.ground_height_at(vehicle.global_position) + 3.0:
+		pos = vehicle.global_position
+		h = ColonyPhysics.ground_height_at(pos)
+	player.global_position = ColonyPhysics.surface_position(ColonyPhysics.angle_deg_at(pos), pos.x, h)
+	# JP: 前に歩いていた位置の記録を捨てる(置いた位置を、崖への一歩と誤判定して引き戻さないため)
+	player.remove_meta(&"_shell_prev_pos")
 	player.velocity = Vector3.ZERO

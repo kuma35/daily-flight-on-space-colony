@@ -213,9 +213,9 @@ func _process_ground(delta: float, up: Vector3) -> void:
 	# JP: 車輪なので横滑りはしない。速度は常に正面方向へ揃える。
 	var target := 0.0
 	if input > 0.0:
-		target = GROUND_SPEED
+		target = GROUND_SPEED * input                  # JP: ジョイスティックは倒した量に比例(キーは ±1)
 	elif input < 0.0:
-		target = -GROUND_BACK_SPEED
+		target = GROUND_BACK_SPEED * input
 	along = move_toward(along, target, GROUND_ACCEL * delta)
 
 	velocity = forward * along + up * vertical
@@ -262,19 +262,10 @@ func _process_drone(delta: float, up: Vector3) -> void:
 # --- 共通 -----------------------------------------------------------------
 
 func _turn(delta: float, speed_deg: float) -> void:
-	var turn := 0.0
-	if InputActions.pressed(&"turn_left"):
-		turn += 1.0
-	if InputActions.pressed(&"turn_right"):
-		turn -= 1.0
+	var turn := InputActions.turn_axis()
 	if turn != 0.0:
 		rotate_object_local(Vector3.UP, turn * deg_to_rad(speed_deg) * delta)
 
 
 func _forward_input() -> float:
-	var input := 0.0
-	if InputActions.pressed(&"move_forward"):
-		input += 1.0
-	if InputActions.pressed(&"move_back"):
-		input -= 1.0
-	return input
+	return InputActions.forward_axis()

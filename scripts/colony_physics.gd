@@ -45,11 +45,19 @@ const SHORE_MARGIN_DEG := 0.02
 var terrain = null
 
 
-## 位置 pos の真下の、見えている地面の高さ(m。床から)。地形が無ければ 0。
+## 建物の屋根(`building_ground.gd`。無ければ null)。`ColonyProps` が、地形の建物を作ったら登録する(屋外・飛行の場面)。
+var buildings = null
+
+
+## 位置 pos の真下の、見えている地面の高さ(m。床から)。地形も建物も無ければ 0。
 ## JP: ロボット・ビークルは、この高さより下へ潜らない(`constrain_to_shell`)。描画メッシュの面(節の補間)と、10 m の表の補間の高いほう
-## (`TerrainField.surface_altitude`)なので、見える地面にめり込まない。
+## (`TerrainField.surface_altitude`)と、**建物の屋根の高さ**(足跡の中。壁にぶつかると崖と同じ扱いで止まり、屋根の上には着陸・移動できる)の、
+## 最も高いもの。なので、見える地面・建物にめり込まない。
 func ground_height_at(pos: Vector3) -> float:
-	return terrain.surface_at(pos) if terrain != null else 0.0
+	var h: float = terrain.surface_at(pos) if terrain != null else 0.0
+	if buildings != null:
+		h = maxf(h, buildings.roof_altitude_at(pos))
+	return h
 
 
 ## 位置 pos の、地面からの高さ(m)。地形の上でも、足元からの高さになる。

@@ -76,6 +76,17 @@ const JOY_BINDINGS := {
 	&"joy_slider_down": [JOY_AXIS_THROTTLE, 1.0],
 	&"joy_slider_up": [JOY_AXIS_THROTTLE, -1.0],
 }
+## ジョイスティックのボタン(ロボット・ビークルの操作)。アクション名 -> ボタン番号。**機種で番号が違う**ので、手元の機種に合わせて、ここだけ直す
+## (確認は tools/joystick_probe.gd)。既定は Saitek Cyborg V.1 の、トリガー(0)から順に。エアブレーキ(F-16 専用)は別(UiState、既定 4)。
+## 歩行・ドローンの前後・旋回は、ボタンでなく軸(下の `forward_axis` / `turn_axis`。JOY_AXIS_PITCH / JOY_AXIS_ROLL)で行う。
+const JOY_BUTTONS := {
+	&"ascend": 0,
+	&"descend": 1,
+	&"boost": 2,
+	&"swap_vehicle": 3,
+	&"toggle_flight_mode": 5,
+	&"board_f16": 6,
+}
 ## 見回しの HAT スイッチ。Godot が SDL の割り当てで HAT を十字キーのボタンにする(Saitek Cyborg V.1 で確認:
 ## ボタン 11 = 上、12 = 下、13 = 左、14 = 右。2026-11-01 に joystick_probe.gd で確認、実機の向きも確認済み)。
 ## 軸(4・5 など)には割り当てない: 他の機器の軸(トーブレーキ・トリガー)に反応して視線が張り付くため。軸で届く機種が出たら、そのとき足す。
@@ -109,6 +120,11 @@ func register() -> void:
 			var event := InputEventKey.new()
 			event.physical_keycode = keycode
 			InputMap.action_add_event(action, event)
+	for action in JOY_BUTTONS:
+		var pad := InputEventJoypadButton.new()
+		pad.device = JOY_DEVICE
+		pad.button_index = JOY_BUTTONS[action] as JoyButton
+		InputMap.action_add_event(action, pad)
 	for action in JOY_LOOK_BUTTONS:
 		if InputMap.has_action(action):
 			InputMap.erase_action(action)
@@ -160,3 +176,18 @@ func joy_axis(negative: StringName, positive: StringName) -> float:
 	if not UiState.accepts_input():
 		return 0.0
 	return Input.get_action_strength(positive) - Input.get_action_strength(negative)
+
+
+## ロボット・ビークルの前後の入力(−1〜+1。+ が前進)。キー(矢印)は ±1、ジョイスティックは軸の倒し具合(アナログ)。
+## JP: 操縦桿を前に倒す(joy_push)= 前進、手前に引く(joy_pull)= 後退。両方あるときは、絶対値の大きいほう。
+func forward_axis() -> float:
+	return _merge(float(pressed(&"move_forward")) - float(pressed(&"move_back")), joy_axis(&"joy_pull", &"joy_push"))
+
+
+## ロボット・ビークルの旋回の入力(−1〜+1。+ が左)。キー(矢印)は ±1、ジョイスティックは軸の倒し具合(アナログ)。
+func turn_axis() -> float:
+	return _merge(float(pressed(&"turn_left")) - float(pressed(&"turn_right")), joy_axis(&"joy_right", &"joy_left"))
+
+
+func _merge(key: float, stick: float) -> float:
+	return key if absf(key) >= absf(stick) else stick

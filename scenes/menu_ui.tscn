@@ -40,6 +40,10 @@ text = "操作説明を表示"
 button_pressed = true
 text = "メッセージを表示"
 
+[node name="LightsCheck" type="CheckBox" parent="Panel/Margin/Items"]
+button_pressed = true
+text = "建物の灯り(夜)"
+
 [node name="HudColorRow" type="HBoxContainer" parent="Panel/Margin/Items"]
 
 [node name="HudColorLabel" type="Label" parent="Panel/Margin/Items/HudColorRow"]

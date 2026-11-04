@@ -47,6 +47,39 @@ func _process(_delta: float) -> bool:
 	_expect("遊び(0.12)の内側は 0", actions.joy_axis(&"joy_push", &"joy_pull"), 0.0)
 	_send_axis(actions.JOY_AXIS_PITCH, 0.0)
 
+	# JP: ロボット・ビークルのジョイスティック: 前後・旋回はアナログ(軸の倒し具合)、ボタンはアクションに届く
+	_send_axis(actions.JOY_AXIS_PITCH, -0.6)              # 前に倒す = 前進
+	_expect("スティックを前へ 0.6: forward_axis が約 0.55(遊びを除いた分)", absf(actions.forward_axis() - 0.545) < 0.05, true)
+	_send_axis(actions.JOY_AXIS_PITCH, 0.9)               # 手前に引く = 後退
+	_expect("スティックを手前へ 0.9: forward_axis が負", actions.forward_axis() < -0.8, true)
+	_send_axis(actions.JOY_AXIS_PITCH, 0.0)
+	_send_axis(actions.JOY_AXIS_ROLL, -0.5)               # 左に倒す = 左旋回(+)
+	_expect("スティックを左へ 0.5: turn_axis が正", actions.turn_axis() > 0.4, true)
+	_send_axis(actions.JOY_AXIS_ROLL, 0.7)
+	_expect("スティックを右へ 0.7: turn_axis が負", actions.turn_axis() < -0.6, true)
+	_send_axis(actions.JOY_AXIS_ROLL, 0.0)
+	_send(KEY_UP, true)
+	_expect("矢印キー(前)は forward_axis = 1", actions.forward_axis(), 1.0)
+	_send(KEY_UP, false)
+	_expect("何も押さなければ forward_axis / turn_axis は 0", actions.forward_axis() == 0.0 and actions.turn_axis() == 0.0, true)
+	for action in actions.JOY_BUTTONS:
+		var has_button := false
+		for event in InputMap.action_get_events(action):
+			if event is InputEventJoypadButton and event.button_index == actions.JOY_BUTTONS[action]:
+				has_button = true
+		_expect("%s にジョイスティックのボタン %d がある" % [action, actions.JOY_BUTTONS[action]], has_button, true)
+	var pad := InputEventJoypadButton.new()
+	pad.button_index = actions.JOY_BUTTONS[&"ascend"] as JoyButton
+	pad.pressed = true
+	Input.parse_input_event(pad)
+	Input.flush_buffered_events()
+	_expect("ボタン(ascend)を押すと pressed()", actions.pressed(&"ascend"), true)
+	var release := InputEventJoypadButton.new()
+	release.button_index = pad.button_index
+	release.pressed = false
+	Input.parse_input_event(release)
+	Input.flush_buffered_events()
+
 	# JP: 物理キーだけで登録したアクションは修飾キーを無視する(旧コードの physical_keycode 判定と同じ)。
 	# Ctrl+W でも look_down が押された扱いになる。意図した挙動なので、変わったら気づけるよう固定しておく。
 	var ctrl_w := InputEventKey.new()
@@ -113,6 +146,16 @@ func _process(_delta: float) -> bool:
 	cfg.save("user://ui_check.cfg")
 	ui._ready()
 	_expect("保存された範囲外(-3)は 0 に丸める", ui.hud_units, 0)
+	# 建物の灯り: 既定 ON、保存して読み直せる、OFF の保存も読める
+	_expect("建物の灯りの既定は ON", ui.building_lights, true)
+	cfg.set_value("ui", "building_lights", false)
+	cfg.save("user://ui_check.cfg")
+	ui._ready()
+	_expect("保存された OFF を読む", ui.building_lights, false)
+	ui.set_building_lights(true)
+	var saved := ConfigFile.new()
+	saved.load("user://ui_check.cfg")
+	_expect("ON に戻すと保存される", saved.get_value("ui", "building_lights", false), true)
 	# ラベルの文字列
 	hud.units = hud.Units.IMPERIAL
 	_expect("速度のラベル(kt)", hud.speed_unit_text(), "kt(360km/h)")

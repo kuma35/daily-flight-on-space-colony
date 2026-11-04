@@ -47,6 +47,7 @@ func _process(_delta: float) -> bool:
 			_expect("F-16 の速度が開始の速度", absf((f.vel as Vector3).length() - current_scene.START_SPEED) < 1.0, true)
 			_expect("カメラが現在のカメラ", current_scene.camera.current, true)
 			_expect("建物の判定のデータが場面に渡っている", (f.colliders as PackedFloat32Array).size() > 0, true)
+			_leave_pos = f.pos
 			_key(KEY_E)
 			_advance()
 		"to_f16_again":
@@ -54,6 +55,9 @@ func _process(_delta: float) -> bool:
 				return false
 			_expect("E で屋外へ戻る", _name(), "Colony")
 			_expect("屋外ではビークルに乗って現れる", current_scene.riding, true)
+			var vp: Vector3 = current_scene.vehicle.global_position
+			# JP: 初期位置(部屋の上空)ではなく、F-16 のいた位置(軸方向 数十 m 以内。高度は地面より上へ補正されうる)
+			_expect("F-16 を降りた位置は、初期位置に戻らない(軸方向が F-16 の位置)", absf(vp.x - _leave_pos.x) < 30.0, true)
 			_expect("屋外の重力ソースがコロニー", gs.source, gs.Source.COLONY)
 			_key(KEY_B)
 			_advance()
@@ -66,6 +70,9 @@ func _process(_delta: float) -> bool:
 			quit(0 if _failed == 0 else 1)
 			return true
 	return false
+
+
+var _leave_pos := Vector3.ZERO
 
 
 func _advance() -> void:

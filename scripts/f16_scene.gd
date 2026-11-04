@@ -87,7 +87,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed(&"enter_exit"):
 		if not SceneRouter.busy:
-			SceneRouter.go_outdoor()
+			# JP: 初期位置へ戻さず、F-16 のいた位置(機首の向き)でビークルに乗り換える
+			SceneRouter.go_outdoor_at(flight.pos, flight.to_world(Vector3.RIGHT, flight.basis))
 	elif event.is_action_pressed(&"menu_escape"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseButton and event.pressed:

@@ -169,11 +169,7 @@ func _process_look(delta: float) -> void:
 ## 常に「上」に揃っているので、内壁のどこにいても足元を軸に回る。
 ## カプセル形状はこの回転で変わらないため、コリジョンへの影響はない。
 func _process_turn(delta: float) -> void:
-	var turn := 0.0
-	if InputActions.pressed(&"turn_left"):
-		turn += 1.0
-	if InputActions.pressed(&"turn_right"):
-		turn -= 1.0
+	var turn := InputActions.turn_axis()
 	if turn != 0.0:
 		rotate_object_local(Vector3.UP, turn * deg_to_rad(TURN_SPEED_DEG) * delta)
 
@@ -225,12 +221,7 @@ func _get_forward_velocity() -> Vector3:
 
 
 func _get_forward_input() -> float:
-	var input := 0.0
-	if InputActions.pressed(&"move_forward"):
-		input += 1.0
-	if InputActions.pressed(&"move_back"):
-		input -= 1.0
-	return input
+	return InputActions.forward_axis()
 
 
 func _has_move_input() -> bool:

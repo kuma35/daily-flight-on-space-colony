@@ -112,6 +112,27 @@ func go_outdoor() -> void:
 	_travel(OUTDOOR_SCENE, _spawn_outdoor)
 
 
+## 屋外へ出る(F-16 から降りるとき): 初期位置ではなく、その位置(pos。機首の向き forward)に、ビークルに乗った状態で現れる。
+## 地面・建物にめり込まないよう、高度は地面の高さ+2 m 以上にする。端の壁の中には入らない。
+func go_outdoor_at(pos: Vector3, forward: Vector3) -> void:
+	_travel(OUTDOOR_SCENE, func(scene: Node) -> void: scene.spawn_in_vehicle(outdoor_transform_at(pos, forward)))
+
+
+## go_outdoor_at の出現の変換(検査のため分けてある)。
+func outdoor_transform_at(pos: Vector3, forward: Vector3) -> Transform3D:
+	var axial := clampf(pos.x, -ColonyPhysics.LENGTH * 0.5 + 1.0, ColonyPhysics.LENGTH * 0.5 - 1.0)
+	var angle := ColonyPhysics.angle_deg_at(pos)
+	var ground_pos := ColonyPhysics.surface_position(angle, axial, 0.0)
+	var altitude := maxf(ColonyPhysics.RADIUS - ColonyPhysics.radius_at(pos), ColonyPhysics.ground_height_at(ground_pos) + 2.0)
+	var place := ColonyPhysics.surface_transform(angle, axial, altitude)
+	var up := ColonyPhysics.up_at(place.origin)
+	var fwd := forward - up * forward.dot(up)                  # 水平な成分だけ
+	if fwd.length() < 0.01:
+		return place                                           # ほぼ真上・真下を向いていたら、既定の向き
+	fwd = fwd.normalized()
+	return Transform3D(Basis(fwd.cross(up), up, -fwd).orthonormalized(), place.origin)
+
+
 ## 屋内へ入る。部屋の中に立つ。
 func go_indoor() -> void:
 	_travel(INDOOR_SCENE, _spawn_indoor)
