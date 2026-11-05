@@ -626,10 +626,20 @@ git の外)にできる。
 - 前後・旋回はスティックの軸でアナログ(`InputActions.forward_axis` /
   `turn_axis`。前に倒す = 前進、手前 = 後退、左右 = 旋回。キーと
   同時なら絶対値の大きいほう)。ビークルの地上走行は倒した量に比例。
-- ボタンは `InputActions.JOY_BUTTONS`(ascend 0 / descend 1 / boost 2 /
-  swap_vehicle 3 / toggle_flight_mode 5 / board_f16 6。Saitek Cyborg
-  V.1 向けの仮置き。機種で違うので表だけ直す)。`enter_exit`(E)に
-  ボタンは割り当てていない。
+- ボタンは `InputActions.JOY_BUTTONS`(swap_vehicle 3 / ascend 4 /
+  descend 5。Saitek Cyborg V.1 向けの仮置き。機種で違うので表だけ
+  直す)。ユーザー指示(2026-11-06): 0・1 は F-16 のガン・ミサイル用
+  に空ける。ブーストのボタンは無し(速さはスティックの前後の量。
+  キーは Shift)。飛行モード切替(F)・F-16 へ乗る(B)・
+  `enter_exit`(E)はキーボードのみ。レバー(軸 2)・ひねり(軸 3)は
+  使わない。
+- 見回しは HAT(`JOY_LOOK_BUTTONS`)。**ロボット・ビークルとも** F-16
+  と同じ挙動(2026-11-06 ユーザー指示): 倒した向きに左右・上下 90° を
+  目標に 400°/s(`LOOK_RATE_DEG`。F-16 の `LOOK_RATE`)で近づき、HAT
+  が中立に戻ったら正面へ戻る(`_hat_look`)。HAT を使っている間と戻る
+  までの間は、キー A D S W の連続回転とマウスの見回しは、その間は効かない(目標へ引き戻される。約 0.23 秒)。上下の目標は 3 人称カメラ(SpringArm)が地面に潜らないよう 80°(`PITCH_LIMIT_DEG`)まで。メニュー中は止まる。
+  じっくり見る用途は、3 人称視点のマウスで行う(HAT は素早く見る用。
+  F-16 も機体を実装したら同様になる想定)。
 - 起動時にウィンドウを最大化(`project.godot` の
   `display/window/size/mode=2`)。
 

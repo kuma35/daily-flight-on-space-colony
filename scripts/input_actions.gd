@@ -77,15 +77,12 @@ const JOY_BINDINGS := {
 	&"joy_slider_up": [JOY_AXIS_THROTTLE, -1.0],
 }
 ## ジョイスティックのボタン(ロボット・ビークルの操作)。アクション名 -> ボタン番号。**機種で番号が違う**ので、手元の機種に合わせて、ここだけ直す
-## (確認は tools/joystick_probe.gd)。既定は Saitek Cyborg V.1 の、トリガー(0)から順に。エアブレーキ(F-16 専用)は別(UiState、既定 4)。
+## (確認は tools/joystick_probe.gd)。既定は Saitek Cyborg V.1(3 = 刻印4、4 = 刻印5、5 = 刻印6。0・1 は F-16 のガン・ミサイル用に空け)。エアブレーキ(F-16 専用)は別(UiState、既定 4)。
 ## 歩行・ドローンの前後・旋回は、ボタンでなく軸(下の `forward_axis` / `turn_axis`。JOY_AXIS_PITCH / JOY_AXIS_ROLL)で行う。
 const JOY_BUTTONS := {
-	&"ascend": 0,
-	&"descend": 1,
-	&"boost": 2,
 	&"swap_vehicle": 3,
-	&"toggle_flight_mode": 5,
-	&"board_f16": 6,
+	&"ascend": 4,
+	&"descend": 5,
 }
 ## 見回しの HAT スイッチ。Godot が SDL の割り当てで HAT を十字キーのボタンにする(Saitek Cyborg V.1 で確認:
 ## ボタン 11 = 上、12 = 下、13 = 左、14 = 右。2026-11-01 に joystick_probe.gd で確認、実機の向きも確認済み)。

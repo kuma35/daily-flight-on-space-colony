@@ -24,6 +24,9 @@ const PITCH_LIMIT_DEG := 80.0
 ## マウスと同じことをキーでもできるようにしてある。メニューを開くと
 ## マウスカーソルが出てしまうので、キーだけで見回せると都合がよい。
 const LOOK_SPEED_DEG := 90.0
+## ジョイスティックの HAT で首を振れる左右・上下の限界(度)と、視線が動く速さ(度/秒)。F-16(f16_scene.gd)と同じ。ただし上下は、3 人称カメラ(SpringArm)が地面に潜らないよう PITCH_LIMIT_DEG まで。
+const HAT_LOOK_MAX_DEG := 90.0
+const LOOK_RATE_DEG := 400.0
 ## スペース押下中の上向き加速度(m/s^2)。重力に打ち勝つ必要があるので 9.8 より大きくする。
 const JUMP_ACCEL := 16.0
 ## スペースで得られる上昇速度の上限(m/s)。
@@ -44,6 +47,7 @@ var is_first_person := false
 var on_ground := false
 ## 操縦の対象か。ビークルに乗り換えている間は false になる。
 var active := true
+var _hat_look := false    # HAT で見回し中(中立に戻って正面に着くまで true)
 ## 一人称時に描画を切る頭部まわりのメッシュ(視界を塞ぐため)。
 var _head_meshes: Array[MeshInstance3D] = []
 
@@ -155,6 +159,22 @@ func _process_look(delta: float) -> void:
 		pan += 1.0
 	if InputActions.pressed(&"look_right"):
 		pan -= 1.0
+	# JP: HAT(十字キーのボタン)は F-16 と同じ挙動: 倒した向きに左右・上下 90° を目標にして LOOK_RATE の速さで近づき、
+	# 中立に戻したら正面へ戻る。HAT を使っている間と戻るまでの間は、キー(A D S W)の連続回転は働かない。
+	var hat_x := InputActions.joy_axis(&"joy_look_left", &"joy_look_right")
+	var hat_y := InputActions.joy_axis(&"joy_look_down", &"joy_look_up")
+	if hat_x != 0.0 or hat_y != 0.0:
+		_hat_look = true
+	if _hat_look:
+		if not UiState.accepts_input():
+			return                      # JP: メニュー中は視線もそのまま止める(F-16 と同じ)
+		var yaw := move_toward(rad_to_deg(camera_rig.rotation.y), -hat_x * HAT_LOOK_MAX_DEG, LOOK_RATE_DEG * delta)
+		var pit := move_toward(rad_to_deg(pitch_pivot.rotation.x), hat_y * minf(HAT_LOOK_MAX_DEG, PITCH_LIMIT_DEG), LOOK_RATE_DEG * delta)
+		camera_rig.rotation.y = deg_to_rad(yaw)
+		pitch_pivot.rotation.x = deg_to_rad(pit)
+		if hat_x == 0.0 and hat_y == 0.0 and yaw == 0.0 and pit == 0.0:
+			_hat_look = false
+		return
 	if pan != 0.0:
 		camera_rig.rotate_y(pan * deg_to_rad(LOOK_SPEED_DEG) * delta)
 	if tilt != 0.0:
