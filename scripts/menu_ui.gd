@@ -30,6 +30,7 @@ func _ready() -> void:
 	game_mode_option.item_selected.connect(UiState.set_game_mode)
 	hud_color_option.item_selected.connect(UiState.set_hud_color_preset)
 	hud_units_option.item_selected.connect(UiState.set_hud_units)
+	airbrake_spin.tooltip_text = "0 はガン、1 はミサイルのボタン。0・1 にすると、撃つとエアブレーキも開く"
 	airbrake_spin.value_changed.connect(func(v: float) -> void: UiState.set_airbrake_button(int(v)))
 	reset_button.pressed.connect(_on_reset)
 	quit_button.pressed.connect(_on_quit)

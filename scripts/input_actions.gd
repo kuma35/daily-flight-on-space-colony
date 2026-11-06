@@ -31,6 +31,12 @@ const BINDINGS := {
 	&"pedal_right": [KEY_X],
 	&"throttle_up": [KEY_PAGEUP],
 	&"throttle_down": [KEY_PAGEDOWN],
+	# 武器(F-16)。ガン = Space(トリガー)、ミサイル = Shift(刻印2)。ロボット・ビークルの上昇・ブーストと同じキーだが、場面が別
+	&"fire_gun": [KEY_SPACE],
+	&"fire_missile": [KEY_SHIFT],
+	# 開発用: 被弾のダメージ表示を試す(F9 = 銃弾 10 発ぶん = 10 %、F10 = ミサイル 1 発ぶん = 30 %)。敵機が入るまでの代わり
+	&"debug_hit_gun": [KEY_F9],
+	&"debug_hit_missile": [KEY_F10],
 	# エアブレーキ: 押している間だけ ON(開度は固定)(ジョイスティックのボタンは既定 JOY_BUTTON_AIRBRAKE、メニューで変更)
 	&"airbrake": [KEY_H],
 	# 視点を動かす(機体は動かさない)。W は見下ろし、S は仰ぎ見る
@@ -76,10 +82,12 @@ const JOY_BINDINGS := {
 	&"joy_slider_down": [JOY_AXIS_THROTTLE, 1.0],
 	&"joy_slider_up": [JOY_AXIS_THROTTLE, -1.0],
 }
-## ジョイスティックのボタン(ロボット・ビークルの操作)。アクション名 -> ボタン番号。**機種で番号が違う**ので、手元の機種に合わせて、ここだけ直す
-## (確認は tools/joystick_probe.gd)。既定は Saitek Cyborg V.1(3 = 刻印4、4 = 刻印5、5 = 刻印6。0・1 は F-16 のガン・ミサイル用に空け)。エアブレーキ(F-16 専用)は別(UiState、既定 4)。
+## ジョイスティックのボタン(ロボット・ビークルの操作と、F-16 の武器)。アクション名 -> ボタン番号。**機種で番号が違う**ので、手元の機種に合わせて、ここだけ直す
+## (確認は tools/joystick_probe.gd)。既定は Saitek Cyborg V.1(3 = 刻印4、4 = 刻印5、5 = 刻印6。0 = トリガー(ガン)、1 = 刻印2(ミサイル))。エアブレーキ(F-16 専用)は別(UiState、既定 4)。
 ## 歩行・ドローンの前後・旋回は、ボタンでなく軸(下の `forward_axis` / `turn_axis`。JOY_AXIS_PITCH / JOY_AXIS_ROLL)で行う。
 const JOY_BUTTONS := {
+	&"fire_gun": 0,
+	&"fire_missile": 1,
 	&"swap_vehicle": 3,
 	&"ascend": 4,
 	&"descend": 5,

@@ -9,6 +9,7 @@ extends Node3D
 const Flight = preload("res://scripts/f16_flight.gd")
 const FCS = preload("res://scripts/f16_fcs.gd")
 const Race = preload("res://scripts/air_race.gd")
+const Weapons = preload("res://scripts/f16_weapons.gd")
 
 ## 開始の状態: 軸方向の水平飛行の釣り合い(`f16_flight_check` の軸方向。高度 200 m、V=150 m/s)。
 const START_ALTITUDE := 200.0
@@ -42,6 +43,18 @@ const FEET := 0.3048
 const RING_COLOR_NEXT := Color(1.0, 0.85, 0.1)
 const RING_COLOR_OTHER := Color(0.2, 0.8, 1.0)
 const RING_TUBE := 1.5
+## 射撃練習のバルーン: 数、出発点からの最初の距離(m)と間隔(m)、半径(m)、耐久(弾の数。ガン 1 発 = 1)。
+const BALLOON_COUNT := 12
+const BALLOON_FIRST := 700.0
+const BALLOON_SPACING := 350.0
+const BALLOON_RADIUS := 6.0
+const BALLOON_HEALTH := 20.0
+## バルーンを置く、地面(地形)からの最低の高さ(m)。
+const BALLOON_CLEARANCE := 40.0
+## 被弾の演出: 赤いフラッシュの濃さと消える速さ(1/s)、暗転の秒数。
+const FLASH_ALPHA := 0.45
+const FLASH_FADE := 1.5
+const BLACKOUT_TIME := 0.4
 
 @onready var camera: Camera3D = $Camera
 @onready var hud = $HudLayer/HudF16
@@ -63,6 +76,13 @@ var race                              # AirRace(エアレースのモードの�
 var _race_nodes: Array[MeshInstance3D] = []
 var _rings_root: Node3D
 var _applied_mode := 0
+var weapons                           # F16Weapons(ガンと標的)
+var damage := 0.0                     # 被弾のダメージ(%)。挙動は変えない。100 % 以上で暗転して初期位置へ戻る
+var _balloon_nodes: Array[MeshInstance3D] = []
+var _balloons_root: Node3D
+var _flash: ColorRect
+var _black: ColorRect
+var _blackout := 0                    # 0 なし、1 暗くしている、2 明るく戻している
 # キー操作のランプ(押している間だけ目標へ動き、離すと中立へ戻る)。ジョイスティックの値と足し合わせて、操縦桿・ペダルにする
 var _key_pitch := 0.0
 var _key_roll := 0.0
@@ -87,6 +107,7 @@ func _ready() -> void:
 	hud.vertical_fov_deg = camera.fov   # HUD の画角は、カメラの視野角(縦)と同じでないと、FPM とピッチスケールが景色からずれる
 	_applied_mode = UiState.game_mode
 	UiState.changed.connect(_on_ui_changed)
+	_build_overlay()
 	reset_to_start()
 	lighting.follow(camera)
 
@@ -100,6 +121,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not SceneRouter.busy:
 			# JP: 初期位置へ戻さず、F-16 のいた位置(機首の向き)でビークルに乗り換える
 			SceneRouter.go_outdoor_at(flight.pos, flight.to_world(Vector3.RIGHT, flight.basis))
+	elif event.is_action_pressed(&"debug_hit_gun") and OS.is_debug_build():
+		take_damage(10.0 * Weapons.GUN_DAMAGE)
+	elif event.is_action_pressed(&"debug_hit_missile") and OS.is_debug_build():
+		take_damage(Weapons.MISSILE_DAMAGE)
 	elif event.is_action_pressed(&"menu_escape"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseButton and event.pressed:
@@ -173,6 +198,13 @@ func reset_to_start() -> void:
 	fcs.reset()
 	fcs.prepare(flight)
 	var start := _start_state()
+	damage = 0.0
+	_blackout = 0                         # 途中の暗転・フラッシュは解く(暗転の終わりの reset は、直後に _blackout = 2 へ進める)
+	_black.color.a = 0.0
+	_flash.color.a = 0.0
+	if weapons == null:
+		weapons = Weapons.new()
+	_setup_range(start)
 	var pos: Vector3 = ColonyPhysics.surface_position(start["angle"], start["axial"], start["altitude"])
 	var up: Vector3 = ColonyPhysics.up_at(pos)
 	var fwd := Vector3(signf(start["heading"]), 0.0, 0.0)
@@ -231,6 +263,12 @@ func _physics_process(delta: float) -> void:
 	if race != null and not flight.crashed:
 		if race.update(p_before, flight.pos) > 0:
 			_refresh_rings()
+	if not flight.crashed:
+		var nose: Vector3 = flight.to_world(Vector3.RIGHT, flight.basis)
+		var broke: int = weapons.step(delta, InputActions.pressed(&"fire_gun"), flight.pos, flight.vel, nose, ColonyPhysics, flight.terrain, flight.colliders)
+		if broke > 0:
+			_refresh_balloons()
+	weapons.advance_bullets(delta, ColonyPhysics)
 	if flight.crashed and flight.crash_reason == "ground":
 		_rest_on_ground()
 
@@ -261,6 +299,7 @@ func _update_throttle(delta: float) -> void:
 func _process(delta: float) -> void:
 	_update_look(delta)
 	_update_view()
+	_update_overlay(delta)
 
 
 ## 見回し。HAT(十字キーのボタン)とキー(A D S W)の入力を、視線の目標の角度にして、LOOK_RATE の速さで近づける。離すと正面に戻る。
@@ -311,6 +350,11 @@ func _update_view() -> void:
 	hud.stall_speed = _stall_speed(d, g)
 	hud.mode_text = "CRASH" if flight.crashed else "NAV"      # 理由は flight.crash_reason
 	hud.race_text = "RING %d/%d" % [race.passed, race.total()] if race != null else ""
+	var lines := PackedStringArray(["GUN %d DMG %d%%" % [weapons.ammo, mini(floori(damage), 100)]])
+	if not weapons.targets.is_empty():
+		lines.append("BALLOON %d/%d" % [weapons.targets.size() - weapons.alive_count(), weapons.targets.size()])
+	hud.extra_lines = lines
+	hud.bullet_deg = _bullet_angles()
 
 
 ## 失速速度 (m/s) の概算。表示用で、精度より計算の軽さを優先する(式 1 つ)。
@@ -423,3 +467,111 @@ func _refresh_rings() -> void:
 		_race_nodes[i].visible = alive
 		var mat := _race_nodes[i].material_override as StandardMaterial3D
 		mat.albedo_color = RING_COLOR_NEXT if i == nxt else RING_COLOR_OTHER
+
+
+# --- ガン・標的・被弾 -------------------------------------------------------
+
+## 射撃練習のバルーンを作り直す(射撃練習でなければ消す)。出発点の前方に、少しずつずらして並べる。
+func _setup_range(start: Dictionary) -> void:
+	for n in _balloon_nodes:
+		n.queue_free()
+	_balloon_nodes.clear()
+	weapons.targets.clear()
+	weapons.reset()
+	if UiState.game_mode != UiState.GameMode.GUNNERY:
+		return
+	if _balloons_root == null:
+		_balloons_root = Node3D.new()
+		_balloons_root.name = "Balloons"
+		add_child(_balloons_root)
+	var heading: float = float(start["heading"])
+	for k in BALLOON_COUNT:
+		var d := BALLOON_FIRST + BALLOON_SPACING * float(k)
+		var axial := float(start["axial"]) + heading * d
+		if absf(axial) > 14500.0:
+			break                                                   # 端の壁の手前まで(重ならないよう、はみ出す分は置かない)
+		var da := 1.2 * sin(float(k) * 1.7)                         # 角度のずれ(度。1° ≒ 52 m)
+		var dz := 30.0 * sin(float(k) * 2.3 + 1.0)                  # 高度のずれ(m)
+		var angle := float(start["angle"]) + da
+		var alt := float(start["altitude"]) + dz
+		if shell != null and shell.terrain != null:
+			alt = maxf(alt, shell.terrain.surface_altitude(angle, axial) + BALLOON_CLEARANCE)     # 山の中に置かない
+		alt = maxf(alt, BALLOON_CLEARANCE)
+		var pos: Vector3 = ColonyPhysics.surface_position(angle, axial, alt)
+		weapons.add_target(pos, BALLOON_RADIUS, BALLOON_HEALTH)
+		var mi := MeshInstance3D.new()
+		var sphere := SphereMesh.new()
+		sphere.radius = BALLOON_RADIUS
+		sphere.height = BALLOON_RADIUS * 2.0
+		sphere.radial_segments = 16
+		sphere.rings = 8
+		mi.mesh = sphere
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.albedo_color = Color(1.0, 0.25, 0.2)
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.position = pos
+		_balloons_root.add_child(mi)
+		_balloon_nodes.append(mi)
+
+
+func _refresh_balloons() -> void:
+	for i in _balloon_nodes.size():
+		_balloon_nodes[i].visible = weapons.targets[i]["alive"]
+
+
+## 被弾。ダメージを足し、赤くフラッシュする。100 % 以上で暗転 → 初期位置へ戻す(挙動は変えない)。
+func take_damage(percent: float) -> void:
+	damage += percent
+	_flash.color.a = FLASH_ALPHA
+	if damage >= 100.0 and _blackout == 0:
+		_blackout = 1
+
+
+## 画面全体の赤いフラッシュと暗転。HUD より手前、メニュー(layer 10)より奥。
+func _build_overlay() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 5
+	add_child(layer)
+	_flash = ColorRect.new()
+	_flash.color = Color(1.0, 0.0, 0.0, 0.0)
+	_black = ColorRect.new()
+	_black.color = Color(0.0, 0.0, 0.0, 0.0)
+	for r in [_flash, _black]:
+		r.set_anchors_preset(Control.PRESET_FULL_RECT)
+		r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		layer.add_child(r)
+
+
+func _update_overlay(delta: float) -> void:
+	_flash.color.a = move_toward(_flash.color.a, 0.0, FLASH_FADE * delta)
+	if not UiState.accepts_input():
+		return                                # メニュー中は暗転も止める(飛行が止まっているのに機体が戻らない)
+	if damage >= 100.0 and _blackout != 1:
+		_blackout = 1                         # 明るく戻している間に 100 % に達しても、もう一度暗転する
+	if _blackout == 1:
+		_black.color.a = move_toward(_black.color.a, 1.0, delta / BLACKOUT_TIME)
+		if _black.color.a >= 1.0:
+			reset_to_start()          # ダメージは 0 %、弾も満タン
+			_black.color.a = 1.0      # reset_to_start が暗転を解くので、暗いまま明るく戻す段へ
+			_blackout = 2
+	elif _blackout == 2:
+		_black.color.a = move_toward(_black.color.a, 0.0, delta / BLACKOUT_TIME)
+		if _black.color.a <= 0.0:
+			_blackout = 0
+
+
+## 飛んでいる弾の位置を、機軸(ボアサイト)からの角度(度。x = 右、y = 上)にして、HUD に渡す。機体の後ろ・すぐそばの弾は出さない。
+## JP: FPM(速度ベクトル)と同じく機体の軸に固定した角度。視線(首振り)では動かさない。
+func _bullet_angles() -> PackedVector2Array:
+	var out := PackedVector2Array()
+	if flight.crashed:
+		return out
+	var inv: Basis = flight.basis.inverse()
+	for i in weapons.bullet_pos.size():
+		var vc: Vector3 = inv * (weapons.bullet_pos[i] - flight.pos)      # 機体の座標: x = 右、y = 上、z = 後ろ
+		if vc.z > -5.0:
+			continue
+		out.append(Vector2(rad_to_deg(atan2(vc.x, -vc.z)), rad_to_deg(atan2(vc.y, -vc.z))))
+	return out

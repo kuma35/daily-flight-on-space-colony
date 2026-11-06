@@ -6,6 +6,8 @@ extends SceneTree
 ## 表のすべてのアクションが InputMap にあり、表のキーを実際に押したとき
 ## アクションとして反応すること、メニューを開いている間は pressed() が false になることを見る。
 ## 同じ物理キーを2つのアクションへ割り当てていないかも見る(意図せぬ衝突を防ぐ)。
+## ただし、場面が別で同時に使わない組は許す(F-16 の武器とロボット・ビークルの上昇・ブースト。2026-11-06 ユーザー判断)。
+const SHARED_ACROSS_SCENES := [[&"fire_gun", &"ascend"], [&"fire_missile", &"boost"]]
 
 var _failed := 0
 
@@ -17,8 +19,10 @@ func _process(_delta: float) -> bool:
 	for action in actions.BINDINGS:
 		_expect("アクション %s が登録されている" % action, InputMap.has_action(action), true)
 		for keycode in actions.BINDINGS[action]:
-			_expect("キー %s は %s だけに割り当て" % [OS.get_keycode_string(keycode), action],
-				seen.has(keycode), false)
+			var shared := seen.has(keycode) and ([seen[keycode], action] in SHARED_ACROSS_SCENES or [action, seen[keycode]] in SHARED_ACROSS_SCENES)
+			if not shared:
+				_expect("キー %s は %s だけに割り当て" % [OS.get_keycode_string(keycode), action],
+					seen.has(keycode), false)
 			seen[keycode] = action
 
 	# JP: 表のキーを押したら、そのアクションが押された扱いになる(実機と同じ経路)。
