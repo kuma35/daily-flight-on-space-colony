@@ -80,6 +80,8 @@ const MS_TO_KMH := 3.6
 @export var td_deg := Vector2.ZERO
 @export var td_range_m := 0.0
 @export var td_closure_ms := 0.0
+## 選んでいない、ほかの標的(敵機)の、機軸からの角度(度)。小さいひし形で描く。画面の外・後ろのものは、枠の縁に矢印で向きを示す。
+@export var marker_deg := PackedVector2Array()
 ## スロットルの位置(0〜1)。パーセントで表示する。
 @export_range(0.0, 1.0) var throttle := 0.0
 
@@ -155,6 +157,7 @@ func _draw() -> void:
 	_draw_boresight()
 	_draw_fpm(fpm)
 	_draw_ccip()
+	_draw_markers()
 	_draw_td_box()
 	_draw_speed_tape()
 	_draw_altitude_tape()
@@ -241,6 +244,24 @@ func _draw_ccip() -> void:
 	draw_arc(p, r, 0.0, TAU, 16, hud_color, _lw, true)
 	if ccip_kind != 0:
 		draw_circle(p, maxf(1.5, _s * 0.003), hud_color)
+
+
+## 選んでいない標的の目印(敵機がどこにいるか分かるように)。見える向きのものは、小さなひし形。枠の外・後ろは、枠の縁の矢印(外へ向く三角)。
+func _draw_markers() -> void:
+	var inner := _rect.grow(-_s * 0.06)
+	var r := _s * 0.012
+	for a in marker_deg:
+		var raw := Vector2(_project(clampf(a.x, -85.0, 85.0)), -_project(clampf(a.y, -85.0, 85.0)))
+		var p := _bore + raw
+		if inner.has_point(p):
+			var pts := PackedVector2Array([p + Vector2(0, -r), p + Vector2(r, 0), p + Vector2(0, r), p + Vector2(-r, 0), p + Vector2(0, -r)])
+			draw_polyline(pts, hud_color, _lw, true)
+		else:
+			var q := p.clamp(inner.position, inner.end)
+			var dir := (p - _bore).normalized() if (p - _bore).length() > 0.001 else Vector2(0.0, 1.0)
+			var side := dir.orthogonal()
+			var tri := PackedVector2Array([q + dir * r * 1.2, q - dir * r * 0.8 + side * r, q - dir * r * 0.8 - side * r])
+			draw_colored_polygon(tri, hud_color)
 
 
 ## 距離の文字(近いときは細かく): IMPERIAL は 0.5 NM 未満なら ft、METRIC は 1 km 未満なら m。

@@ -138,6 +138,12 @@ func alpha_for_load(f, nz: float, qbar: float, mach: float) -> float:
 	return 0.5 * (lo + hi)
 
 
+## 別の制御則(同じ F-16)が作った迎角の表を、そのまま使う(表は機体の空力だけで決まり、機体ごとに作り直す必要はない。敵機が増えても 0.2 s ずつかけない)。
+func share_tables_from(other) -> void:
+	_dh_table = other._dh_table
+	_cn_table = other._cn_table
+
+
 ## 迎角の表を作る(最初の update() で約 0.2 s かかる。飛行の開始前に呼ぶとカクつかない)。
 func prepare(f) -> void:
 	if _dh_table.is_empty():

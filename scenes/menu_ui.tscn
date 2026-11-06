@@ -53,13 +53,15 @@ text = "F-16 のモード"
 [node name="GameModeOption" type="OptionButton" parent="Panel/Margin/Items/GameModeRow"]
 layout_mode = 2
 size_flags_horizontal = 3
-item_count = 3
+item_count = 4
 popup/item_0/text = "通常飛行"
 popup/item_0/id = 0
 popup/item_1/text = "エアレース"
 popup/item_1/id = 1
 popup/item_2/text = "射撃練習(バルーン)"
 popup/item_2/id = 2
+popup/item_3/text = "対戦(敵機)"
+popup/item_3/id = 3
 
 [node name="StickFeelRow" type="HBoxContainer" parent="Panel/Margin/Items"]
 

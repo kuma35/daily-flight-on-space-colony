@@ -5,7 +5,7 @@ extends RefCounted
 ## JP: 弾道は、F-16 と同じ回転座標系で積分する(ColonyPhysics.acceleration_at = 遠心力 + コリオリ)ので、コロニーでは弾が曲がる。
 ## 空気抵抗は入れない。毎ステップ、機首の向きに撃った弾 1 発の軌跡(寿命 TRACE_TIME)を調べ、先に当たるのが標的なら、
 ## 「発射レート × そのステップの長さ」ぶんの弾が当たったことにする(1 発ずつ当てない簡易計算。SPECS/weapons.md)。
-## 弾の飛行時間(最大 2.5 s)は無視する。建物・地形に先に当たる軌跡は、そこで止める。
+## 弾の飛行時間(最大 2.5 s)は、動く標的(敵機)の予測位置(等速 + 加速度)で考慮する(静止の標的では無関係)。建物・地形に先に当たる軌跡は、そこで止める。
 
 const Collision = preload("res://scripts/colony_collision.gd")
 
@@ -25,6 +25,8 @@ const BUILDING_CHUNK := 5
 const RETRACE_EVERY := 3
 ## 撃っていないとき(着弾予想点だけ)の調べ直しの間隔(物理ステップ)。標的が無ければ調べない。
 const IDLE_RETRACE_EVERY := 6
+## 標的の加速度の項を使う最長の時間(s)。
+const PREDICT_ACC_TIME := 1.5
 ## 曳光弾: 何発に 1 発か(M61 の弾帯の曳光弾の割合の想定)、飛ばしておく時間(s)、同時に飛ばす数の上限。
 ## 発射レート 100 発/s ÷ 5 × 2.5 s = 50 発。
 const TRACER_EVERY := 5
@@ -32,7 +34,7 @@ const BULLET_LIFE := 2.5
 const BULLET_MAX := 80
 
 var ammo := AMMO_MAX
-## 標的ごとの Dictionary: pos(Vector3)、radius(m)、health(耐久。弾 1 発 = GUN_DAMAGE が引かれる)、alive(bool)。
+## 標的ごとの Dictionary: pos(Vector3)、vel(Vector3。動く標的(敵機)の速度。回転座標系。静止なら 0)、acc(Vector3。加速度。旋回する敵機の予測に使う。静止なら 0)、radius(m)、health(耐久。弾 1 発 = GUN_DAMAGE が引かれる)、alive(bool)。
 var targets: Array = []
 ## 曳光弾(TRACER_EVERY 発に 1 発)。1 発ずつ回転座標系で積分し、BULLET_LIFE 秒たったら消す(表示専用。当たり判定は trace が決める)。
 ## 曳光弾以外の弾は、個別には計算せず、標的への当たり判定(trace)だけを行う。
@@ -43,7 +45,7 @@ var bullet_age := PackedFloat32Array()
 var firing := false
 var _round_count := 0       # 撃った弾の通し番号(曳光弾を TRACER_EVERY 発に 1 発にするため)
 var _carry := 0.0           # 弾の端数(レート × dt が整数にならないぶん)
-## 着弾予想点(CCIP。ワールド座標): 標的を選んでいるときは、**その標的までの距離での、今撃った弾の位置**(標的に重ねれば当たる)。
+## 着弾予想点(CCIP。ワールド座標): 標的を選んでいるときは、**弾の軌跡が標的(動くなら、その予測位置)に一番近づく点を、標的の今の位置の座標へ直した点**(標的に重ねれば当たる)。
 ## 選んでいないときは、弾が当たる所(標的・建物・地形。当たらなければ寿命の終点)。引き金を引いていなくても、標的があれば更新する。
 ## aim_kind: 0 = どこにも当たらない点(標的までの距離の点、または寿命の終点)、1 = 標的に当たる、2 = 建物・地形に当たる。
 ## aim_serial は、更新のたびに増える(呼び出し側が、そのときの機体の座標へ直して持つため)。
@@ -77,7 +79,7 @@ func reset() -> void:
 
 
 func add_target(pos: Vector3, radius: float, health: float) -> void:
-	targets.append({"pos": pos, "radius": radius, "health": health, "max_health": health, "alive": true})
+	targets.append({"pos": pos, "vel": Vector3.ZERO, "acc": Vector3.ZERO, "radius": radius, "health": health, "max_health": health, "alive": true})
 
 
 func alive_count() -> int:
@@ -116,7 +118,7 @@ func trace(pos: Vector3, vel: Vector3, nose: Vector3, physics: Node, terrain, co
 			var end := mini(k + BUILDING_CHUNK, steps)
 			blocked_chunk_end = end if Collision.segment_hit(colliders, a, path[end]) >= 0 else -1
 		# 同じ刻みに標的と建物・地形があるときは、標的を優先する(1 刻みは約 50〜80 m。簡易)
-		var t_hit := _segment_target(a, q)
+		var t_hit := _segment_target(a, q, (float(k) + 0.5) * TRACE_STEP)
 		if t_hit >= 0:
 			pts.append(q)
 			return {"points": pts, "hit": t_hit, "blocked": false}
@@ -131,8 +133,14 @@ func trace(pos: Vector3, vel: Vector3, nose: Vector3, physics: Node, terrain, co
 	return {"points": pts, "hit": -1, "blocked": false}
 
 
-## 線分 a → b に最も近い生きている標的のうち、半径の中に入るものの番号(無ければ -1)。
-func _segment_target(a: Vector3, b: Vector3) -> int:
+## 標的の time 秒後の予測位置。等速直線に、加速度の項(旋回の分。長く外挿すると外れるので、PREDICT_ACC_TIME 秒までで頭打ち)を足す。
+func _predict(t: Dictionary, time: float) -> Vector3:
+	var ta := minf(time, PREDICT_ACC_TIME)
+	return t["pos"] + t["vel"] * time + 0.5 * t["acc"] * ta * ta
+
+
+## 線分 a → b(弾が t_mid の頃に飛ぶ区間)に最も近い生きている標的のうち、半径の中に入るものの番号(無ければ -1)。
+func _segment_target(a: Vector3, b: Vector3, t_mid := 0.0) -> int:
 	var best := -1
 	var best_t := 2.0
 	var ab := b - a
@@ -141,7 +149,8 @@ func _segment_target(a: Vector3, b: Vector3) -> int:
 		var t: Dictionary = targets[i]
 		if not t["alive"]:
 			continue
-		var c: Vector3 = t["pos"]
+		# 動く標的(敵機)は、弾がこの刻みを飛ぶ時刻の位置(今の位置 + 速度 × 時刻。等速直線の予測)で調べる
+		var c: Vector3 = _predict(t, t_mid)
 		var u := 0.0 if len2 < 1e-9 else clampf((c - a).dot(ab) / len2, 0.0, 1.0)
 		if a.lerp(b, u).distance_to(c) < float(t["radius"]) and u < best_t:
 			best_t = u
@@ -165,13 +174,21 @@ func step(dt: float, trigger: bool, pos: Vector3, vel: Vector3, nose: Vector3, p
 		aim_kind = 1 if _cached_hit >= 0 else (2 if r["blocked"] else 0)
 		var end := points[points.size() - 1]
 		if selected >= 0 and selected < targets.size() and targets[selected]["alive"]:
-			# 標的を選んでいる: その標的までの距離での、弾の位置。標的に重ねれば当たる
-			var aim_range := pos.distance_to(targets[selected]["pos"])
-			aim_point = _point_at_range(points, aim_range)
+			# 標的を選んでいる: 弾の軌跡が、標的(動くなら、その予測の位置)に一番近づく点を、標的の「今の位置」の座標へ直した点。
+			# これを標的に重ねて撃てば、標的がその間に動いても、弾と標的が出会う(見越し射撃が要らない)
+			var tt: Dictionary = targets[selected]
+			var best_k := 0
+			var best_d := 1e30
+			for k in points.size():
+				var dd: float = points[k].distance_to(_predict(tt, float(k) * TRACE_STEP))
+				if dd < best_d:
+					best_d = dd
+					best_k = k
+			aim_point = points[best_k] - (_predict(tt, float(best_k) * TRACE_STEP) - tt["pos"])
 			if _cached_hit >= 0:
 				aim_kind = 1
-			elif r["blocked"] and pos.distance_to(end) < aim_range:
-				aim_kind = 2                    # 標的の手前で、建物・地形に遮られる
+			elif r["blocked"] and best_k == points.size() - 1:
+				aim_kind = 2                    # 標的に届く前に、建物・地形に遮られる
 			else:
 				aim_kind = 0
 		else:
@@ -204,19 +221,6 @@ func step(dt: float, trigger: bool, pos: Vector3, vel: Vector3, nose: Vector3, p
 			selected = -1
 		return 1
 	return 0
-
-
-## 軌跡 points(機体の位置から始まる点列)の上で、機体から直線距離で range だけ離れた最初の点。
-## 軌跡がその距離に届く前に終わっていれば(当たった・止まった)、終点。
-func _point_at_range(points: PackedVector3Array, range_m: float) -> Vector3:
-	var origin := points[0]
-	for i in range(1, points.size()):
-		var d0 := origin.distance_to(points[i - 1])
-		var d1 := origin.distance_to(points[i])
-		if d1 >= range_m:
-			var t := 0.0 if d1 - d0 < 1e-6 else (range_m - d0) / (d1 - d0)
-			return points[i - 1].lerp(points[i], clampf(t, 0.0, 1.0))
-	return points[points.size() - 1]
 
 
 ## 標的を、自機に近い順に 1 つずつ送って選ぶ(ジョイスティックのボタン、キー R)。最後の次は最初に戻る。

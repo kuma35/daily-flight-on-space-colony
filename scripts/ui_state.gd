@@ -32,7 +32,7 @@ const STICK_FEEL_NAMES := ["標準", "やや低", "低", "最低"]
 ## エアブレーキのジョイスティックのボタン番号(0〜6)。user://ui.cfg に保存する。
 var airbrake_button := 4
 ## F-16 の遊び方(GameMode の値)。メニューで選ぶ。保存しない(起動のたびに通常飛行)。
-enum GameMode { NORMAL, AIR_RACE, GUNNERY }
+enum GameMode { NORMAL, AIR_RACE, GUNNERY, VERSUS }
 var game_mode := GameMode.NORMAL
 ## 保存先。検査で差し替えられるよう変数にしてある。
 var cfg_path := "user://ui.cfg"

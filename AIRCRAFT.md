@@ -471,7 +471,7 @@ OBJ・FBX など。ページには形式が出ていない)。
 
 | 用途 | モデル(題名) | 作者 | 出典の URL | ライセンス | 入手日 | 改変 | 置き場所 | 状態 |
 |---|---|---|---|---|---|---|---|---|
-| 敵機の外観(まず試す。自機の外観にも使えるかは別) | F16-C Falcon | Carlos.Maciel | https://sketchfab.com/3d-models/f16-c-falcon-4bc2ff75dc584af2afd0aa6bd8b79015 | CC BY 4.0(ページの表示。作者が Sketchfab に 2022-02-28 に公開) | **2026-11-06**(ユーザーがダウンロード。Sketchfab の glTF は "ARCHIVE UNAVAILABLE" で、.blend だけ) | Blender 4.0.2 で .glb に変換: 操縦士・射出座席を外す、全長を実機の 15.06 m に拡大(約 1.65 倍。元は約 9.1 m)、原点を外形の中心へ。変換は `tools/models/blend_to_glb_f16c.py` | データ置き場 `~/work/daily-flight-on-space-colony-data/models/CarlosMaciel/F16-C_Falcon/`(`source/` に元の .blend、`textures/` に PNG 4 枚、`export/F16-C_Falcon.glb`)。ゲームは `user://models/F16-C_Falcon.glb` を実行時に読む。**リポジトリには入れない** | 変換・Godot での読み込みを確認(見た目 OK)。ゲームへの組み込みは未 |
+| 敵機の外観(まず試す。自機の外観にも使えるかは別) | F16-C Falcon | Carlos.Maciel | https://sketchfab.com/3d-models/f16-c-falcon-4bc2ff75dc584af2afd0aa6bd8b79015 | CC BY 4.0(ページの表示。作者が Sketchfab に 2022-02-28 に公開) | **2026-11-06**(ユーザーがダウンロード。Sketchfab の glTF は "ARCHIVE UNAVAILABLE" で、.blend だけ) | Blender 4.0.2 で .glb に変換: 操縦士・射出座席を外す、全長を実機の 15.06 m に拡大(約 1.65 倍。元は約 9.1 m)、原点を外形の中心へ。変換は `tools/models/blend_to_glb_f16c.py` | データ置き場 `~/work/daily-flight-on-space-colony-data/models/CarlosMaciel/F16-C_Falcon/`(`source/` に元の .blend、`textures/` に PNG 4 枚、`export/F16-C_Falcon.glb`)。ゲームは `user://models/F16-C_Falcon.glb` を実行時に読む。**リポジトリには入れない** | **敵機の外観として組み込み済み**(`scripts/aircraft_visual.gd`。2026-11-06)。差し替えは、同名のファイルを置き換えるか、`enemy_model_path` を変える(全長は自動で 15.06 m に合わせる) |
 
 - 元の .blend の sha256: `3c138841c3c4d35ccb2ac4c8ff78f9318939bcce8de1c5c15c44175266495de1`
   (`Sketchfab_2022_02_28_12_38_46.blend`、303,438 バイト)。変換後の .glb

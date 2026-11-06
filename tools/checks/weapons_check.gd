@@ -27,6 +27,7 @@ func _process(_delta: float) -> bool:
 	_test_hit()
 	_test_tracers()
 	_test_aim_and_select()
+	_test_moving_target()
 	_test_blocked()
 	_test_blocked_order()
 	_test_scene()
@@ -168,6 +169,25 @@ func _test_aim_and_select() -> void:
 	s.targets[1]["alive"] = false
 	s.select_next(Vector3.ZERO)
 	_expect("生きている標的が無ければ -1", s.selected, -1)
+
+
+func _test_moving_target() -> void:
+	print("-- 動く標的(敵機)--")
+	var pl := _plane()
+	var w = Weapons.new()
+	var pts: PackedVector3Array = w.trace(pl["pos"], pl["vel"], pl["nose"], physics, null, PackedFloat32Array())["points"]
+	# 標的を、弾が 1.0 s(点 20)に通る所の、横 60 m・速度 60 m/s(横向き)で動いて、1.0 s に弾の所へ来るように置く
+	var v := Vector3(0, 0, 60)
+	var start: Vector3 = pts[20] - v * 1.0
+	w.add_target(start, 8.0, 100.0)
+	_expect("弾の軌跡と、予測の位置が出会う標的に当たる(静止の位置では外れる)", [w.trace(pl["pos"], pl["vel"], pl["nose"], physics, null, PackedFloat32Array())["hit"] == -1], [true])
+	w.targets[0]["vel"] = v
+	_expect("動く標的は、速度を持てば、弾が通るときの位置で当たる", w.trace(pl["pos"], pl["vel"], pl["nose"], physics, null, PackedFloat32Array())["hit"], 0)
+	# 着弾予想点: 標的を選ぶと、弾と標的が出会う点を、標的の「今の位置」の座標へ直した点。標的の今の位置に重なれば当たる
+	w.selected = 0
+	w._since_trace = Weapons.IDLE_RETRACE_EVERY
+	w.step(DT, false, pl["pos"], pl["vel"], pl["nose"], physics, null, PackedFloat32Array())
+	_expect("着弾予想点は、標的の今の位置の近く(標的が動いても、見越しは要らない。20 m 以内)", w.aim_point.distance_to(start) < 20.0, true)
 
 
 func _test_blocked() -> void:

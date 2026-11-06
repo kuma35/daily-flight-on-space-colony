@@ -10,6 +10,8 @@ const Flight = preload("res://scripts/f16_flight.gd")
 const FCS = preload("res://scripts/f16_fcs.gd")
 const Race = preload("res://scripts/air_race.gd")
 const Weapons = preload("res://scripts/f16_weapons.gd")
+const Enemy = preload("res://scripts/enemy_f16.gd")
+const Visual = preload("res://scripts/aircraft_visual.gd")
 
 ## 開始の状態: 軸方向の水平飛行の釣り合い(`f16_flight_check` の軸方向。高度 200 m、V=150 m/s)。
 const START_ALTITUDE := 200.0
@@ -58,6 +60,13 @@ const BLACKOUT_TIME := 0.4
 ## 曳光弾の描画: 色、尾の長さ(弾の速度 × この秒数 = 約 35 m)。
 const TRACER_COLOR := Color(1.0, 0.85, 0.35)
 const TRACER_TAIL := 0.03
+## 敵機の当たり判定の半径(m。機体の全長の約半分)。被弾のフラッシュの強さ(1 回のダメージに比例。小さい連続の被弾でも赤くなる)。
+const ENEMY_RADIUS := 8.0
+const ENEMY_FLASH_MIN := 0.15
+## 敵機の物理は、このステップ数に 1 回(dt はその倍)進める。敵機 1 機が 1 ステップで約 1.5 ms かかり(計測)、60 Hz で 3 機を回すと重いため。
+## 30 Hz(2)にした(20 Hz でも結果は変わらなかったが、動きのなめらかさと、F16Flight.step の「1/60 s 以下」の約束に近づけるため)。
+## 機ごとに回す番をずらして、負荷を均す。外観は、描画のたびに、位置・姿勢を外挿する(_update_enemy_visuals)。
+const ENEMY_STEP_EVERY := 2
 
 @onready var camera: Camera3D = $Camera
 @onready var hud = $HudLayer/HudF16
@@ -85,6 +94,12 @@ var _balloon_nodes: Array[MeshInstance3D] = []
 var _balloons_root: Node3D
 var _flash: ColorRect
 var _tracers: MeshInstance3D
+var enemy_model_path := Visual.DEFAULT_MODEL      # 敵機の外観のファイル。差し替えるときは、ここか user://models/ のファイルを変える(AircraftVisual)
+var _enemies: Array = []                           # EnemyF16(対戦モードのとき)
+var _enemies_root: Node3D
+var _enemy_tick := 0
+var _enemy_template: Node3D                        # 読み込んだ外観(複製して使う)
+var enemy_model_loaded := false                    # 外観のモデルを読めたか(読めなければ仮の形)
 var _aim_body := Vector3.ZERO         # 着弾予想点を調べたときの、機体の座標での向き(x = 右、y = 上、z = 後ろ)
 var _aim_serial_seen := -1
 var _balloon_sel_shown := -2         # 色を付けた(選択中の)バルーンの番号。変わったら塗り直す
@@ -107,6 +122,9 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
+	if _enemy_template != null:
+		_enemy_template.free()
+		_enemy_template = null
 	GravityState.set_source(GravityState.Source.FIXED)
 
 
@@ -280,6 +298,7 @@ func _physics_process(delta: float) -> void:
 		if broke > 0:
 			_refresh_balloons()
 	weapons.advance_bullets(delta, ColonyPhysics)
+	_step_enemies(delta)
 	if flight.crashed and flight.crash_reason == "ground":
 		_rest_on_ground()
 
@@ -308,6 +327,7 @@ func _update_throttle(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	_update_enemy_visuals()
 	_update_look(delta)
 	_update_view()
 	_update_overlay(delta)
@@ -363,7 +383,9 @@ func _update_view() -> void:
 	hud.mode_text = "CRASH" if flight.crashed else "NAV"      # 理由は flight.crash_reason
 	hud.race_text = "RING %d/%d" % [race.passed, race.total()] if race != null else ""
 	var lines := PackedStringArray(["GUN %d DMG %d%%" % [weapons.ammo, mini(floori(damage), 100)]])
-	if not weapons.targets.is_empty():
+	if UiState.game_mode == UiState.GameMode.VERSUS:
+		lines.append("ENEMY %d/%d" % [weapons.alive_count(), weapons.targets.size()])
+	elif not weapons.targets.is_empty():
 		lines.append("BALLOON %d/%d" % [weapons.targets.size() - weapons.alive_count(), weapons.targets.size()])
 	hud.extra_lines = lines
 	_update_sight_hud()
@@ -488,8 +510,15 @@ func _setup_range(start: Dictionary) -> void:
 	for n in _balloon_nodes:
 		n.queue_free()
 	_balloon_nodes.clear()
+	for e in _enemies:
+		if e.visual != null:
+			e.visual.queue_free()
+	_enemies.clear()
 	weapons.targets.clear()
 	weapons.reset()
+	if UiState.game_mode == UiState.GameMode.VERSUS:
+		_spawn_enemies()
+		return
 	if UiState.game_mode != UiState.GameMode.GUNNERY:
 		return
 	if _balloons_root == null:
@@ -548,7 +577,8 @@ func _color_balloons() -> void:
 ## 被弾。ダメージを足し、赤くフラッシュする。100 % 以上で暗転 → 初期位置へ戻す(挙動は変えない)。
 func take_damage(percent: float) -> void:
 	damage += percent
-	_flash.color.a = FLASH_ALPHA
+	# 1 回のダメージが大きいほど濃く(敵機の連射のような小さいダメージでも、最低限は赤くなる)
+	_flash.color.a = maxf(_flash.color.a, clampf(ENEMY_FLASH_MIN + percent * 0.3, ENEMY_FLASH_MIN, FLASH_ALPHA))
 	if damage >= 100.0 and _blackout == 0:
 		_blackout = 1
 
@@ -619,6 +649,7 @@ func _update_overlay(delta: float) -> void:
 func _update_sight_hud() -> void:
 	hud.ccip_on = false
 	hud.td_on = false
+	hud.marker_deg = PackedVector2Array()
 	_color_balloons()
 	if flight.crashed:
 		return
@@ -630,15 +661,117 @@ func _update_sight_hud() -> void:
 		hud.ccip_on = true
 		hud.ccip_deg = Vector2(rad_to_deg(atan2(_aim_body.x, -_aim_body.z)), rad_to_deg(atan2(_aim_body.y, -_aim_body.z))) + look
 		hud.ccip_kind = weapons.aim_kind
+	if UiState.game_mode == UiState.GameMode.VERSUS:
+		var inv2: Basis = flight.basis.inverse()
+		var marks := PackedVector2Array()
+		for i in weapons.targets.size():
+			if i == weapons.selected or not weapons.targets[i]["alive"]:
+				continue
+			var m: Vector3 = inv2 * (weapons.targets[i]["pos"] - flight.pos)
+			if m.z < -1.0:
+				marks.append(Vector2(rad_to_deg(atan2(m.x, -m.z)), rad_to_deg(atan2(m.y, -m.z))) + look)
+			else:
+				var ms := Vector2(m.x, m.y)
+				marks.append((ms.normalized() if ms.length() > 0.001 else Vector2(0.0, -1.0)) * 89.0)
+		hud.marker_deg = marks
 	if weapons.selected >= 0 and weapons.selected < weapons.targets.size():
 		var to_target: Vector3 = weapons.targets[weapons.selected]["pos"] - flight.pos
 		var c: Vector3 = flight.basis.inverse() * to_target
 		var dist := to_target.length()
 		hud.td_on = true
 		hud.td_range_m = dist
-		hud.td_closure_ms = flight.vel.dot(to_target / maxf(dist, 0.001))     # 標的は静止(敵機が入ったら、標的の速度を引く)
+		hud.td_closure_ms = (flight.vel - weapons.targets[weapons.selected]["vel"]).dot(to_target / maxf(dist, 0.001))     # 接近速度(近づくとき正)。標的の速度を引く
 		if c.z < -1.0:
 			hud.td_deg = Vector2(rad_to_deg(atan2(c.x, -c.z)), rad_to_deg(atan2(c.y, -c.z))) + look
 		else:
 			var side := Vector2(c.x, c.y)
 			hud.td_deg = (side.normalized() if side.length() > 0.001 else Vector2(0.0, -1.0)) * 89.0       # 後ろ・真横: 枠の縁へ寄せる(真後ろは下)
+
+
+# --- 敵機(対戦モード) ------------------------------------------------------
+
+## 陸のセクタごとに、敵機を 1 機置く(SPECS/weapons.md)。外観は AircraftVisual(モデルが無ければ仮の形)。
+func _spawn_enemies() -> void:
+	if _enemies_root == null:
+		_enemies_root = Node3D.new()
+		_enemies_root.name = "Enemies"
+		add_child(_enemies_root)
+	if _enemy_template == null:
+		var made: Dictionary = Visual.create(enemy_model_path)
+		_enemy_template = made["node"]
+		enemy_model_loaded = made["loaded"]
+	for sector in ColonyPhysics.LAND_SECTORS:
+		var angle := float(sector) * ColonyPhysics.SECTOR_DEGREES
+		var e = Enemy.new()
+		e.setup(ColonyPhysics, fcs, shell.terrain, props.colliders, angle, 0.0, _ground_max(angle))
+		var node := _enemy_template.duplicate() as Node3D
+		_enemies_root.add_child(node)
+		e.visual = node
+		node.transform = Transform3D(e.flight.basis, e.flight.pos)
+		_enemies.append(e)
+		weapons.add_target(e.flight.pos, ENEMY_RADIUS, Enemy.HEALTH)
+
+
+## オーバルの範囲の、地面の最高の高さ(床から。m)。巡回の高度は、これの上 2000 ft。地形が無ければ 0。
+func _ground_max(angle: float) -> float:
+	var terrain = shell.terrain
+	if terrain == null:
+		return 0.0
+	# 敵機は旋回でオーバルからはみ出す(軸方向に ±2500 m、角度に ±15° ほど)ので、広めに調べる
+	var top := 0.0
+	var a := -Enemy.OVAL_HALF_LENGTH - 2500.0
+	while a <= Enemy.OVAL_HALF_LENGTH + 2500.0:
+		for da in [-25.0, -12.0, 0.0, 12.0, 25.0]:
+			top = maxf(top, terrain.ground_at(ColonyPhysics.surface_position(angle + da, a, 0.0)))
+		a += 500.0
+	return top
+
+
+## 敵機を 1 物理ステップ進める。自機の弾で壊れた敵機は落とし、敵機の弾で自機がダメージを受ける。
+func _step_enemies(delta: float) -> void:
+	_enemy_tick += 1
+	# 対戦では、標的を選んでいなければ(最初、撃墜したあと)、一番近い敵機を自動で選ぶ(ボックスと目印で、敵機の場所が分かるように)
+	if UiState.game_mode == UiState.GameMode.VERSUS and weapons.selected < 0 and weapons.alive_count() > 0:
+		weapons.select_next(flight.pos)
+	for i in _enemies.size():
+		var e = _enemies[i]
+		var t: Dictionary = weapons.targets[i]
+		if e.alive and not t["alive"]:
+			e.destroy()                    # 自機の弾で、耐久が尽きた
+		if not e.alive:
+			t["alive"] = false
+			if e.visual != null:
+				e.visual.visible = false
+			continue
+		if (_enemy_tick + i) % ENEMY_STEP_EVERY != 0:
+			continue                       # この機は、今回は回さない(次の回で、dt を倍にして進める)
+		var dmg: float = e.step(delta * float(ENEMY_STEP_EVERY), flight.pos)
+		if dmg > 0.0 and not flight.crashed:
+			take_damage(dmg)
+		e.last_step_frame = Engine.get_physics_frames()
+		var step_dt: float = delta * float(ENEMY_STEP_EVERY)
+		if t["vel"] != Vector3.ZERO:
+			t["acc"] = (e.flight.vel - t["vel"]) / step_dt          # 旋回する敵機の予測に使う加速度
+		t["pos"] = e.flight.pos
+		t["vel"] = e.flight.vel
+		if not e.alive:
+			t["alive"] = false             # 地面などに衝突して墜落
+
+
+## 敵機の外観を、描画のたびに、カメラと同じ時刻へ外挿する(物理は 30 Hz。そのままだと、近くで跳んで見える)。
+## カメラ(自機)は、直前と今の物理ステップの間を、Engine.get_physics_interpolation_fraction() で補って描く(1 ステップ弱遅れる)。
+## 敵機も同じ時刻 = (最新の物理フレーム − 1 + fraction) の位置へ、自分の状態の時刻(last_step_frame)から、位置 = 位置 + 速度 × 差、
+## 姿勢 = 姿勢 × (角速度 × 差の回転)で外挿する(差が負なら、少し戻す)。
+func _update_enemy_visuals() -> void:
+	var frames := Engine.get_physics_frames()
+	var frac := clampf(Engine.get_physics_interpolation_fraction(), 0.0, 1.0)
+	var step_sec := 1.0 / float(Engine.physics_ticks_per_second)
+	for e in _enemies:
+		if e.visual == null or not e.alive:
+			continue
+		var dt := clampf((float(frames - 1 - e.last_step_frame) + frac) * step_sec, -0.1, 0.25)
+		var basis: Basis = e.flight.basis
+		var w: Vector3 = e.flight.omega_to_local(e.flight.omega)
+		if w.length() > 1e-6:
+			basis = basis * Basis(w.normalized(), w.length() * dt)
+		e.visual.transform = Transform3D(basis, e.flight.pos + e.flight.vel * dt)
