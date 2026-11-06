@@ -373,6 +373,63 @@
      は未確認)、
      JSBSim の F16.xml(ライセンス未確認)
 
+## 外観モデルの入手候補(2026-11-06 調査。ユーザー指示)
+
+目的: 将来、F-16 の外観(3 人称・他機から見た姿)が要るとき
+の素材。**今は一人称のみで、外観モデルは使わない。入手も未実施**
+(候補の記録だけ)。法的助言ではない。方針は「フリーで使える
+ライセンスのものに限る」(上の「目的・方針」)。
+
+### FlightGear の F-16(GPL v2 以降)
+
+- 出所: https://github.com/zaretto/f16 (FGAddon の
+  Aircraft/f16 のミラー)。
+- ライセンス(一次情報で確認): `LICENSE` は GPL v2 全文、
+  `copyright.txt` は "version 2 of the License, or (at your
+  option) any later version"、著作権者は Erik Hofman(2021)ほか。
+  「パッケージの全ファイル」に及ぶとあり、モデル・テクスチャ・音
+  の例外は書かれていない。`authors.txt` に貢献者の一覧(外装の元
+  モデルは Petar Jedvaj の F-16D など)。
+- 懸念: 同梱して配布すれば GPL の条件(出典・全文の表示、改変の
+  明示、ソースの提供)が付く。素材だけが GPL なのか、プロジェクト
+  全体が GPL に引っ張られるのかは解釈が分かれ、未判断。**公開物
+  を GPL にしてよいか、ユーザー判断が要る。**
+- 技術: FlightGear の形式(XML と AC3D など)で、Godot 用に変換
+  (glTF 等)が要る。コックピット・ライバリー・アニメーションが多
+  く、外装だけを抜き出して軽くする作業が要る。
+
+### Sketchfab の候補(検索結果の表示のみ。各ページのライセンス表
+示とダウンロード可否は、使う前に開いて確認すること)
+
+| モデル | 作者 | ライセンス | 三角形数 |
+|---|---|---|---|
+| [Low-Poly F-16 Fighting Falcon](https://sketchfab.com/3d-models/low-poly-f-16-fighting-falcon-f175493965f545bfa975575846151216) | Caelin | CC-BY | 830 |
+| [F-16 Fighter Jet](https://sketchfab.com/3d-models/f-16-fighter-jet-d84491f443384ee488593cc6f0f0839e) | iedalton | CC-BY | 4.2k |
+| [Low-poly F16](https://sketchfab.com/3d-models/low-poly-f16-857c52e25ef146ec9da08a1f3c7706f2) | SiTitan | CC-BY | 4.1k |
+| [F-16 Fighting Falcon](https://sketchfab.com/3d-models/f-16-fighting-falcon-031debe8efad46dd9ba362604707ebb1) | cdesrocher | CC-BY | 6.9k |
+| [Fighter Jet Collection - Low Poly](https://sketchfab.com/3d-models/free-fighter-jet-collection-low-poly-cb5966c988d9403895be89b364c2252f) | bohmerang | CC-BY | (未確認) |
+| [F16 Low Poly](https://sketchfab.com/3d-models/f16-low-poly-87961fd1a42f4757aa4d5c48026c19be) | Flokkkko | CC-BY-SA | 1.3k |
+| [Low Poly F-16C](https://sketchfab.com/3d-models/low-poly-f-16c-87f53c0e71d7417fb7b648002553390f) | davloots | (未確認。有償の可能性) | - |
+
+- CC0 は見つからなかった。CC-BY は、帰属表示(作者・題名・ライセ
+  ンス・リンク)をクレジットに載せれば足りる(改変可)。
+- 除外: bohmerang の「F-16 Fighting Falcon - Fighter Jet - Free」
+  (https://sketchfab.com/3d-models/f-16-fighting-falcon-fighter-jet-free-f0b00989e5634764848ef2c235c64db5)は
+  CC-BY-NC-SA(非営利・継承)。JonahTsai/F16(GitHub)は CC-BY-NC。
+  CGTrader・Free3D・3dcadbrowser の多くは独自の使用許諾で、再配布
+  に向かない。
+- NASA の F-16 モデル(パブリックドメイン)は、検索では見つからな
+  かった。
+- 注意: 実機の F-16 は軍の機体で、War Thunder 由来のモデル(
+  ROC F-16V)など、ゲームの素材を流用した疑いのあるものは避ける。
+
+### 次の一手(未実施)
+
+- 有力な CC-BY 候補(Caelin 830 三角形、iedalton 4.2k)の、ペー
+  ジ上のライセンス表示・ダウンロード可否・出所(元素材の流用が
+  無いか)を、ブラウザで確認する。
+- GPL を受け入れるかの判断(ユーザー)。
+
 ## 粗いモデル (2026-10-08)
 
 見た目だけの架空機3種。フライトモデル・当たり判定は持たない(後で
