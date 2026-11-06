@@ -247,3 +247,29 @@
 4. ~~Godot での描画の試作(D2)と、負荷の計測~~: 済み(`terrain-godot.md` の D2)。
 5. ~~倉敷・豊橋の切り出し(★3。3 片)~~: 済み(2026-11-04。`terrain-godot.md` の D4)。★6 の「高度 0 はリアルの標高」は、平野が
    中心線の細い尾根になるので、`--zero auto:60`(平野を床に載せる)に見直した。
+
+## 多摩湖の水面補正(2026-11-07。ユーザー指示。ツール実装済み、実データへの適用はユーザーの確認待ち)
+
+**問題**: `strip_cut.py` は、地形を平面のまま円筒の内側に置くので、湖の水面(平面)も平面のまま。陸の中心(角度 0)から横へ離れるほど、水面が重力方向に傾き、床からの高さが下がる(h' = R − (R − z)/cos θ。多摩湖の水位 z = 296.9 m で、角度 15° なら約 202 m、30° なら床より下に切り抜かれる)。
+
+**指示**: 多摩湖の水面を、円周に沿わせて、重力方向に鉛直にする(床からの高さを一定にする)。地形との境目で整合しなくなる場合は、地形より水面が低ければ地形の端を崖とし、地形より水面が高ければ水面を延長する。
+
+**実装**: `tools/plateau/lake_level.py`(元の帯は変更せず、新しいフォルダへ出力。`--self-test` あり)。湖(5000 セル以上の連結成分)のセルを、水位 z_w(元の平面の高さの中央値。多摩湖は 296.9 m)で一定の高さにする。崖(水面が低い側)は、何もしない(高さの表の隣り合うセルの差が、そのまま崖)。水面が高い側は、湖から隣りへ、地形が水面より低い間、水面を広げる。**無制限に広げると、帯の 37.6 km2(湖 3.98 km2 の約 9.5 倍)が水没した**(下流の谷、帯の両端の低地まで、連結して広がる)ので、止め方を 2 つ入れた:
+- (1) 本来(平面)の高さが水位以上のセルだけ広げる(`z >= z_w`)。本来から水位より低い所(ダムの下流の谷など)は広げない。曲率で「水位より低く見えるだけ」の斜面だけを、水面にする。それでも無制限で 8.22 km2 になる。
+- (2) 湖から `--extend-max`(既定 600 m)まで。600 m で 5.49 km2(湖 3.98 + 5.49 = 約 9.5 km2)。上限 300 m は約 3.85 km2。
+
+延長するセルは、湖のフラグ(4)を付け、高さは z_w、川・切り抜きのフラグは外す。建物(`--buildings`)は、新しく湖になったセルにかかるものを省く(奥多摩で 373 棟のうち 16 棟)。航空写真(`photo.webp`)は、セルの対応が変わらないので、そのまま使える(延長したセルは、陸の写真が水面に貼られる)。
+
+**幾何の注意**: 水面が円筒の一定高度になると、陸の中心から離れるほど、地形の h' が水位より低くなるため、湖は横(角度方向)へ広く延びる。角度 15° で約 95 m、25° で約 250 m の高さまで、斜面が水没する。延長の上限は、この広がりの見た目を決める(ユーザー判断)。
+
+**適用の手順**(ユーザー。データは git の外。`user://terrain/okutama` が元のデータ):
+```sh
+P=~/work/daily-flight-on-space-colony-data/plateau
+U="$HOME/.local/share/godot/app_userdata/Daily Flight on Space Colony/terrain/okutama"
+# 元のデータの退避(terrain/ の下に置くと、地形として読まれるので、外へ)
+mkdir -p ~/work/daily-flight-on-space-colony-data/backup && cp -a "$U" ~/work/daily-flight-on-space-colony-data/backup/okutama_before_lake_20261107
+cp $P/okutama_strip_lake/{height.f32,flags.u8,meta.json} "$U/"
+cp $P/okutama_bldg_strip_lake/{buildings.f32,buildings.json} "$U/"
+```
+別の上限で作り直すなら: `python3 -I tools/plateau/lake_level.py $P/okutama_strip $P/okutama_strip_lake --buildings $P/okutama_bldg_strip $P/okutama_bldg_strip_lake --extend-max 300 --force`。
+
