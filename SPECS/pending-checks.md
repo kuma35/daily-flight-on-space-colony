@@ -290,8 +290,9 @@ F-16(CC BY 4.0。出典は `AIRCRAFT.md`。**出所の確認が未**)。
 
 `tools/plateau/lake_level.py`(`terrain-design.md` の「多摩湖の水面補正」)。補正済みのデータは
 `~/work/daily-flight-on-space-colony-data/plateau/okutama_strip_lake/`・
-`okutama_bldg_strip_lake/`(延長の上限 600 m)。**`user://terrain/okutama` へのコピーはユーザー**(手順は
-`terrain-design.md`)。
+`okutama_bldg_strip_lake/`(延長の上限 600 m、縁の壁つき)。**2026-11-07 に Claude が `user://terrain/okutama` へコピー済み**
+(元のデータの退避は `~/work/daily-flight-on-space-colony-data/backup/okutama_before_lake_20261107/`。戻すときは、その中身を
+`user://terrain/okutama` へコピー)。検査(`terrain`・`terrain_set`・`terrain_walk` など)は通った。
 
 - [ ] 補正データをコピーして、奥多摩の湖の上を飛ぶ。湖面が円周に沿う(陸の中心から外れても、
   水面が傾かず、床から一定の高さ)。横へ広がり過ぎないか(広がり過ぎなら、`--extend-max` を
