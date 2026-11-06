@@ -398,37 +398,49 @@
   (glTF 等)が要る。コックピット・ライバリー・アニメーションが多
   く、外装だけを抜き出して軽くする作業が要る。
 
-### Sketchfab の候補(検索結果の表示のみ。各ページのライセンス表
-示とダウンロード可否は、使う前に開いて確認すること)
+### Sketchfab の候補(2026-11-06 に各ページを読んで確認。ユーザー指示)
 
-| モデル | 作者 | ライセンス | 三角形数 |
-|---|---|---|---|
-| [Low-Poly F-16 Fighting Falcon](https://sketchfab.com/3d-models/low-poly-f-16-fighting-falcon-f175493965f545bfa975575846151216) | Caelin | CC-BY | 830 |
-| [F-16 Fighter Jet](https://sketchfab.com/3d-models/f-16-fighter-jet-d84491f443384ee488593cc6f0f0839e) | iedalton | CC-BY | 4.2k |
-| [Low-poly F16](https://sketchfab.com/3d-models/low-poly-f16-857c52e25ef146ec9da08a1f3c7706f2) | SiTitan | CC-BY | 4.1k |
-| [F-16 Fighting Falcon](https://sketchfab.com/3d-models/f-16-fighting-falcon-031debe8efad46dd9ba362604707ebb1) | cdesrocher | CC-BY | 6.9k |
-| [Fighter Jet Collection - Low Poly](https://sketchfab.com/3d-models/free-fighter-jet-collection-low-poly-cb5966c988d9403895be89b364c2252f) | bohmerang | CC-BY | (未確認) |
-| [F16 Low Poly](https://sketchfab.com/3d-models/f16-low-poly-87961fd1a42f4757aa4d5c48026c19be) | Flokkkko | CC-BY-SA | 1.3k |
-| [Low Poly F-16C](https://sketchfab.com/3d-models/low-poly-f-16c-87f53c0e71d7417fb7b648002553390f) | davloots | (未確認。有償の可能性) | - |
+各ページの表示(ライセンス・ダウンロードボタン・三角形数・説明)を読ん
+だ結果。**ダウンロード自体は未実施**(Sketchfab は、ダウンロードにアカ
+ウントでのログインが要る。形式は、ダウンロードの画面で選ぶ glTF・
+OBJ・FBX など。ページには形式が出ていない)。
 
-- CC0 は見つからなかった。CC-BY は、帰属表示(作者・題名・ライセ
-  ンス・リンク)をクレジットに載せれば足りる(改変可)。
+| モデル | 作者 | ライセンス | 三角形 | 公開 | 所見 |
+|---|---|---|---|---|---|
+| [Low-Poly F-16 Fighting Falcon](https://sketchfab.com/3d-models/low-poly-f-16-fighting-falcon-f175493965f545bfa975575846151216) | Caelin | CC BY 4.0 | 830 | 2023-05 | **最も軽い**。DL 可(130 回)。塗装・文字は仮のもの(作者に頼めば変更可と書いてある)。ページに "NoAI" の表示(生成 AI の学習・開発に使わないで、という要望。ゲームに使う分には関係しないが、尊重する)。Maya |
+| [F-16 Fighter Jet](https://sketchfab.com/3d-models/f-16-fighter-jet-d84491f443384ee488593cc6f0f0839e) | iedalton | CC BY 4.0 | 4.2k | 2019-02 | DL 可(2871 回、いいね 98)。説明は「兵装つきの低ポリ」。Blender。兵装(ミサイルなど)が使えるかもしれない |
+| [Low-poly F16](https://sketchfab.com/3d-models/low-poly-f16-857c52e25ef146ec9da08a1f3c7706f2) | SiTitan | CC BY 4.0 | 4.1k | 2024-03 | DL 可(888 回)。Blockbench で作った、ピクセル風。テクスチャの記載なし |
+| [F-16 Fighting Falcon](https://sketchfab.com/3d-models/f-16-fighting-falcon-031debe8efad46dd9ba362604707ebb1) | cdesrocher | CC BY 4.0 | 6.9k | 2015-12 | DL 可(180 回)。古く、説明が少ない |
+| [Fighter Jet Collection - Low Poly](https://sketchfab.com/3d-models/free-fighter-jet-collection-low-poly-cb5966c988d9403895be89b364c2252f) | bohmerang | CC BY(版は表示なし) | 241k(6 機の合計) | 2023-12 | F-35・F-22・F-18・**F-16**・F-15・F-14 の集合。DL 可(5259 回)。F-16 だけ取り出す必要があり、重い。敵機の別機種(F-15 など)に使える可能性 |
+| [Low Poly F-16C](https://sketchfab.com/3d-models/low-poly-f-16c-87f53c0e71d7417fb7b648002553390f) | davloots | **ページに記載なし(確認できず)** | 1160(クリーン)〜4534(地上・兵装) | 2021-11 | 実寸の 1:1、16×16 の色パレットのゲーム向け。4 つの構成(クリーン・脚つき・空対空・地上)。**ライセンスと DL の可否が不明なので、使えない扱い**(作者のページで要確認) |
+
+- 確認できたこと: 5 つは CC BY(4.0。ページから creativecommons.org の
+  by/4.0 へのリンク)。帰属表示(作者・題名・ライセンス・リンク)をク
+  レジットに載せれば足りる。改変・再配布可。出所(ゲームからの抜き
+  出しなど)の注記は、どのページにも無い。
+- 確認できなかったこと: 実際のダウンロードのファイル形式、テクスチャ
+  の有無、モデルの向き・スケール・原点(取り込み時に調べる)。
+- 推奨(Claude): **Caelin(830 三角形)を第一候補、iedalton(4.2k。兵
+  装つき)を第二候補**。敵機は多数を出す想定なので、軽さを優先。
+  ユーザーの決定(2026-11-06): 「敵機の外観は、まず CC-BY で試し、我慢
+  できなければ GPL も試す」(`SPECS/weapons.md`)。
 - 除外: bohmerang の「F-16 Fighting Falcon - Fighter Jet - Free」
-  (https://sketchfab.com/3d-models/f-16-fighting-falcon-fighter-jet-free-f0b00989e5634764848ef2c235c64db5)は
-  CC-BY-NC-SA(非営利・継承)。JonahTsai/F16(GitHub)は CC-BY-NC。
-  CGTrader・Free3D・3dcadbrowser の多くは独自の使用許諾で、再配布
-  に向かない。
-- NASA の F-16 モデル(パブリックドメイン)は、検索では見つからな
-  かった。
-- 注意: 実機の F-16 は軍の機体で、War Thunder 由来のモデル(
-  ROC F-16V)など、ゲームの素材を流用した疑いのあるものは避ける。
+  (CC-BY-NC-SA)。JonahTsai/F16(GitHub。CC-BY-NC)。Flokkkko の
+  「F16 Low Poly」(CC-BY-SA。継承条件。ページは未確認)。CGTrader・
+  Free3D・3dcadbrowser の多くは独自の使用許諾で、再配布に向かない。
+- NASA の F-16 モデル(パブリックドメイン)は、検索では見つからなかった。
+- 注意: 実機の F-16 は軍の機体で、War Thunder 由来のモデル(ROC F-16V)
+  など、ゲームの素材を流用した疑いのあるものは避ける。
 
 ### 次の一手(未実施)
 
-- 有力な CC-BY 候補(Caelin 830 三角形、iedalton 4.2k)の、ペー
-  ジ上のライセンス表示・ダウンロード可否・出所(元素材の流用が
-  無いか)を、ブラウザで確認する。
-- GPL を受け入れるかの判断(ユーザー)。
+- ユーザーが Sketchfab にログインして、Caelin のモデルをダウンロード
+  する(glTF があればそれ)。リポジトリの外(`user://` か、別のデータ
+  置き場)に置く。取り込み時に、向き・スケール・原点を確かめる(F-16
+  の全長は約 15 m)。公開するときは、クレジットに Caelin の帰属表示を
+  載せる。
+- GPL(FlightGear)を受け入れるかの判断は、CC-BY で我慢できなかった
+  ときに(ユーザー決定)。
 
 ## 粗いモデル (2026-10-08)
 
