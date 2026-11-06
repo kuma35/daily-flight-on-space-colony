@@ -22,6 +22,9 @@ var hud_color_preset := 0
 var hud_units := 0
 ## エアブレーキのジョイスティックのボタン番号(0〜6)。user://ui.cfg に保存する。
 var airbrake_button := 4
+## F-16 の遊び方(GameMode の値)。メニューで選ぶ。保存しない(起動のたびに通常飛行)。
+enum GameMode { NORMAL, AIR_RACE }
+var game_mode := GameMode.NORMAL
 ## 保存先。検査で差し替えられるよう変数にしてある。
 var cfg_path := "user://ui.cfg"
 
@@ -49,6 +52,11 @@ func _ready() -> void:
 		airbrake_button = clampi(int(file.get_value("ui", "airbrake_button", 4)), 0, 6)
 		building_lights = bool(file.get_value("ui", "building_lights", true))
 	InputActions.set_airbrake_button(airbrake_button)
+
+
+func set_game_mode(value: int) -> void:
+	game_mode = clampi(value, 0, GameMode.size() - 1) as GameMode
+	changed.emit()
 
 
 func set_building_lights(value: bool) -> void:

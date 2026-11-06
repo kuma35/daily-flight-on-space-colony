@@ -8,6 +8,7 @@ extends Node3D
 
 const Flight = preload("res://scripts/f16_flight.gd")
 const FCS = preload("res://scripts/f16_fcs.gd")
+const Race = preload("res://scripts/air_race.gd")
 
 ## 開始の状態: 軸方向の水平飛行の釣り合い(`f16_flight_check` の軸方向。高度 200 m、V=150 m/s)。
 const START_ALTITUDE := 200.0
@@ -37,6 +38,10 @@ const SPAWN_LOOKAHEAD_STEP := 50.0
 ## 端の壁の手前この距離(m)以内で、壁のほうを向くなら、向きを反対にする(150 m/s で約 20 秒ぶん)。
 const SPAWN_END_MARGIN := 3000.0
 const FEET := 0.3048
+## エアレースのリングの色(次に通るリングは明るく、そのほかは暗く)と、輪の太さ(m)。
+const RING_COLOR_NEXT := Color(1.0, 0.85, 0.1)
+const RING_COLOR_OTHER := Color(0.2, 0.8, 1.0)
+const RING_TUBE := 1.5
 
 @onready var camera: Camera3D = $Camera
 @onready var hud = $HudLayer/HudF16
@@ -54,6 +59,10 @@ var max_g := 1.0
 var look_yaw := 0.0                   # 視線の向き(度)。+ = 左。機体は動かさない(カメラだけ)
 var look_pitch := 0.0                 # 視線の仰角(度)。+ = 上
 var _crash_time := 0.0
+var race                              # AirRace(エアレースのモードのとき)。通常飛行では null
+var _race_nodes: Array[MeshInstance3D] = []
+var _rings_root: Node3D
+var _applied_mode := 0
 # キー操作のランプ(押している間だけ目標へ動き、離すと中立へ戻る)。ジョイスティックの値と足し合わせて、操縦桿・ペダルにする
 var _key_pitch := 0.0
 var _key_roll := 0.0
@@ -76,6 +85,8 @@ func _exit_tree() -> void:
 
 func _ready() -> void:
 	hud.vertical_fov_deg = camera.fov   # HUD の画角は、カメラの視野角(縦)と同じでないと、FPM とピッチスケールが景色からずれる
+	_applied_mode = UiState.game_mode
+	UiState.changed.connect(_on_ui_changed)
 	reset_to_start()
 	lighting.follow(camera)
 
@@ -105,6 +116,7 @@ var dev_cfg_path := DEV_CFG          # 検査が、利用者の dev.cfg を触�
 ## JP: 開発用に、`user://dev.cfg` の [f16_start] で変えられる(個人の設定で、リポジトリに入れない):
 ##   angle_deg(角度。足元が 0、スピンワードが正)、axial_m(軸方向 m)、altitude_m(床からの高度 m)、speed_ms、heading(1 = +x 向き、-1 = -x 向き)。
 ## 地形の上空から始めて確かめるために使う(地形の陸は、セクタ 2 = 角度 120°)。
+## エアレースのときは、位置・高度・向きをコースの出発が決める(dev.cfg・屋外から乗った位置より優先。速さは dev.cfg の speed_ms が残る)。
 func _start_state() -> Dictionary:
 	var start := {"angle": 0.0, "axial": 0.0, "altitude": START_ALTITUDE, "speed": START_SPEED, "heading": 1.0}
 	var cfg := ConfigFile.new()
@@ -117,6 +129,14 @@ func _start_state() -> Dictionary:
 	# 屋外(ロボット・ビークルのいた場所)から乗ったときは、その場所の上空から(開発用の設定より優先)。高度は、絶対高度 2000 ft。
 	# ただし、前方 3 km の地形の最も高い所の 100 m 上より低ければ、その高さにする(山へ突っ込まない)。
 	var from_outdoor: Dictionary = SceneRouter.f16_start
+	# エアレースのときは、コースの最初のリングの手前から(屋外から乗ったときの位置より優先)
+	if race != null and not race.start.is_empty():
+		var rs: Dictionary = race.start
+		start["angle"] = rs["angle"]
+		start["axial"] = rs["axial"]
+		start["altitude"] = rs["altitude"]
+		start["heading"] = rs["heading"]
+		return start
 	if not from_outdoor.is_empty():
 		start["angle"] = float(from_outdoor["angle_deg"])
 		start["axial"] = clampf(float(from_outdoor["axial_m"]), -14000.0, 14000.0)
@@ -145,6 +165,7 @@ func spawn_altitude(angle: float, axial: float, heading: float) -> float:
 
 ## 開始の状態に戻す(メニューの「初期位置に戻す」からも呼ばれる)。
 func reset_to_start() -> void:
+	_setup_race()
 	flight = Flight.new(ColonyPhysics)
 	# JP: 迎角の表づくり(約 0.2 s)は最初の 1 回だけ。作り直すと、再開のたびに止まる
 	if fcs == null:
@@ -205,7 +226,11 @@ func _physics_process(delta: float) -> void:
 	flight.airbrake = InputActions.pressed(&"airbrake")      # 押している間だけ ON(メニュー中は OFF)
 	flight.throttle = throttle
 	fcs.update(flight, stick_pitch, stick_roll, pedal, delta)
+	var p_before: Vector3 = flight.pos
 	flight.step(delta)
+	if race != null and not flight.crashed:
+		if race.update(p_before, flight.pos) > 0:
+			_refresh_rings()
 	if flight.crashed and flight.crash_reason == "ground":
 		_rest_on_ground()
 
@@ -285,6 +310,7 @@ func _update_view() -> void:
 	hud.airbrake = flight.airbrake
 	hud.stall_speed = _stall_speed(d, g)
 	hud.mode_text = "CRASH" if flight.crashed else "NAV"      # 理由は flight.crash_reason
+	hud.race_text = "RING %d/%d" % [race.passed, race.total()] if race != null else ""
 
 
 ## 失速速度 (m/s) の概算。表示用で、精度より計算の軽さを優先する(式 1 つ)。
@@ -341,3 +367,59 @@ func _throttle_for_thrust(thrust: float) -> float:
 		else:
 			hi = mid
 	return 0.5 * (lo + hi)
+
+
+# --- エアレース -------------------------------------------------------------
+
+## メニューでモードが変わったら、最初からやり直す(モードの切り替えで、リングが出る・消える)。
+func _on_ui_changed() -> void:
+	if UiState.game_mode != _applied_mode:
+		_applied_mode = UiState.game_mode
+		reset_to_start()
+
+
+## モードに合わせて、リングを作り直す(通常飛行なら消す)。reset_to_start の先頭で呼ぶ。
+func _setup_race() -> void:
+	for n in _race_nodes:
+		n.queue_free()
+	_race_nodes.clear()
+	race = null
+	if UiState.game_mode != UiState.GameMode.AIR_RACE:
+		return
+	race = Race.new()
+	race.load_default(ColonyPhysics)
+	if _rings_root == null:
+		_rings_root = Node3D.new()
+		_rings_root.name = "Rings"
+		add_child(_rings_root)
+	for ring in race.rings:
+		var mi := MeshInstance3D.new()
+		var torus := TorusMesh.new()
+		torus.inner_radius = race.radius                       # 輪の内側の穴 = 通過と判定する半径(輪に触れて見えるのに通過、を避ける)
+		torus.outer_radius = race.radius + 2.0 * RING_TUBE
+		torus.rings = 24
+		torus.ring_segments = 8
+		mi.mesh = torus
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var y: Vector3 = ring["normal"]
+		var x := y.cross(Vector3.UP)
+		if x.length() < 0.01:
+			x = y.cross(Vector3.RIGHT)
+		x = x.normalized()
+		mi.transform = Transform3D(Basis(x, y, x.cross(y)), ring["pos"])
+		_rings_root.add_child(mi)
+		_race_nodes.append(mi)
+	_refresh_rings()
+
+
+## 通過したリングを消し、次に通るリングを明るくする。
+func _refresh_rings() -> void:
+	var nxt: int = race.next_index()
+	for i in _race_nodes.size():
+		var alive: bool = race.rings[i]["alive"]
+		_race_nodes[i].visible = alive
+		var mat := _race_nodes[i].material_override as StandardMaterial3D
+		mat.albedo_color = RING_COLOR_NEXT if i == nxt else RING_COLOR_OTHER

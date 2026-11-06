@@ -12,6 +12,7 @@ extends CanvasLayer
 @onready var help_check: CheckBox = $Panel/Margin/Items/HelpCheck
 @onready var message_check: CheckBox = $Panel/Margin/Items/MessageCheck
 @onready var lights_check: CheckBox = $Panel/Margin/Items/LightsCheck
+@onready var game_mode_option: OptionButton = $Panel/Margin/Items/GameModeRow/GameModeOption
 @onready var hud_color_option: OptionButton = $Panel/Margin/Items/HudColorRow/HudColorOption
 @onready var hud_units_option: OptionButton = $Panel/Margin/Items/HudUnitsRow/HudUnitsOption
 @onready var airbrake_spin: SpinBox = $Panel/Margin/Items/AirbrakeRow/AirbrakeSpin
@@ -26,6 +27,7 @@ func _ready() -> void:
 	help_check.toggled.connect(UiState.set_help_visible)
 	message_check.toggled.connect(UiState.set_messages_visible)
 	lights_check.toggled.connect(UiState.set_building_lights)
+	game_mode_option.item_selected.connect(UiState.set_game_mode)
 	hud_color_option.item_selected.connect(UiState.set_hud_color_preset)
 	hud_units_option.item_selected.connect(UiState.set_hud_units)
 	airbrake_spin.value_changed.connect(func(v: float) -> void: UiState.set_airbrake_button(int(v)))
@@ -36,6 +38,7 @@ func _ready() -> void:
 	help_check.button_pressed = UiState.help_visible
 	message_check.button_pressed = UiState.messages_visible
 	lights_check.set_pressed_no_signal(UiState.building_lights)
+	game_mode_option.select(UiState.game_mode)
 	hud_color_option.select(UiState.hud_color_preset)
 	hud_units_option.select(UiState.hud_units)
 	airbrake_spin.set_value_no_signal(UiState.airbrake_button)

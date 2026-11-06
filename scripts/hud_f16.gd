@@ -67,6 +67,8 @@ const MS_TO_KMH := 3.6
 @export var max_g := 1.0
 @export var mach := 0.35
 @export var mode_text := "NAV"
+## エアレースの表示(例: "RING 3/20")。空なら表示しない。
+@export var race_text := ""
 ## スロットルの位置(0〜1)。パーセントで表示する。
 @export_range(0.0, 1.0) var throttle := 0.0
 
@@ -347,6 +349,8 @@ func _draw_data_block() -> void:
 	if stall_speed > 0.0:
 		var vs := stall_speed * (MS_TO_KT if units == Units.IMPERIAL else MS_TO_KMH)
 		_text(Vector2(left, y + step * 4.0), "STL %d%s" % [roundi(vs), "kt" if units == Units.IMPERIAL else "km/h"], HORIZONTAL_ALIGNMENT_LEFT)
+	if race_text != "":
+		_text(Vector2(left, y + step * 5.0), race_text, HORIZONTAL_ALIGNMENT_LEFT)
 
 
 ## 機軸から角度 deg だけ離れた方向が、画面の中央から何 px 離れて見えるか。

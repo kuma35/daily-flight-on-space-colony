@@ -44,6 +44,21 @@ text = "メッセージを表示"
 button_pressed = true
 text = "建物の灯り(夜)"
 
+[node name="GameModeRow" type="HBoxContainer" parent="Panel/Margin/Items"]
+
+[node name="GameModeLabel" type="Label" parent="Panel/Margin/Items/GameModeRow"]
+layout_mode = 2
+text = "F-16 のモード"
+
+[node name="GameModeOption" type="OptionButton" parent="Panel/Margin/Items/GameModeRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+item_count = 2
+popup/item_0/text = "通常飛行"
+popup/item_0/id = 0
+popup/item_1/text = "エアレース"
+popup/item_1/id = 1
+
 [node name="HudColorRow" type="HBoxContainer" parent="Panel/Margin/Items"]
 
 [node name="HudColorLabel" type="Label" parent="Panel/Margin/Items/HudColorRow"]
