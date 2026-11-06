@@ -414,6 +414,26 @@ OBJ・FBX など。ページには形式が出ていない)。
 | [Fighter Jet Collection - Low Poly](https://sketchfab.com/3d-models/free-fighter-jet-collection-low-poly-cb5966c988d9403895be89b364c2252f) | bohmerang | CC BY(版は表示なし) | 241k(6 機の合計) | 2023-12 | F-35・F-22・F-18・**F-16**・F-15・F-14 の集合。DL 可(5259 回)。F-16 だけ取り出す必要があり、重い。敵機の別機種(F-15 など)に使える可能性 |
 | [Low Poly F-16C](https://sketchfab.com/3d-models/low-poly-f-16c-87f53c0e71d7417fb7b648002553390f) | davloots | **ページに記載なし(確認できず)** | 1160(クリーン)〜4534(地上・兵装) | 2021-11 | 実寸の 1:1、16×16 の色パレットのゲーム向け。4 つの構成(クリーン・脚つき・空対空・地上)。**ライセンスと DL の可否が不明なので、使えない扱い**(作者のページで要確認) |
 
+#### ローポリの条件を外した候補(2026-11-06 追加調査。ユーザー指示)
+
+各ページを読んだ結果。どれも CC BY 4.0・ダウンロード可。
+
+| モデル | 作者 | 三角形 | 所見 |
+|---|---|---|---|
+| [F-16 Fighting Falcon](https://sketchfab.com/3d-models/f-16-fighting-falcon-f4a4568d8a624026a675090852fb9546) | k.botond431 | **192.7k** | **4K の PBR**(金属・粗さ・色・AO・法線)。2024-07。DL 662 回。出所の記載なし。パーツ分け・コックピットの有無はページに無い。重い |
+| [F-16 Fighting Falcon \| GameReady](https://sketchfab.com/3d-models/f-16-fighting-falcon-gameready-0793379abcf742aa881c319155c61220) | Pan_Ar4ik | **114.7k** | PBR の 3 組(機体・コックピット・**吊り下げ兵装**)。**AIM-120 ミサイルつき**(ミサイルの外観に流用できる)。ウクライナ軍の迷彩の塗装。透過マップは Sketchfab で表示されないが Blender で使える。2024-07。DL 364 回 |
+| [F16-C Falcon](https://sketchfab.com/3d-models/f16-c-falcon-4bc2ff75dc584af2afd0aa6bd8b79015) | Carlos.Maciel | 4.5k | **中間**。DL 9.2k 回・いいね 280 と人気。Blender。2022-02。説明・テクスチャの記載なし |
+| [General Dynamics F-16](https://sketchfab.com/3d-models/general-dynamics-f-16-fighting-falcon-18ae42da4884463097b16ce7090c0545) | hakai315 | 109.9k | 作者自身が「低品質」と書いている。見送り |
+
+- 除外: 「F-16 with parts.GLB」「F-16 template.GLB」(Nilstheacevrchat)は、ページが削除されていた。「[BA] F-16V Viper」(xlisov)は「ファンプロジェクト限定、商用不可」で、フリーのライセンスではない。Meshy の
+  ギャラリーは CC0 と称する(AI 生成の素材。品質・出所が確認できないので見送り)。CGTrader の有償モデルは再配布に向かない。
+- **Claude の見立て**: 自機の外観(将来の 3 人称視点)は **k.botond431**
+  か **Pan_Ar4ik**(兵装・ミサイルも使える)。重いので、Godot の取り込みでメッシュの LOD(遠くで三角形を減らす)を有効にし、必要なら Blender で間引く。多数
+  出す**敵機は Caelin(830)か Carlos.Maciel(4.5k)**。まず、軽い
+  Carlos.Maciel(中間の品質)か Caelin で試し、足りなければ重い
+  モデルを使う、の順を勧める(ユーザーの決定「処理の軽さ重視」と、
+  Intel HD 630 の 24fps の目標のため)。
+
 - 確認できたこと: 5 つは CC BY(4.0。ページから creativecommons.org の
   by/4.0 へのリンク)。帰属表示(作者・題名・ライセンス・リンク)をク
   レジットに載せれば足りる。改変・再配布可。出所(ゲームからの抜き
