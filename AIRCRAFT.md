@@ -471,7 +471,24 @@ OBJ・FBX など。ページには形式が出ていない)。
 
 | 用途 | モデル(題名) | 作者 | 出典の URL | ライセンス | 入手日 | 改変 | 置き場所 | 状態 |
 |---|---|---|---|---|---|---|---|---|
-| 敵機の外観(まず試す。自機の外観にも使えるかは別) | F16-C Falcon | Carlos.Maciel | https://sketchfab.com/3d-models/f16-c-falcon-4bc2ff75dc584af2afd0aa6bd8b79015 | CC BY 4.0 | (未入手) | (未) | (未。リポジトリの外 `user://` か別のデータ置き場) | **試用予定。ユーザーがダウンロード待ち**(Sketchfab はログインが要る) |
+| 敵機の外観(まず試す。自機の外観にも使えるかは別) | F16-C Falcon | Carlos.Maciel | https://sketchfab.com/3d-models/f16-c-falcon-4bc2ff75dc584af2afd0aa6bd8b79015 | CC BY 4.0(ページの表示。作者が Sketchfab に 2022-02-28 に公開) | **2026-11-06**(ユーザーがダウンロード。Sketchfab の glTF は "ARCHIVE UNAVAILABLE" で、.blend だけ) | Blender 4.0.2 で .glb に変換: 操縦士・射出座席を外す、全長を実機の 15.06 m に拡大(約 1.65 倍。元は約 9.1 m)、原点を外形の中心へ。変換は `tools/models/blend_to_glb_f16c.py` | データ置き場 `~/work/daily-flight-on-space-colony-data/models/CarlosMaciel/F16-C_Falcon/`(`source/` に元の .blend、`textures/` に PNG 4 枚、`export/F16-C_Falcon.glb`)。ゲームは `user://models/F16-C_Falcon.glb` を実行時に読む。**リポジトリには入れない** | 変換・Godot での読み込みを確認(見た目 OK)。ゲームへの組み込みは未 |
+
+- 元の .blend の sha256: `3c138841c3c4d35ccb2ac4c8ff78f9318939bcce8de1c5c15c44175266495de1`
+  (`Sketchfab_2022_02_28_12_38_46.blend`、303,438 バイト)。変換後の .glb
+  の sha256: `d9889d14a83569c07ddb6bea412e644becb0fcf2669e62357c7694204f5d7d4e`
+  (5,032,628 バイト)。
+- 中身(Blender で確認): 17 パーツ、合計 4,504 三角形(機体 LOD0 が
+  2,359、キャノピー・ガラス・エンジン、動翼(エルロン・エレベーター・ラダー・
+  ブレーキ・フラップ)が別パーツ)。操縦士(765)・射出座席(76)は変換で外した。
+  テクスチャ 4 枚(F-16C_FightingFalcon_N / P01 / P0s1、Pilot_usa)。射出座席の
+  Eject_Seat.png は無く(使わないので外した)。
+- 向き(変換後): 機首が -Z、上が +Y、左翼が -X。実機の全長 15.06 m、翼幅約
+  9.6 m、高さ約 4.7 m。
+- **出所の注意(要確認)**: 元の .blend が指すパスが `Desktop/Models_E0502A005/`、
+  パーツ名が `LOD0` で、ゲームのモデルを取り出した(流用した)可能性がある。
+  ページには出所の注記が無く、作者は CC BY 4.0 で公開している。公開物に使う
+  なら、元がゲームの素材でないか(作者に問い合わせる、ほかの出所と照合する)
+  を確かめる。当面は、ローカルでの試用に留める。
 
 - 試して合わなければ、Caelin「Low-Poly F-16 Fighting Falcon」(830 三角
   形。CC BY 4.0)、その次に重いモデル(k.botond431、Pan_Ar4ik)。候補
