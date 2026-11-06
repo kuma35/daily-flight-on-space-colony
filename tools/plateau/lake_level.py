@@ -13,11 +13,14 @@ JP: 帯(`strip_cut.py` の出力)の湖の水面を、コロニーの円周に�
             曲率で「水位より低く見えるだけ」の斜面(陸の中心から離れるほど、地形の h' は低くなる)だけを、水面にする。
         (2) 湖から --extend-max m(既定 600 m)まで。
   延長したセルは、湖のフラグ(4)を付け、高さは z_w。川(8)・切り抜き(2)のフラグは外す。
+  帯の縁(角度の両端)の壁(ユーザー指示 2026-11-07): 水面が帯の縁まで届くと、縁の外(地形なし = 床)へ水があふれて見える(水面は床より
+    約 300 m 高い)。湖が縁の帯(--edge-band セル)に触れる軸方向の範囲に、水位より --edge-wall m 高い壁(山)を、縁に沿って作る
+    (縁に近いほど高い。湖から離れる軸方向へは、--edge-taper セルで元の地形へ下げる)。壁のセルは陸(湖のフラグを外す)。縁の外は、今までどおり床への崖。
   建物(`bldg_to_strip.py` の出力。--buildings)は、新しく湖になったセルにかかるものを省く。
 
 使い方:
     python3 -I tools/plateau/lake_level.py <帯のフォルダ> <出力フォルダ> [--buildings <建物のフォルダ> <建物の出力フォルダ>]
-                                           [--extend-max 600] [--min-cells 5000] [--force]
+                                           [--extend-max 600] [--min-cells 5000] [--edge-wall 40] [--edge-band 15] [--edge-taper 30] [--force]
     python3 -I tools/plateau/lake_level.py --self-test
 
 出力フォルダ: 帯のフォルダと同じ形(height.npy / flags.npy / height.f32 / flags.u8 / preview.png / meta.json、photo.* はコピー)。
@@ -41,11 +44,13 @@ R_DEFAULT = 3000.0
 EIGHT = np.ones((3, 3), bool)
 
 
-def level_lakes(height, flags, thetas, radius, cell_m, extend_max_m, min_cells):
+def level_lakes(height, flags, thetas, radius, cell_m, extend_max_m, min_cells, edge_wall_m=0.0, edge_band=15, edge_taper=30):
     """Return (height, flags, info): the strip with large lakes made level (constant altitude).
 
     JP: 大きい湖(min_cells 以上の連結成分)ごとに、水面を床からの高さ一定にし、傾きで水位より低く見える斜面へ、extend_max_m まで水面を延長する。
     thetas = 各角度の列のラジアン(セクタの中心から)。戻り値の info = 湖ごとの [水位 z_w、湖のセル数、追加したセル数]。入力は変更しない。
+    edge_wall_m > 0 なら、湖が帯の縁(角度の両端から edge_band セル)に触れる軸方向の範囲に、縁に沿った壁を作る(モジュールの説明参照)。
+    戻り値は (高さ, flags, info, 壁にしたセルの mask)。
     """
     h = height.astype(np.float64).copy()
     f = flags.copy()
@@ -57,6 +62,7 @@ def level_lakes(height, flags, thetas, radius, cell_m, extend_max_m, min_cells):
     cut = (f & FLAG_CUT) > 0
     z_plane = radius - (radius - h) * cth                      # 元の平面の高さ(切り抜きのセルは、床より下で不明)
     steps = int(round(extend_max_m / cell_m))
+    wall_all = np.zeros(h.shape, bool)
     for i in range(1, n + 1):
         comp = lab == i
         n_cells = int(comp.sum())
@@ -76,17 +82,56 @@ def level_lakes(height, flags, thetas, radius, cell_m, extend_max_m, min_cells):
         h[water] = zw
         f[water] = (f[water] & ~(FLAG_CUT | FLAG_RIVER)) | FLAG_COVERED | FLAG_LAKE
         info.append([zw, n_cells, int(added.sum())])
-    return h.astype(np.float32), f, info
+        if edge_wall_m > 0.0:
+            wall = build_edge_wall(h, f, zw, edge_wall_m, edge_band, edge_taper)
+            wall_all |= wall
+    return h.astype(np.float32), f, info, wall_all
 
 
-def drop_buildings_on_lake(buildings, flags, axial_len, angle_deg):
+def build_edge_wall(h, f, zw, wall_m, band, taper):
+    """Raise a ridge along the strip's lateral edges where the lake reaches them (h, f are changed in place). Returns the wall mask.
+
+    JP: 湖(フラグ 4)が帯の縁(角度の両端から band セル)に触れる軸方向の範囲(前後 taper セルは、高さを下げながら延ばす)に、縁に沿った壁を作る。
+    壁の高さ = 水位 zw + wall_m × (縁からの距離の形) × (軸方向の裾)。縁の 1/3 までは全高、そこから band セルで 0 へ。
+    元の高さが壁より高ければ、元のまま(山はそのまま)。壁のセルは、陸(湖のフラグを外し、被覆あり)にする。
+    """
+    na, nt = h.shape
+    lake = (f & FLAG_LAKE) > 0
+    wall = np.zeros_like(lake)
+    for side in (0, 1):                                            # 0 = 角度の小さい側(北寄り)、1 = 大きい側(スピンワード = 南寄り)
+        cols = np.arange(band) if side == 0 else np.arange(nt - 1, nt - 1 - band, -1)
+        dist = np.arange(band, dtype=np.float64)                   # 縁からのセル数(0 = 一番外側)
+        touch = lake[:, cols].any(axis=1)                          # 軸方向ごと: 湖が縁の帯に触れるか
+        if not touch.any():
+            continue
+        d_ax = ndimage.distance_transform_edt(~touch)              # 湖が触れる軸方向の範囲からの距離(セル)
+        ax_f = np.clip(1.0 - d_ax / max(taper, 1), 0.0, 1.0)       # 軸方向の裾(範囲の中で 1、離れると 0)
+        full = max(band / 3.0, 1.0)
+        prof = np.clip(1.0 - np.maximum(dist - full, 0.0) / max(band - full, 1.0), 0.0, 1.0)   # 縁の 1/3 まで全高、その先は 0 へ
+        target = zw + wall_m * ax_f[:, None] * prof[None, :]
+        sub = h[:, cols]
+        raise_ = (ax_f[:, None] * prof[None, :] > 0.0) & (target > sub) & ((f[:, cols] & FLAG_COVERED) > 0)
+        new_sub = np.where(raise_, target, sub)
+        h[:, cols] = new_sub
+        fs = f[:, cols]
+        fs[raise_] = (fs[raise_] & ~(FLAG_LAKE | FLAG_CUT | FLAG_RIVER)) | FLAG_COVERED
+        f[:, cols] = fs
+        w = np.zeros_like(lake)
+        w[:, cols] = raise_
+        wall |= w
+    return wall
+
+
+def drop_buildings_on_lake(buildings, flags, axial_len, angle_deg, extra_mask=None):
     """Return the buildings whose cell (and neighbours) are not lake.
 
-    JP: buildings = (棟数, 9) の配列(列 0 = a(軸方向 m、0 = 帯の中心)、列 1 = theta_deg)。湖のセル(とその隣り)にかかる棟を省く。
+    JP: buildings = (棟数, 9) の配列(列 0 = a(軸方向 m、0 = 帯の中心)、列 1 = theta_deg)。湖のセル・extra_mask(壁にしたセル)とその隣りにかかる棟を省く。
     返す: (残した配列, 省いた数)。
     """
     na, nt = flags.shape
     lake = ndimage.binary_dilation((flags & FLAG_LAKE) > 0, structure=EIGHT)
+    if extra_mask is not None:
+        lake = lake | ndimage.binary_dilation(extra_mask, structure=EIGHT)
     ia = np.clip(((buildings[:, 0] + axial_len / 2) / axial_len * na).astype(int), 0, na - 1)
     it = np.clip(((buildings[:, 1] + angle_deg / 2) / angle_deg * nt).astype(int), 0, nt - 1)
     drop = lake[ia, it]
@@ -119,7 +164,7 @@ def self_test():
     lake = np.zeros((na, nt), bool)
     lake[:25, 20:40] = True
     flags[lake] |= FLAG_LAKE
-    h2, f2, info = level_lakes(h, flags, thetas, R, cell, 600.0, 100)
+    h2, f2, info, _ = level_lakes(h, flags, thetas, R, cell, 600.0, 100)
     L = (f2 & FLAG_LAKE) > 0
     expect("湖が 1 つ見つかる", len(info) == 1)
     expect("水位は、中心線(平面)の 100 m", abs(info[0][0] - zw) < 1.0)
@@ -128,13 +173,33 @@ def self_test():
     expect("水面が、傾きで低く見える横の斜面へ延長された", int(L[:25, 40:].sum()) > 0)
     expect("下流の谷(本来の高さが水位より低い)には広がらない", not bool(L[30:, :].any()))
     expect("崖(水面より高い所)は触らない: 水位より高い地形の高さは、そのまま", bool(np.allclose(h2[~L], h[~L])))
-    h3, f3, info3 = level_lakes(h, flags, thetas, R, cell, 20.0, 100)
+    h3, f3, info3, _ = level_lakes(h, flags, thetas, R, cell, 20.0, 100)
     expect("延長の上限(20 m = 2 セル)を守る", int(((f3 & FLAG_LAKE) > 0)[:25, 40:].sum()) <= 2 * 25 + 4)
-    h4, f4, info4 = level_lakes(h, flags, thetas, R, cell, 600.0, 100000)
+    h4, f4, info4, _ = level_lakes(h, flags, thetas, R, cell, 600.0, 100000)
     expect("小さい湖(min_cells 未満)は、何もしない", len(info4) == 0 and bool(np.array_equal(h4, h)))
     b = np.array([[0.0, 0.0, 0, 5, 5, 8, 0, 0, 0]], np.float64)
     kept, n_drop = drop_buildings_on_lake(np.vstack([b, [[-180.0, 25.0, 0, 5, 5, 8, 0, 1, 0]]]), f2, 400.0, 60.0)
     expect("湖にかかる建物を省く(1 棟)", n_drop >= 1 and len(kept) <= 1)
+    # 縁の壁: 湖が南の縁(角度の大きい側)まで届く帯。縁の帯に壁ができ、水があふれない
+    z2 = np.full((na, nt), 130.0)
+    z2[:, 30:] = zw                                              # 湖が、角度の大きい側の縁まで届く
+    z2[30:, :] = 130.0
+    hr2 = R - (R - z2) / cth
+    h5 = np.maximum(hr2, 0.0).astype(np.float32)
+    fl2 = np.full((na, nt), FLAG_COVERED, np.uint8)
+    fl2[hr2 <= 0.0] |= FLAG_CUT
+    lk2 = np.zeros((na, nt), bool)
+    lk2[:25, 30:] = True
+    fl2[lk2] |= FLAG_LAKE
+    h6, f6, info6, wall6 = level_lakes(h5, fl2, thetas, R, cell, 600.0, 100, edge_wall_m=40.0, edge_band=9, edge_taper=6)
+    zw6 = info6[0][0]
+    edge = h6[:25, nt - 1]
+    expect("縁(南端)の壁: 水位 + 40 m の高さ", bool(np.allclose(edge[:20], zw6 + 40.0, atol=0.5)))
+    expect("縁の帯に、湖(水面)が残らない", not bool(((f6 & FLAG_LAKE) > 0)[:, nt - 3:].any()))
+    expect("壁の内側(縁から 9 セルより内)の湖は、水位のまま", bool(np.allclose(h6[10, nt - 20], zw6, atol=0.5)))
+    expect("壁は、軸方向の裾(6 セル)で元の地形へ下がる", float(h6[25 + 6, nt - 1]) < zw6 + 5.0 or float(h6[25 + 6, nt - 1]) <= float(h5[25 + 6, nt - 1]) + 5.0)
+    expect("北の縁(湖が届かない側)は、何もしない", bool(np.allclose(h6[:, :9], h5[:, :9])))
+    expect("壁のセルは陸(湖のフラグなし・被覆あり)", bool((((f6 & FLAG_LAKE) == 0) & ((f6 & FLAG_COVERED) > 0))[wall6].all()) and bool(wall6.any()))
     print("lake_level の自己検査: %s" % ("OK" if fails == 0 else "NG(%d)" % fails))
     return fails
 
@@ -146,7 +211,7 @@ def main():
         sys.exit(1 if self_test() else 0)
     force = "--force" in argv
     argv = [a for a in argv if a != "--force"]
-    opts = {"--extend-max": "600", "--min-cells": "5000"}
+    opts = {"--extend-max": "600", "--min-cells": "5000", "--edge-wall": "40", "--edge-band": "15", "--edge-taper": "30"}
     bdirs = None
     pos = []
     i = 0
@@ -171,6 +236,7 @@ def main():
     src, out = os.path.expanduser(pos[0]).rstrip("/"), os.path.expanduser(pos[1]).rstrip("/")
     try:
         extend_max, min_cells = float(opts["--extend-max"]), int(opts["--min-cells"])
+        edge_wall, edge_band, edge_taper = float(opts["--edge-wall"]), int(opts["--edge-band"]), int(opts["--edge-taper"])
     except ValueError as e:
         sys.exit("オプションの値が数値でない: %s" % e)
     for d in [out] + ([bdirs[1]] if bdirs else []):
@@ -185,7 +251,7 @@ def main():
     radius, cell_m = float(meta["radius_m"]), float(meta["cell_m"])
     sector_deg = float(meta["sector_degrees"])
     thetas = np.radians(-sector_deg / 2 + (np.arange(nt) + 0.5) * sector_deg / nt)
-    h2, f2, info = level_lakes(height, flags, thetas, radius, cell_m, extend_max, min_cells)
+    h2, f2, info, wall = level_lakes(height, flags, thetas, radius, cell_m, extend_max, min_cells, edge_wall, edge_band, edge_taper)
     if not info:
         sys.exit("大きい湖(%d セル以上)が見つからない" % min_cells)
     for zw, n_cells, added in info:
@@ -201,7 +267,7 @@ def main():
     preview_image(h2, f2).save(os.path.join(tmp, "preview.png"))
     meta["lake_level"] = {
         "lakes": [{"z_w_m": z, "cells": n, "added_cells": a} for z, n, a in info], "extend_max_m": extend_max,
-        "min_cells": min_cells, "rule": "湖の水面を床からの高さ一定にし、地形が水面より低く見える斜面(本来の高さは水位以上)へ、上限まで延長。"
+        "min_cells": min_cells, "edge_wall_m": edge_wall, "edge_band_cells": edge_band, "edge_taper_cells": edge_taper, "wall_cells": int(wall.sum()), "rule": "湖の水面を床からの高さ一定にし、地形が水面より低く見える斜面(本来の高さは水位以上)へ、上限まで延長。"
         "水面が地形より低い所は崖(何もしない)", "date": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
         "tool": "tools/plateau/lake_level.py"}
     meta["stats"]["lake_cells"] = int(((f2 & FLAG_LAKE) > 0).sum())
@@ -212,11 +278,12 @@ def main():
     if os.path.exists(out):
         shutil.rmtree(out)
     os.replace(tmp, out)
+    print("縁の壁: %d セル(水位 + %.0f m、縁から %d セル = %.0f m)" % (int(wall.sum()), edge_wall, edge_band, edge_band * cell_m))
     print("保存:", out)
     if bdirs:
         bsrc, bout = bdirs
         b = np.load(os.path.join(bsrc, "buildings.npy"))
-        kept, n_drop = drop_buildings_on_lake(b, f2, float(meta["length_m"]), sector_deg)
+        kept, n_drop = drop_buildings_on_lake(b, f2, float(meta["length_m"]), sector_deg, wall)
         btmp = bout + ".tmp"
         shutil.rmtree(btmp, ignore_errors=True)
         shutil.copytree(bsrc, btmp)
