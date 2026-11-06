@@ -22,6 +22,7 @@ var physics: Node
 func _process(_delta: float) -> bool:
 	physics = root.get_node("ColonyPhysics")
 	root.get_node("UiState").cfg_path = "user://ui_check.cfg"      # 利用者の保存(ui.cfg)を触らない
+	root.get_node("UiState").stick_feel = 0                       # 軸の対応を見る検査なので、感度は標準(入力をそのまま。感度の検査は stick_feel_check)
 	_isolate_from_real_joystick()
 	_scene = load("res://scenes/f16.tscn").instantiate()
 	_scene.use_dev_cfg = false                                    # 利用者の dev.cfg(開始位置)に左右されない

@@ -61,6 +61,17 @@ popup/item_1/id = 1
 popup/item_2/text = "射撃練習(バルーン)"
 popup/item_2/id = 2
 
+[node name="StickFeelRow" type="HBoxContainer" parent="Panel/Margin/Items"]
+
+[node name="StickFeelLabel" type="Label" parent="Panel/Margin/Items/StickFeelRow"]
+layout_mode = 2
+text = "操縦の感度"
+
+[node name="StickFeelOption" type="OptionButton" parent="Panel/Margin/Items/StickFeelRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "ジョイスティックの中央付近の効き(F-16)。低いほど、中央付近が緩く、精密に操縦できる。全開の舵は変わらない。キーには掛からない"
+
 [node name="HudColorRow" type="HBoxContainer" parent="Panel/Margin/Items"]
 
 [node name="HudColorLabel" type="Label" parent="Panel/Margin/Items/HudColorRow"]

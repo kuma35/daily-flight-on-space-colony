@@ -20,6 +20,15 @@ var hud_color_preset := 0
 ## F-16 の HUD の速度・高度の単位(HudF16.Units の値。0 = ノット(kt)・フィート(ft)、1 = km/h・メートル(m))。
 ## 既定は実機と同じ 0。user://ui.cfg に保存する。
 var hud_units := 0
+## F-16 の操縦桿・ペダルの感度(STICK_FEEL の番号。0 標準 / 1 やや低 / 2 低 / 3 最低)。user://ui.cfg に保存する。
+## 既定は 1(やや低)。ジョイスティックの中央付近が敏感すぎて操縦しにくい、というユーザーの指摘(2026-11-06)で、標準(0)から変えた。
+const DEFAULT_STICK_FEEL := 1
+var stick_feel := DEFAULT_STICK_FEEL
+## 感度の種類ごとの [中央付近の緩さ(expo。0〜1)、最大の舵の大きさ(0〜1)]。
+## 出力 = 最大 × ((1 − expo) × x + expo × x³)。expo が大きいほど、中央付近の動きが小さい(精密)。
+## 最大は全部 1(全開の舵は変えない)。下げると全開でも G・ロールレートが足りず、旋回で輪を抜けられなくなる(critic の指摘 2026-11-06)。
+const STICK_FEEL := [[0.0, 1.0], [0.5, 1.0], [0.7, 1.0], [0.85, 1.0]]
+const STICK_FEEL_NAMES := ["標準", "やや低", "低", "最低"]
 ## エアブレーキのジョイスティックのボタン番号(0〜6)。user://ui.cfg に保存する。
 var airbrake_button := 4
 ## F-16 の遊び方(GameMode の値)。メニューで選ぶ。保存しない(起動のたびに通常飛行)。
@@ -50,6 +59,7 @@ func _ready() -> void:
 		hud_color_preset = clampi(int(file.get_value("ui", "hud_color_preset", 0)), 0, 2)
 		hud_units = clampi(int(file.get_value("ui", "hud_units", 0)), 0, 1)
 		airbrake_button = clampi(int(file.get_value("ui", "airbrake_button", 4)), 0, 6)
+		stick_feel = clampi(int(file.get_value("ui", "stick_feel", DEFAULT_STICK_FEEL)), 0, STICK_FEEL.size() - 1)
 		building_lights = bool(file.get_value("ui", "building_lights", true))
 	InputActions.set_airbrake_button(airbrake_button)
 
@@ -77,6 +87,20 @@ func set_hud_units(value: int) -> void:
 	changed.emit()
 
 
+func set_stick_feel(value: int) -> void:
+	stick_feel = clampi(value, 0, STICK_FEEL.size() - 1)
+	_save()
+	changed.emit()
+
+
+## ジョイスティックの軸の入力(−1〜+1)に、今の感度を掛ける。中央付近を緩くする(expo)。符号は保つ。キーのランプには掛けない。
+func shape_stick(x: float) -> float:
+	var feel: Array = STICK_FEEL[stick_feel]
+	var e: float = feel[0]
+	var v := clampf(x, -1.0, 1.0)
+	return float(feel[1]) * ((1.0 - e) * v + e * v * v * v)
+
+
 func set_airbrake_button(value: int) -> void:
 	airbrake_button = clampi(value, 0, 6)
 	InputActions.set_airbrake_button(airbrake_button)
@@ -90,6 +114,7 @@ func _save() -> void:
 	file.set_value("ui", "hud_color_preset", hud_color_preset)
 	file.set_value("ui", "hud_units", hud_units)
 	file.set_value("ui", "airbrake_button", airbrake_button)
+	file.set_value("ui", "stick_feel", stick_feel)
 	file.set_value("ui", "building_lights", building_lights)
 	var err := file.save(cfg_path)
 	if err != OK:

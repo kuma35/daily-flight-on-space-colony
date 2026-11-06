@@ -261,9 +261,10 @@ func _physics_process(delta: float) -> void:
 	_key_pitch = _approach(_key_pitch, _axis(&"stick_push", &"stick_pull"), delta)
 	_key_roll = _approach(_key_roll, _axis(&"stick_left", &"stick_right"), delta)
 	_key_pedal = _approach(_key_pedal, _axis(&"pedal_left", &"pedal_right"), delta)
-	stick_pitch = clampf(InputActions.joy_axis(&"joy_push", &"joy_pull") + _key_pitch, -1.0, 1.0)
-	stick_roll = clampf(InputActions.joy_axis(&"joy_left", &"joy_right") + _key_roll, -1.0, 1.0)
-	pedal = clampf(InputActions.joy_axis(&"joy_yaw_left", &"joy_yaw_right") + _key_pedal, -1.0, 1.0)
+	# 感度(メニュー): ジョイスティックの軸だけ、中央付近を緩くする(UiState.shape_stick)。キーのランプには掛けない(掛けると出だしが遅れるだけ)
+	stick_pitch = clampf(UiState.shape_stick(InputActions.joy_axis(&"joy_push", &"joy_pull")) + _key_pitch, -1.0, 1.0)
+	stick_roll = clampf(UiState.shape_stick(InputActions.joy_axis(&"joy_left", &"joy_right")) + _key_roll, -1.0, 1.0)
+	pedal = clampf(UiState.shape_stick(InputActions.joy_axis(&"joy_yaw_left", &"joy_yaw_right")) + _key_pedal, -1.0, 1.0)
 	_update_throttle(delta)
 	flight.airbrake = InputActions.pressed(&"airbrake")      # 押している間だけ ON(メニュー中は OFF)
 	flight.throttle = throttle
