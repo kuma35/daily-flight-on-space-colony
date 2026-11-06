@@ -34,6 +34,8 @@ const BINDINGS := {
 	# 武器(F-16)。ガン = Space(トリガー)、ミサイル = Shift(刻印2)。ロボット・ビークルの上昇・ブーストと同じキーだが、場面が別
 	&"fire_gun": [KEY_SPACE],
 	&"fire_missile": [KEY_SHIFT],
+	# 標的を近い順に 1 つずつ送って選ぶ(F-16 のターゲット選択。TD ボックスが移る)
+	&"target_next": [KEY_R],
 	# 開発用: 被弾のダメージ表示を試す(F9 = 銃弾 10 発ぶん = 10 %、F10 = ミサイル 1 発ぶん = 30 %)。敵機が入るまでの代わり
 	&"debug_hit_gun": [KEY_F9],
 	&"debug_hit_missile": [KEY_F10],
@@ -88,6 +90,7 @@ const JOY_BINDINGS := {
 const JOY_BUTTONS := {
 	&"fire_gun": 0,
 	&"fire_missile": 1,
+	&"target_next": 2,
 	&"swap_vehicle": 3,
 	&"ascend": 4,
 	&"descend": 5,

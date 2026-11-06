@@ -13,8 +13,8 @@ extends RefCounted
 
 ## リングの半径(m)。F-16 の翼幅(F16Aero.WING_SPAN = 9.144 m)の 2 倍を直径にして、キリのいい値に切り上げた(20 m)。
 const RING_RADIUS := 10.0
-## 川に沿ったコースの間隔(ft)と、川面からの高さ(ft)。コースを作るときの値(SPECS/weapons.md)。
-const SPACING_FT := 1000.0
+## 川に沿ったコースの間隔(ft。2026-11-06 に 1000 から 2 倍へ)と、川面からの高さ(ft)。コースを作るときの値(SPECS/weapons.md)。
+const SPACING_FT := 2000.0
 const HEIGHT_FT := 1000.0
 const COURSE_DIR := "user://courses"
 ## 出発は、最初のリングのこの距離(m)手前(軸方向)から、軸方向(±x)でリングのほうを向く。
@@ -107,13 +107,13 @@ func load_file(path: String, physics: Node) -> bool:
 	return not rings.is_empty()
 
 
-## 仮のコース: 奥多摩のセクタ(角度 120°)の上を、軸方向へ直線で、間隔 SPACING_FT。高度は地形の最高(約 708 m)より上。
+## 仮のコース: 奥多摩のセクタ(角度 120°)の上を、軸方向へ直線で、間隔 SPACING_FT(2000 ft)。高度は地形の最高(約 708 m)より上。
 ## JP: 多摩川に沿ったコースは、川の中心線を決めてから作る(帰宅後。SPECS/weapons.md)。それまでの代わり。
 static func sample_points() -> Array:
 	var pts: Array = []
 	var step := SPACING_FT * 0.3048
 	var a := -1000.0
-	while a <= 3000.0:
+	while a <= 7000.0:
 		pts.append([120.0, a, 760.0])
 		a += step
 	return pts

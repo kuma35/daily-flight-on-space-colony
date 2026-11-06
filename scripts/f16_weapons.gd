@@ -23,21 +23,38 @@ const TRACE_STEP := 0.05
 const BUILDING_CHUNK := 5
 ## 軌跡を調べ直す間隔(物理ステップ)。引き金を引いている間、毎ステップでなく、この間隔で調べ、結果を使い回す(負荷)。
 const RETRACE_EVERY := 3
-## HUD に弾を出しておく時間(s)と、同時に出す弾の上限。発射レート 100 発/s × 2 s = 200 発。
-const BULLET_LIFE := 2.0
-const BULLET_MAX := 240
+## 撃っていないとき(着弾予想点だけ)の調べ直しの間隔(物理ステップ)。標的が無ければ調べない。
+const IDLE_RETRACE_EVERY := 6
+## 曳光弾: 何発に 1 発か(M61 の弾帯の曳光弾の割合の想定)、飛ばしておく時間(s)、同時に飛ばす数の上限。
+## 発射レート 100 発/s ÷ 5 × 2.5 s = 50 発。
+const TRACER_EVERY := 5
+const BULLET_LIFE := 2.5
+const BULLET_MAX := 80
 
 var ammo := AMMO_MAX
 ## 標的ごとの Dictionary: pos(Vector3)、radius(m)、health(耐久。弾 1 発 = GUN_DAMAGE が引かれる)、alive(bool)。
 var targets: Array = []
-## HUD に出す弾(表示専用。当たり判定は trace が決める)。1 発ずつ回転座標系で積分し、BULLET_LIFE 秒たったら消す。
+## 曳光弾(TRACER_EVERY 発に 1 発)。1 発ずつ回転座標系で積分し、BULLET_LIFE 秒たったら消す(表示専用。当たり判定は trace が決める)。
+## 曳光弾以外の弾は、個別には計算せず、標的への当たり判定(trace)だけを行う。
 var bullet_pos := PackedVector3Array()
 var bullet_vel := PackedVector3Array()
 var bullet_age := PackedFloat32Array()
 ## 撃っているか(最後のステップで弾が出たか)。
 var firing := false
+var _round_count := 0       # 撃った弾の通し番号(曳光弾を TRACER_EVERY 発に 1 発にするため)
 var _carry := 0.0           # 弾の端数(レート × dt が整数にならないぶん)
-var _since_trace := 0       # 軌跡を調べてからのステップ数
+## 着弾予想点(CCIP。ワールド座標): 標的を選んでいるときは、**その標的までの距離での、今撃った弾の位置**(標的に重ねれば当たる)。
+## 選んでいないときは、弾が当たる所(標的・建物・地形。当たらなければ寿命の終点)。引き金を引いていなくても、標的があれば更新する。
+## aim_kind: 0 = どこにも当たらない点(標的までの距離の点、または寿命の終点)、1 = 標的に当たる、2 = 建物・地形に当たる。
+## aim_serial は、更新のたびに増える(呼び出し側が、そのときの機体の座標へ直して持つため)。
+var aim_point := Vector3.ZERO
+var aim_kind := 0
+var aim_valid := false
+var aim_serial := 0
+## 選んでいる標的の番号(-1 = なし)。F-16 の TD ボックスの対象。
+var selected := -1
+var _order: Array[int] = []      # select_next が使う、距離順の写し
+var _since_trace := RETRACE_EVERY       # 軌跡を調べてからのステップ数
 var _cached_hit := -1       # 最後に調べた軌跡が当たった標的の番号
 
 
@@ -48,8 +65,12 @@ func reset() -> void:
 	bullet_age.clear()
 	firing = false
 	_carry = 0.0
+	_round_count = 0
 	_since_trace = RETRACE_EVERY
 	_cached_hit = -1
+	aim_valid = false
+	selected = -1
+	_order.clear()
 	for t in targets:
 		t["alive"] = true
 		t["health"] = t["max_health"]
@@ -68,7 +89,8 @@ func alive_count() -> int:
 
 
 ## 弾の軌跡を調べる。pos・vel は回転座標系での機体の位置・速度、nose は機首の向き。
-## 戻り値: points(軌跡の点列)、hit(当たった標的の番号。無ければ -1)。physics は ColonyPhysics。
+## 戻り値: points(軌跡の点列)、hit(当たった標的の番号。無ければ -1)、blocked(建物・地形に遮られて止まったか)。
+## physics は ColonyPhysics。
 ## terrain は TerrainField(無ければ null)、colliders は建物の判定のデータ。
 ## JP: 負荷のため、建物の判定(全棟の総当たり)は、細かい刻み(TRACE_STEP)ではなく、BUILDING_CHUNK 刻みぶんの
 ## まとまり(弦)で調べる。まとまりが遮られたときだけ、そのまとまりの中を刻みごとに調べ直し、最初に遮られる刻みを探す。
@@ -97,7 +119,7 @@ func trace(pos: Vector3, vel: Vector3, nose: Vector3, physics: Node, terrain, co
 		var t_hit := _segment_target(a, q)
 		if t_hit >= 0:
 			pts.append(q)
-			return {"points": pts, "hit": t_hit}
+			return {"points": pts, "hit": t_hit, "blocked": false}
 		var blocked := false
 		if blocked_chunk_end >= 0 and Collision.segment_hit(colliders, a, q) >= 0:
 			blocked = true
@@ -105,8 +127,8 @@ func trace(pos: Vector3, vel: Vector3, nose: Vector3, physics: Node, terrain, co
 			blocked = physics.altitude_at(q) - (terrain.ground_at(q) if terrain != null else 0.0) <= 0.0
 		pts.append(q)
 		if blocked:
-			break
-	return {"points": pts, "hit": -1}
+			return {"points": pts, "hit": -1, "blocked": true}
+	return {"points": pts, "hit": -1, "blocked": false}
 
 
 ## 線分 a → b に最も近い生きている標的のうち、半径の中に入るものの番号(無ければ -1)。
@@ -128,11 +150,40 @@ func _segment_target(a: Vector3, b: Vector3) -> int:
 
 
 ## 1 物理ステップぶん進める。trigger = 引き金を引いているか。戻り値: このステップで壊れた標的の数。
+## JP: 着弾予想点(CCIP)のために、標的があるときは、引き金を引いていなくても、IDLE_RETRACE_EVERY ステップに 1 回、軌跡を調べる
+## (撃っているときは RETRACE_EVERY)。標的が無く、撃ってもいないときは調べない。
 func step(dt: float, trigger: bool, pos: Vector3, vel: Vector3, nose: Vector3, physics: Node, terrain, colliders: PackedFloat32Array) -> int:
 	firing = false
+	_since_trace += 1
+	var need_aim := not targets.is_empty()
+	var every := RETRACE_EVERY if trigger and ammo > 0 else IDLE_RETRACE_EVERY
+	if (need_aim or (trigger and ammo > 0)) and _since_trace >= every:
+		_since_trace = 0
+		var r := trace(pos, vel, nose, physics, terrain, colliders)
+		var points: PackedVector3Array = r["points"]
+		_cached_hit = r["hit"]
+		aim_kind = 1 if _cached_hit >= 0 else (2 if r["blocked"] else 0)
+		var end := points[points.size() - 1]
+		if selected >= 0 and selected < targets.size() and targets[selected]["alive"]:
+			# 標的を選んでいる: その標的までの距離での、弾の位置。標的に重ねれば当たる
+			var aim_range := pos.distance_to(targets[selected]["pos"])
+			aim_point = _point_at_range(points, aim_range)
+			if _cached_hit >= 0:
+				aim_kind = 1
+			elif r["blocked"] and pos.distance_to(end) < aim_range:
+				aim_kind = 2                    # 標的の手前で、建物・地形に遮られる
+			else:
+				aim_kind = 0
+		else:
+			aim_point = end
+		aim_valid = true
+		aim_serial += 1
+	elif not need_aim and not (trigger and ammo > 0):
+		aim_valid = false
+	if selected >= targets.size() or (selected >= 0 and not targets[selected]["alive"]):
+		selected = -1
 	if not trigger or ammo <= 0:
 		_carry = 0.0
-		_since_trace = RETRACE_EVERY          # 引き金を離したら、次に引いたときは最初に調べ直す
 		return 0
 	_carry += GUN_RATE * dt
 	var rounds := mini(int(_carry), ammo)
@@ -142,11 +193,6 @@ func step(dt: float, trigger: bool, pos: Vector3, vel: Vector3, nose: Vector3, p
 	firing = true
 	ammo -= rounds
 	_spawn_bullets(rounds, pos, vel, nose)
-	_since_trace += 1
-	if _since_trace >= RETRACE_EVERY:
-		_since_trace = 0
-		var r := trace(pos, vel, nose, physics, terrain, colliders)
-		_cached_hit = r["hit"]
 	var hit := _cached_hit
 	if hit < 0 or not targets[hit]["alive"]:
 		return 0
@@ -154,14 +200,54 @@ func step(dt: float, trigger: bool, pos: Vector3, vel: Vector3, nose: Vector3, p
 	t["health"] = float(t["health"]) - float(rounds) * GUN_DAMAGE
 	if float(t["health"]) <= 0.0:
 		t["alive"] = false
+		if selected == hit:
+			selected = -1
 		return 1
 	return 0
 
 
-## 撃った弾を HUD 用に出す。位置は機体、速度は機体の速度 + 初速。上限を超えたぶんは出さない(当たり判定には影響しない)。
+## 軌跡 points(機体の位置から始まる点列)の上で、機体から直線距離で range だけ離れた最初の点。
+## 軌跡がその距離に届く前に終わっていれば(当たった・止まった)、終点。
+func _point_at_range(points: PackedVector3Array, range_m: float) -> Vector3:
+	var origin := points[0]
+	for i in range(1, points.size()):
+		var d0 := origin.distance_to(points[i - 1])
+		var d1 := origin.distance_to(points[i])
+		if d1 >= range_m:
+			var t := 0.0 if d1 - d0 < 1e-6 else (range_m - d0) / (d1 - d0)
+			return points[i - 1].lerp(points[i], clampf(t, 0.0, 1.0))
+	return points[points.size() - 1]
+
+
+## 標的を、自機に近い順に 1 つずつ送って選ぶ(ジョイスティックのボタン、キー R)。最後の次は最初に戻る。
+## 選んでいる標的が無い(または壊れた)ときは、一番近い標的を選ぶ。生きている標的が無ければ -1。
+func select_next(from: Vector3) -> void:
+	# 順は、最初に押したときの距離順の写しを使う(飛んで距離が変わっても、飛ばしたり往復したりしない)。一周したら取り直す
+	if selected >= 0 and selected < targets.size() and targets[selected]["alive"] and _order.has(selected):
+		var at := _order.find(selected)
+		for k in range(at + 1, _order.size()):
+			if targets[_order[k]]["alive"]:
+				selected = _order[k]
+				return
+	_order.clear()
+	for i in targets.size():
+		if targets[i]["alive"]:
+			_order.append(i)
+	if _order.is_empty():
+		selected = -1
+		return
+	_order.sort_custom(func(a: int, b: int) -> bool:
+		return from.distance_squared_to(targets[a]["pos"]) < from.distance_squared_to(targets[b]["pos"]))
+	selected = _order[0]
+
+
+## 撃った弾のうち、曳光弾だけを飛ばす。位置は機体、速度は機体の速度 + 初速。上限を超えたぶんは出さない(当たり判定には影響しない)。
 func _spawn_bullets(rounds: int, pos: Vector3, vel: Vector3, nose: Vector3) -> void:
 	var v := vel + nose.normalized() * MUZZLE_SPEED
 	for i in rounds:
+		_round_count += 1
+		if _round_count % TRACER_EVERY != 0:
+			continue                     # 曳光弾でない弾は、個別に計算しない
 		if bullet_pos.size() >= BULLET_MAX:
 			return
 		bullet_pos.append(pos)

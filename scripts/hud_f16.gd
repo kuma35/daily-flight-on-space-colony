@@ -71,8 +71,15 @@ const MS_TO_KMH := 3.6
 @export var race_text := ""
 ## 武器・標的・ダメージの表示行(例: "GUN 511"、"BALLOON 3/12"、"DMG 10%")。上から順に、RING の次の行から並べる。
 @export var extra_lines := PackedStringArray()
-## 飛んでいる弾の、機軸(ボアサイト)からの角度(度。x = 右、y = 上)。HUD の色の点で描く。一定時間(F16Weapons.BULLET_LIFE)で消える。
-@export var bullet_deg := PackedVector2Array()
+## 着弾予想点(CCIP)の、機軸からの角度(度。x = 右、y = 上)と種類(0 = どこにも当たらない寿命の終点、1 = 標的、2 = 建物・地形)。
+@export var ccip_on := false
+@export var ccip_deg := Vector2.ZERO
+@export var ccip_kind := 0
+## 選んでいる標的(TD ボックス)の、機軸からの角度(度)、距離(m)、接近速度(m/s。近づくとき正)。
+@export var td_on := false
+@export var td_deg := Vector2.ZERO
+@export var td_range_m := 0.0
+@export var td_closure_ms := 0.0
 ## スロットルの位置(0〜1)。パーセントで表示する。
 @export_range(0.0, 1.0) var throttle := 0.0
 
@@ -147,7 +154,8 @@ func _draw() -> void:
 	_draw_pitch_ladder(fpm)
 	_draw_boresight()
 	_draw_fpm(fpm)
-	_draw_bullets()
+	_draw_ccip()
+	_draw_td_box()
 	_draw_speed_tape()
 	_draw_altitude_tape()
 	_draw_heading_tape()
@@ -221,16 +229,47 @@ func _draw_fpm(p: Vector2) -> void:
 	draw_line(p - Vector2(0, r), p - Vector2(0, r * 1.9), hud_color, _lw, true)
 
 
-## 飛んでいる弾の軌跡(1 発 = 1 点)。曲がる弾道が、ボアサイトからの点の列で見える。画面の外の弾は描かない。
-func _draw_bullets() -> void:
-	var r := maxf(1.5, _s * 0.0035)
-	var area := Rect2(Vector2.ZERO, size)
-	for a in bullet_deg:
-		if absf(a.x) > 80.0 or absf(a.y) > 80.0:
-			continue
-		var p := _bore + Vector2(_project(a.x), -_project(a.y))
-		if area.has_point(p):
-			draw_circle(p, r, hud_color)
+## 着弾予想点(CCIP): 今撃った弾が、実際に当たる所。標的に重ねれば当たる。標的か建物・地形に当たるときは、円と中心の点。
+## どこにも当たらないときは、円だけ。枠からはみ出すときは描かない。
+func _draw_ccip() -> void:
+	if not ccip_on:
+		return
+	var p := _bore + Vector2(_project(clampf(ccip_deg.x, -80.0, 80.0)), -_project(clampf(ccip_deg.y, -80.0, 80.0)))
+	if not _rect.grow(-_s * 0.06).has_point(p):
+		return                                   # 枠の外では描かない(縁に貼り付くと、狙いに見えてしまう)
+	var r := _s * 0.012
+	draw_arc(p, r, 0.0, TAU, 16, hud_color, _lw, true)
+	if ccip_kind != 0:
+		draw_circle(p, maxf(1.5, _s * 0.003), hud_color)
+
+
+## 距離の文字(近いときは細かく): IMPERIAL は 0.5 NM 未満なら ft、METRIC は 1 km 未満なら m。
+func range_text(meters: float) -> String:
+	if units == Units.IMPERIAL:
+		if meters < 926.0:
+			return "%dft" % roundi(meters * M_TO_FT)
+		return "%.1fNM" % (meters / 1852.0)
+	if meters < 1000.0:
+		return "%dm" % roundi(meters)
+	return "%.1fkm" % (meters / 1000.0)
+
+
+## 選んでいる標的のボックス(TD ボックス。F-16 のターゲット指定ボックス)と、距離・接近速度。
+## 画面の外(後ろを含む)にあるときは、枠の縁に寄せ、ボックスを小さくする。距離は、単位が IMPERIAL なら NM、METRIC なら km。
+func _draw_td_box() -> void:
+	if not td_on:
+		return
+	var raw := Vector2(_project(clampf(td_deg.x, -85.0, 85.0)), -_project(clampf(td_deg.y, -85.0, 85.0)))
+	var p := _bore + raw
+	var inner := _rect.grow(-_s * 0.06)
+	var clamped := not inner.has_point(p)
+	p = p.clamp(inner.position, inner.end)
+	var h := _s * (0.02 if clamped else 0.035)
+	draw_rect(Rect2(p - Vector2(h, h), Vector2(h, h) * 2.0), hud_color, false, _lw)
+	var imperial := units == Units.IMPERIAL
+	var vc := td_closure_ms * (MS_TO_KT if imperial else MS_TO_KMH)
+	_text(p + Vector2(0, h + _fs * 0.9), "R " + range_text(td_range_m), HORIZONTAL_ALIGNMENT_CENTER)
+	_text(p + Vector2(0, h + _fs * 2.1), "Vc %d" % roundi(vc), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 # --- テープ -----------------------------------------------------------------

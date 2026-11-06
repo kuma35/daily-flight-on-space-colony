@@ -47,7 +47,7 @@ const RING_TUBE := 1.5
 const BALLOON_COUNT := 12
 const BALLOON_FIRST := 700.0
 const BALLOON_SPACING := 350.0
-const BALLOON_RADIUS := 6.0
+const BALLOON_RADIUS := 12.0          # 2026-11-06 に 6 m から 2 倍(ユーザー指示)
 const BALLOON_HEALTH := 20.0
 ## バルーンを置く、地面(地形)からの最低の高さ(m)。
 const BALLOON_CLEARANCE := 40.0
@@ -55,6 +55,9 @@ const BALLOON_CLEARANCE := 40.0
 const FLASH_ALPHA := 0.45
 const FLASH_FADE := 1.5
 const BLACKOUT_TIME := 0.4
+## 曳光弾の描画: 色、尾の長さ(弾の速度 × この秒数 = 約 35 m)。
+const TRACER_COLOR := Color(1.0, 0.85, 0.35)
+const TRACER_TAIL := 0.03
 
 @onready var camera: Camera3D = $Camera
 @onready var hud = $HudLayer/HudF16
@@ -81,6 +84,10 @@ var damage := 0.0                     # 被弾のダメージ(%)。挙動は変�
 var _balloon_nodes: Array[MeshInstance3D] = []
 var _balloons_root: Node3D
 var _flash: ColorRect
+var _tracers: MeshInstance3D
+var _aim_body := Vector3.ZERO         # 着弾予想点を調べたときの、機体の座標での向き(x = 右、y = 上、z = 後ろ)
+var _aim_serial_seen := -1
+var _balloon_sel_shown := -2         # 色を付けた(選択中の)バルーンの番号。変わったら塗り直す
 var _black: ColorRect
 var _blackout := 0                    # 0 なし、1 暗くしている、2 明るく戻している
 # キー操作のランプ(押している間だけ目標へ動き、離すと中立へ戻る)。ジョイスティックの値と足し合わせて、操縦桿・ペダルにする
@@ -108,6 +115,7 @@ func _ready() -> void:
 	_applied_mode = UiState.game_mode
 	UiState.changed.connect(_on_ui_changed)
 	_build_overlay()
+	_build_tracers()
 	reset_to_start()
 	lighting.follow(camera)
 
@@ -121,6 +129,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not SceneRouter.busy:
 			# JP: 初期位置へ戻さず、F-16 のいた位置(機首の向き)でビークルに乗り換える
 			SceneRouter.go_outdoor_at(flight.pos, flight.to_world(Vector3.RIGHT, flight.basis))
+	elif event.is_action_pressed(&"target_next"):
+		weapons.select_next(flight.pos)
 	elif event.is_action_pressed(&"debug_hit_gun") and OS.is_debug_build():
 		take_damage(10.0 * Weapons.GUN_DAMAGE)
 	elif event.is_action_pressed(&"debug_hit_missile") and OS.is_debug_build():
@@ -300,6 +310,7 @@ func _process(delta: float) -> void:
 	_update_look(delta)
 	_update_view()
 	_update_overlay(delta)
+	_update_tracers()
 
 
 ## 見回し。HAT(十字キーのボタン)とキー(A D S W)の入力を、視線の目標の角度にして、LOOK_RATE の速さで近づける。離すと正面に戻る。
@@ -354,7 +365,7 @@ func _update_view() -> void:
 	if not weapons.targets.is_empty():
 		lines.append("BALLOON %d/%d" % [weapons.targets.size() - weapons.alive_count(), weapons.targets.size()])
 	hud.extra_lines = lines
-	hud.bullet_deg = _bullet_angles()
+	_update_sight_hud()
 
 
 ## 失速速度 (m/s) の概算。表示用で、精度より計算の軽さを優先する(式 1 つ)。
@@ -508,7 +519,7 @@ func _setup_range(start: Dictionary) -> void:
 		mi.mesh = sphere
 		var mat := StandardMaterial3D.new()
 		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.albedo_color = Color(1.0, 0.25, 0.2)
+		mat.albedo_color = RING_COLOR_OTHER           # エアレースのリングと同じ色
 		mi.material_override = mat
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.position = pos
@@ -519,6 +530,18 @@ func _setup_range(start: Dictionary) -> void:
 func _refresh_balloons() -> void:
 	for i in _balloon_nodes.size():
 		_balloon_nodes[i].visible = weapons.targets[i]["alive"]
+	_balloon_sel_shown = -2
+	_color_balloons()
+
+
+## 選んでいるバルーンを、「次に通るリング」と同じ黄色にする(ほかはリングの色)。選択が変わったときだけ塗り直す。
+func _color_balloons() -> void:
+	if weapons.selected == _balloon_sel_shown:
+		return
+	_balloon_sel_shown = weapons.selected
+	for i in _balloon_nodes.size():
+		var mat := _balloon_nodes[i].material_override as StandardMaterial3D
+		mat.albedo_color = RING_COLOR_NEXT if i == weapons.selected else RING_COLOR_OTHER
 
 
 ## 被弾。ダメージを足し、赤くフラッシュする。100 % 以上で暗転 → 初期位置へ戻す(挙動は変えない)。
@@ -544,6 +567,33 @@ func _build_overlay() -> void:
 		layer.add_child(r)
 
 
+func _build_tracers() -> void:
+	_tracers = MeshInstance3D.new()
+	_tracers.mesh = ImmediateMesh.new()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = TRACER_COLOR
+	_tracers.material_override = mat
+	_tracers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_tracers.top_level = true
+	_tracers.extra_cull_margin = 16384.0          # 原点にある空のメッシュとして、視錐台の外に切られないように
+	add_child(_tracers)
+
+
+## 飛んでいる曳光弾を、尾を引く短い線として描く(曳光弾以外は描かない)。
+func _update_tracers() -> void:
+	var im := _tracers.mesh as ImmediateMesh
+	im.clear_surfaces()
+	if weapons.bullet_pos.is_empty() or flight.crashed:
+		return
+	im.surface_begin(Mesh.PRIMITIVE_LINES)
+	for i in weapons.bullet_pos.size():
+		var p: Vector3 = weapons.bullet_pos[i]
+		im.surface_add_vertex(p - weapons.bullet_vel[i] * TRACER_TAIL)
+		im.surface_add_vertex(p)
+	im.surface_end()
+
+
 func _update_overlay(delta: float) -> void:
 	_flash.color.a = move_toward(_flash.color.a, 0.0, FLASH_FADE * delta)
 	if not UiState.accepts_input():
@@ -562,16 +612,32 @@ func _update_overlay(delta: float) -> void:
 			_blackout = 0
 
 
-## 飛んでいる弾の位置を、機軸(ボアサイト)からの角度(度。x = 右、y = 上)にして、HUD に渡す。機体の後ろ・すぐそばの弾は出さない。
-## JP: FPM(速度ベクトル)と同じく機体の軸に固定した角度。視線(首振り)では動かさない。
-func _bullet_angles() -> PackedVector2Array:
-	var out := PackedVector2Array()
+## 着弾予想点(CCIP)と、選んでいる標的の TD ボックスを、HUD に渡す。どちらも機軸からの角度(FPM と同じ)に、見回しの角度を足す
+## (首を振ったとき、景色の中の標的・予想点に重なるように。FPM やピッチスケールは機軸に固定のまま)。
+## CCIP は、軌跡を調べ直したときの、機体の座標での向き(_aim_body)を、今の姿勢で描く(機首と一緒に動く)。
+func _update_sight_hud() -> void:
+	hud.ccip_on = false
+	hud.td_on = false
+	_color_balloons()
 	if flight.crashed:
-		return out
-	var inv: Basis = flight.basis.inverse()
-	for i in weapons.bullet_pos.size():
-		var vc: Vector3 = inv * (weapons.bullet_pos[i] - flight.pos)      # 機体の座標: x = 右、y = 上、z = 後ろ
-		if vc.z > -5.0:
-			continue
-		out.append(Vector2(rad_to_deg(atan2(vc.x, -vc.z)), rad_to_deg(atan2(vc.y, -vc.z))))
-	return out
+		return
+	var look := Vector2(look_yaw, -look_pitch)       # 視線が + 左・+ 上。機軸からの角度(+ 右・+ 上)での標的のずれは、視線の逆
+	if weapons.aim_serial != _aim_serial_seen:
+		_aim_serial_seen = weapons.aim_serial
+		_aim_body = flight.basis.inverse() * (weapons.aim_point - flight.pos)
+	if weapons.aim_valid and _aim_body.z < -1.0:
+		hud.ccip_on = true
+		hud.ccip_deg = Vector2(rad_to_deg(atan2(_aim_body.x, -_aim_body.z)), rad_to_deg(atan2(_aim_body.y, -_aim_body.z))) + look
+		hud.ccip_kind = weapons.aim_kind
+	if weapons.selected >= 0 and weapons.selected < weapons.targets.size():
+		var to_target: Vector3 = weapons.targets[weapons.selected]["pos"] - flight.pos
+		var c: Vector3 = flight.basis.inverse() * to_target
+		var dist := to_target.length()
+		hud.td_on = true
+		hud.td_range_m = dist
+		hud.td_closure_ms = flight.vel.dot(to_target / maxf(dist, 0.001))     # 標的は静止(敵機が入ったら、標的の速度を引く)
+		if c.z < -1.0:
+			hud.td_deg = Vector2(rad_to_deg(atan2(c.x, -c.z)), rad_to_deg(atan2(c.y, -c.z))) + look
+		else:
+			var side := Vector2(c.x, c.y)
+			hud.td_deg = (side.normalized() if side.length() > 0.001 else Vector2(0.0, -1.0)) * 89.0       # 後ろ・真横: 枠の縁へ寄せる(真後ろは下)

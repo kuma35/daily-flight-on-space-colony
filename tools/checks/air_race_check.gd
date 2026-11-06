@@ -6,7 +6,7 @@ extends SceneTree
 ## 確かめること:
 ##  1. リングの通過: 中心を通る / 縁の外を通る / 逆向きに通る / 速くて 1 ステップで大きくまたぐ
 ##  2. 通過したリングは消え、通過数が増える。次のリングの番号が進む
-##  3. 既定のコース(仮): 点の間隔が 1000 ft、出発がリングの手前で、リングのほうを向く
+##  3. 既定のコース(仮): 点の間隔が 2000 ft、出発がリングの手前で、リングのほうを向く
 ##  4. 飛行の場面: 通常飛行ではリングも HUD 表示も無い。メニューでエアレースにすると出て、HUD に RING 0/N
 ##  5. コースの順にリングの中を直進すると、通過数が増え、リングが消える
 ## 物理ステップは _physics_process() を直接呼んで進める。
@@ -102,7 +102,7 @@ func _test_sample_course() -> void:
 	r.build(Race.sample_points(), physics, "sample")
 	_expect("リングがある", r.total() > 2, true)
 	var d: float = r.rings[0]["pos"].distance_to(r.rings[1]["pos"])
-	_expect("間隔は約 1000 ft(304.8 m。円筒の曲がりで弦は少し短い)", absf(d - 304.8) < 1.0, true)
+	_expect("間隔は約 2000 ft(609.6 m。円筒の曲がりで弦は少し短い)", absf(d - 609.6) < 2.0, true)
 	_expect("出発の向きは +x(軸方向が増える側)", r.start["heading"], 1.0)
 	_expect("出発は最初のリングの手前(軸方向)", float(r.start["axial"]) < -1000.0, true)
 	_expect("リングの半径は 10 m(翼幅 9.144 m の 2 倍を切り上げ、直径 20 m)", r.radius, 10.0)

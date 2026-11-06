@@ -25,7 +25,8 @@ func _process(_delta: float) -> bool:
 	_test_ballistics()
 	_test_rate_and_ammo()
 	_test_hit()
-	_test_bullets_on_hud()
+	_test_tracers()
+	_test_aim_and_select()
 	_test_blocked()
 	_test_blocked_order()
 	_test_scene()
@@ -90,27 +91,83 @@ func _test_hit() -> void:
 	_expect("reset で標的も弾も戻る", [w.alive_count(), w.ammo], [2, Weapons.AMMO_MAX])
 
 
-func _test_bullets_on_hud() -> void:
-	print("-- HUD に出す弾 --")
+func _test_tracers() -> void:
+	print("-- 曳光弾 --")
 	var w = Weapons.new()
 	var pl := _plane()
-	for k in 30:                                                        # 0.5 s 撃つ
+	for k in 60:                                                        # 1 s 撃つ = 約 100 発
 		w.step(DT, true, pl["pos"], pl["vel"], pl["nose"], physics, null, PackedFloat32Array())
 		w.advance_bullets(DT, physics)
-	_expect("0.5 s 撃つと約 50 発が飛んでいる", absi(w.bullet_pos.size() - 50) <= 2, true)
-	var first_age: float = w.bullet_age[0]
-	_expect("一番古い弾は約 0.5 s たった", absf(first_age - 0.5) < 0.05, true)
-	# 引き金を離して 2 s 進めると、弾は全部消える(BULLET_LIFE)
-	for k in 130:
+	_expect("100 発撃って、曳光弾は 5 発に 1 発(約 20 発)", absi(w.bullet_pos.size() - 20) <= 2, true)
+	_expect("弾は 100 発減る(曳光弾でない弾も数える)", absi(Weapons.AMMO_MAX - w.ammo - 100) <= 1, true)
+	# 曳光弾は、直線でなく曲がる(回転座標系)。最初の曳光弾は 1 s たち、始点から約 1180 m 先にあり、直線からずれる
+	var straight: Vector3 = pl["pos"] + (pl["vel"] + pl["nose"] * Weapons.MUZZLE_SPEED) * float(w.bullet_age[0])
+	_expect("曳光弾は回転座標系で曲がる(直線から 0.5 m 以上ずれる)", w.bullet_pos[0].distance_to(straight) > 0.5, true)
+	# 引き金を離して寿命(2.5 s)が過ぎると、全部消える
+	for k in 160:
 		w.advance_bullets(DT, physics)
-	_expect("離して 2 s たつと全部消える", w.bullet_pos.size(), 0)
+	_expect("離して寿命がたつと全部消える", w.bullet_pos.size(), 0)
 	# 上限
 	var w2 = Weapons.new()
 	w2.ammo = 100000
-	for k in 300:
+	for k in 400:
 		w2.step(DT, true, pl["pos"], pl["vel"], pl["nose"], physics, null, PackedFloat32Array())
 		w2.advance_bullets(DT, physics)
-	_expect("同時に出す弾は上限(%d)まで" % Weapons.BULLET_MAX, w2.bullet_pos.size() <= Weapons.BULLET_MAX, true)
+	_expect("同時に飛ぶ曳光弾は上限(%d)まで" % Weapons.BULLET_MAX, w2.bullet_pos.size() <= Weapons.BULLET_MAX, true)
+
+
+func _test_aim_and_select() -> void:
+	print("-- 着弾予想点と標的の選択 --")
+	var pl := _plane()
+	var w = Weapons.new()
+	w.step(DT, false, pl["pos"], pl["vel"], pl["nose"], physics, null, PackedFloat32Array())
+	_expect("標的が無く、撃ってもいないときは、着弾予想点を計算しない(負荷)", [w.aim_valid, w.aim_serial], [false, 0])
+	var pts: PackedVector3Array = w.trace(pl["pos"], pl["vel"], pl["nose"], physics, null, PackedFloat32Array())["points"]
+	w.add_target(pts[20], 6.0, 20.0)
+	w._since_trace = Weapons.IDLE_RETRACE_EVERY
+	w.step(DT, false, pl["pos"], pl["vel"], pl["nose"], physics, null, PackedFloat32Array())
+	_expect("標的があれば、引き金を引かなくても着弾予想点が出る", [w.aim_valid, w.firing, w.ammo], [true, false, Weapons.AMMO_MAX])
+	_expect("標的を選んでいなければ、弾が当たる所(種類 1、標的の近く)", [w.aim_kind, w.aim_point.distance_to(pts[20]) < 80.0], [1, true])
+	# 標的を選ぶと、その標的までの距離での弾の位置(標的に重ねれば当たる)。標的を軌跡の少し脇(3 m。半径 6 m の内)に置く
+	var w3 = Weapons.new()
+	w3.add_target(pts[30] + Vector3(0, 3, 0), 6.0, 20.0)
+	w3.selected = 0
+	w3._since_trace = Weapons.IDLE_RETRACE_EVERY
+	w3.step(DT, false, pl["pos"], pl["vel"], pl["nose"], physics, null, PackedFloat32Array())
+	_expect("選んだ標的までの距離での弾の位置は、標的の近く(10 m 以内)", w3.aim_point.distance_to(w3.targets[0]["pos"]) < 10.0, true)
+	_expect("標的に当たる軌跡なので種類 1", w3.aim_kind, 1)
+	var wall := FakeRamp.new(pts[5].x)
+	var w4 = Weapons.new()
+	w4.add_target(pts[30], 6.0, 20.0)
+	w4._since_trace = Weapons.IDLE_RETRACE_EVERY
+	w4.step(DT, false, pl["pos"], pl["vel"], pl["nose"], physics, wall, PackedFloat32Array())
+	_expect("標的の手前の地形に当たるときは種類 2", w4.aim_kind, 2)
+	# 標的の選択: 近い順に送る。最後の次は最初に戻る。壊れた標的は飛ばす
+	var s = Weapons.new()
+	s.add_target(Vector3(0, 0, -300), 5.0, 10.0)    # 番号 0: 300 m
+	s.add_target(Vector3(0, 0, -100), 5.0, 10.0)    # 番号 1: 100 m(一番近い)
+	s.add_target(Vector3(0, 0, -200), 5.0, 10.0)    # 番号 2: 200 m
+	s.select_next(Vector3.ZERO)
+	_expect("最初は一番近い標的(番号 1)", s.selected, 1)
+	s.select_next(Vector3.ZERO)
+	_expect("次は 2 番目に近い(番号 2)", s.selected, 2)
+	s.select_next(Vector3.ZERO)
+	_expect("次は 3 番目(番号 0)", s.selected, 0)
+	s.select_next(Vector3.ZERO)
+	_expect("最後の次は最初に戻る(番号 1)", s.selected, 1)
+	# 飛んで距離が変わっても、最初の順(1, 2, 0)を飛ばさない
+	s.targets[1]["pos"] = Vector3(0, 0, -500)       # 番号 1 が一番遠くなった
+	s.select_next(Vector3.ZERO)
+	_expect("距離が変わっても、順は写しのまま(1 の次は 2)", s.selected, 2)
+	s.targets[s.selected]["alive"] = false           # 選んでいる標的(番号 2)が壊れる
+	s.step(DT, false, Vector3.ZERO, Vector3.ZERO, Vector3.RIGHT, physics, null, PackedFloat32Array())
+	_expect("選んでいた標的が壊れたら選択は外れる", s.selected, -1)
+	s.select_next(Vector3.ZERO)
+	_expect("壊れた標的は飛ばして、一番近い生きている標的(番号 0 = 300 m)", s.selected, 0)
+	s.targets[0]["alive"] = false
+	s.targets[1]["alive"] = false
+	s.select_next(Vector3.ZERO)
+	_expect("生きている標的が無ければ -1", s.selected, -1)
 
 
 func _test_blocked() -> void:
@@ -172,16 +229,7 @@ func _test_scene() -> void:
 	scene._refresh_balloons()
 	scene._update_view()
 	_expect("壊れたバルーンは消え、HUD は 1/12", [scene._balloon_nodes[0].visible, scene.hud.extra_lines[1]], [false, "BALLOON 1/12"])
-	var hud_angles: PackedVector2Array = scene._bullet_angles()
-	_expect("撃っていなければ HUD に弾は無い", hud_angles.size(), 0)
-	scene.weapons.step(DT, true, scene.flight.pos, scene.flight.vel, Vector3.RIGHT, physics, null, PackedFloat32Array())
-	for k in 6:
-		scene.weapons.advance_bullets(DT, physics)
-	hud_angles = scene._bullet_angles()
-	_expect("撃った弾が HUD の角度で渡る(ボアサイトの近く)", hud_angles.size() > 0 and absf(hud_angles[0].x) < 5.0, true)
-	scene.weapons.bullet_pos.clear()
-	scene.weapons.bullet_vel.clear()
-	scene.weapons.bullet_age.clear()
+	_expect("曳光弾を飛ばす 3D のノードがある", scene._tracers != null, true)
 	scene.take_damage(10.0)
 	scene._update_view()
 	_expect("被弾 10 %: DMG 10%", scene.hud.extra_lines[0].ends_with("DMG 10%"), true)
