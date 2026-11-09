@@ -14,6 +14,7 @@ hud_color_preset=2
 hud_units=0
 airbrake_button=4
 building_lights=true
+building_detail=true
 stick_feel=1
 ```
 
@@ -22,6 +23,7 @@ stick_feel=1
 | `hud_color_preset` | int | 0〜2 | 0 | F-16 の HUD の色。0 = 緑、1 = アンバー、2 = 赤(`HudF16.ColorPreset` の GREEN / AMBER / RED。CUSTOM(3)は保存しない) |
 | `hud_units` | int | 0〜1 | 0 | F-16 の HUD の速度・高度の単位(2026-11-03)。0 = ノット(kt)・フィート(ft)(実機と同じ)、1 = km/h・メートル(m)(`HudF16.Units` の IMPERIAL / METRIC)。メニュー(☰)「HUD の単位」で切り替え。速度・高度テープの下に、主単位と括弧の中に別の単位の値を出す(`kt(432km/h)` `ft(300m)` / `km/h(233kt)` `m(984ft)`) |
 | `building_lights` | bool | true / false | true | 夜の建物の灯り(自己発光)(2026-11-05)。メニュー(☰)「建物の灯り(夜)」で切り替え。false のときは発光なし(昼と同じ見た目) |
+| `building_detail` | bool | true / false | true | 指定した建物(LOD2。倉敷の、地図で選んだ LOD2 の建物など)を、詳細な形・テクスチャで描くか(2026-11-09)。メニュー(☰)「建物の詳細(LOD2)」で切り替え。false のときは、従前どおり箱(重いときに戻す用)。見た目だけで、衝突判定は変わらない |
 | `stick_feel` | int | 0〜3 | **1** | F-16 の**ジョイスティックの軸**の感度(2026-11-06。キーのランプには掛けない)。0 標準 / 1 やや低(既定。ジョイスティックの中央付近が敏感すぎる、というユーザーの指摘で標準から変更) / 2 低 / 3 最低。メニュー(☰)「操縦の感度」。出力 = 最大 × ((1 − expo) × x + expo × x³)。種類ごとの [expo, 最大] は `UiState.STICK_FEEL`: 0 = [0, 1]、1 = [0.5, 1]、2 = [0.7, 1]、3 = [0.85, 1]。最大は全部 1(全開の舵は変えない。下げると旋回の G・ロールレートが足りなくなる)。ピッチ・ロール・ペダルの軸に掛ける |
 | `airbrake_button` | int | 0〜6 | 4 | エアブレーキのジョイスティックのボタン番号(`InputActions.set_airbrake_button`)。範囲 0〜6 はユーザー指定。キーは `H` 固定で、ここでは変えない |
 

@@ -56,8 +56,44 @@ def sample(grid, rows_f, cols_f, order=1):
     return ndimage.map_coordinates(grid, [rows_f, cols_f], order=order, mode="nearest")
 
 
-def cut_strip(hrel, cover, wclass, lx, ly, bearing, cell, na, nt, k_shift=0.0, chunk=60, length=LENGTH, return_hits=False):
+def cut_strip_cylinder(hrel, cover, wclass, lx, ly, bearing, cell, na, nt, k_shift=0.0, length=LENGTH, return_hits=False):
+    """Return (height, flags) of the strip wrapped onto the colony floor along the cylinder.
+
+    JP: 地形を円筒に沿わせる写像(`terrain_mapping = "cylinder"`)。床の点(軸方向 a、角度 θ)は、帯の中心線から弧の長さ R·θ だけ
+    横の地形の点に対応し、床からの高さ h' = (標高 − 高度 0) + k をそのまま足す(半径方向に立てる)。床のカーブとの交差は無く、
+    中心線から離れても、低い地形が切り抜かれない(h' ≤ 0 の所だけ、床に切り抜く。cut)。横の縮尺は 1:1(弧)。
+    なだらかな地形(倉敷)向き。急峻な地形(奥多摩)は、断崖絶壁に見えるので、`cut_strip`(平面)を使う。
+    引数・戻り値は `cut_strip` と同じ。return_hits の X, Y = 床の各点に対応する格子の座標(m。東・北)。
+    """
+    rows, cols = hrel.shape
+    a_ = math.radians(bearing)
+    ux, uy = math.sin(a_), math.cos(a_)
+    nx, ny = -uy, ux
+    thetas = np.radians(-SECTOR_DEG / 2 + (np.arange(nt) + 0.5) * SECTOR_DEG / nt)
+    along = -length / 2 + (np.arange(na) + 0.5) * length / na
+    xr = R * thetas                                                  # 右(スピンワード側)への横の位置(弧の長さ。m)
+    X = lx + along[:, None] * ux - xr[None, :] * nx
+    Y = ly + along[:, None] * uy - xr[None, :] * ny
+    z = sample(hrel, (Y / cell - 0.5).ravel(), (X / cell - 0.5).ravel()).reshape(X.shape) + k_shift
+    rr = np.clip(np.floor(Y / cell).astype(np.int64), 0, rows - 1)
+    cc = np.clip(np.floor(X / cell).astype(np.int64), 0, cols - 1)
+    inside = (X >= 0) & (Y >= 0) & (X < cols * cell) & (Y < rows * cell)
+    covered = inside & cover[rr, cc]
+    cut = covered & (z <= 0.0)                                       # 高度 0 以下: 床に切り抜く
+    height = np.where(covered & ~cut, z, 0.0).astype(np.float32)
+    wc = wclass[rr, cc]
+    flags = (covered.astype(np.uint8) * FLAG_COVERED + cut.astype(np.uint8) * FLAG_CUT
+             + (covered & (wc == 2)).astype(np.uint8) * FLAG_LAKE + (covered & (wc == 1)).astype(np.uint8) * FLAG_RIVER)
+    if return_hits:
+        return height, flags, X, Y
+    return height, flags
+
+
+def cut_strip(hrel, cover, wclass, lx, ly, bearing, cell, na, nt, k_shift=0.0, chunk=60, length=LENGTH, return_hits=False,
+              terrain_mapping="plane"):
     """Return (height, flags) of the strip mapped onto the colony floor.
+
+    JP: terrain_mapping = "plane"(既定。★5。平面に貼る。下の説明)または "cylinder"(円筒に沿わせる。`cut_strip_cylinder`)。
 
     JP: 帯を、床の (軸方向 na 個 x 角度 nt 個) の表にする。hrel = 高度 0 からの地形の高さ(m。水面を含む)、
     cover = 地形がある範囲、wclass = 水のクラス(0 なし、1 川、2 湖)。lx, ly = 帯の中心(格子の m)、bearing = 北から東回りの向き。
@@ -66,6 +102,10 @@ def cut_strip(hrel, cover, wclass, lx, ly, bearing, cell, na, nt, k_shift=0.0, c
     return_hits = True なら、(height, flags, X, Y) を返す。X, Y = 床の各点の光線が地形に当たる所の格子の座標(m。東・北)。
     航空写真を貼る位置を決めるのに使う(`tools/gsi/`)。
     """
+    if terrain_mapping == "cylinder":
+        return cut_strip_cylinder(hrel, cover, wclass, lx, ly, bearing, cell, na, nt, k_shift=k_shift, length=length, return_hits=return_hits)
+    if terrain_mapping != "plane":
+        raise ValueError("terrain_mapping は plane か cylinder: %s" % terrain_mapping)
     rows, cols = hrel.shape
     a = math.radians(bearing)
     ux, uy = math.sin(a), math.cos(a)               # 軸方向(東, 北)
@@ -276,6 +316,29 @@ def self_test():
     hl[32:34, 32:34] = 500.0
     h5, f5, dropped = drop_small_islands(hl, fl, 50)
     expect("孤島の除去: 断片 1 個を取り除き、大きな塊は残す", dropped == 1 and bool((f5[5:25, 5:25] & FLAG_COVERED).all()) and float(h5[32, 32]) == 0.0 and int(f5[32, 32]) == 0 and float(h5[10, 10]) == 100.0)
+    # 円筒に沿わせる写像(terrain_mapping = "cylinder")。北向きの帯(bearing = 0)。右 = 東(xr = X − lx)
+    #   平らな地形 z = 0: 全部、床に切り抜かれる(cut)。高さは 0
+    hc, fc = cut_strip(np.zeros((rows, cols), np.float32), cover, wclass, lx, ly, 0.0, cell, 10, 63, terrain_mapping="cylinder")
+    expect("円筒: 平らな地形(0 m)は、全部が床に切り抜かれる(h' = 0、cut)", bool((fc & FLAG_CUT).all()) and float(hc.max()) == 0.0)
+    #   平らな地形 z = 70 m: 中心線から離れても 70 m のまま(平面の写像なら、1 km で約 170 m のカーブに負けて切り抜かれる)
+    h70, f70 = cut_strip(np.full((rows, cols), 70.0, np.float32), cover, wclass, lx, ly, 0.0, cell, 10, 63, terrain_mapping="cylinder")
+    expect("円筒: 平らな 70 m の地形は、全域で h' = 70 m(切り抜かれない)", bool(np.allclose(h70, 70.0)) and not bool((f70 & FLAG_CUT).any()))
+    hp, fp = cut_strip(np.full((rows, cols), 70.0, np.float32), cover, wclass, lx, ly, 0.0, cell, 10, 63, terrain_mapping="plane")
+    expect("平面: 同じ地形でも、中心線から約 1 km 以上離れると切り抜かれる(円筒との違い)", bool((fp[:, 0] & FLAG_CUT).all()) and float(hp[:, 31].max()) > 60.0)
+    #   中心線から東(右)へ 1000 m にある 70 m の丘(幅 200 m): θ = 1000 / R rad の所で 70 m
+    hill = np.zeros((rows, cols), np.float32)
+    c0 = int((lx + 1000.0) / cell)
+    hill[:, c0 - 5:c0 + 5] = 70.0
+    hh, _ = cut_strip(hill, cover, wclass, lx, ly, 0.0, cell, 10, 63, terrain_mapping="cylinder")
+    th_hill = np.degrees(1000.0 / R)
+    j = int((th_hill + 30) / (60 / 63))
+    expect("円筒: 中心線から 1 km の 70 m の丘が、θ = %.1f° に、ほぼ 70 m で出る(h' = %.1f m)" % (th_hill, float(hh[:, j - 1:j + 2].max())),
+           float(hh[:, j - 1:j + 2].max()) > 60.0)
+    try:
+        cut_strip(flat, cover, wclass, lx, ly, 0.0, cell, 10, 63, terrain_mapping="spiral")
+        expect("未知の terrain_mapping は例外", False)
+    except ValueError:
+        expect("未知の terrain_mapping は例外", True)
     print("strip_cut 自己検査: %s" % ("OK" if failed == 0 else "NG %d 件" % failed))
     return failed
 

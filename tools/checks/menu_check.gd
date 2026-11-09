@@ -72,6 +72,10 @@ func _check_toggles() -> void:
 	menu.lights_check.button_pressed = false
 	print("  建物の灯りを OFF にした → UiState.building_lights=%s (false が期待)" % ui.building_lights)
 	menu.lights_check.button_pressed = saved_lights
+	var saved_detail: bool = ui.building_detail
+	menu.detail_check.button_pressed = false
+	print("  建物の詳細(LOD2)を OFF にした → UiState.building_detail=%s (false が期待)" % ui.building_detail)
+	menu.detail_check.button_pressed = saved_detail
 	ui.cfg_path = path_before
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://menu_check_ui.cfg"))
 	menu.message_check.button_pressed = true

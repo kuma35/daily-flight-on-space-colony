@@ -15,6 +15,9 @@ var messages_visible := true
 ## 夜の建物の灯り(地形の建物の自己発光)をつけるか。OFF のときは灯りなし(昼と同じ見た目)。user://ui.cfg に保存する。
 var building_lights := true
 
+## 指定した建物を、詳細版(LOD2)で描くか。OFF のときは箱(重いときに戻す用)。user://ui.cfg に保存する。
+var building_detail := true
+
 ## F-16 の HUD の色(HudF16.ColorPreset の値。0 緑 / 1 アンバー / 2 赤)。user://ui.cfg に保存する。
 var hud_color_preset := 0
 ## F-16 の HUD の速度・高度の単位(HudF16.Units の値。0 = ノット(kt)・フィート(ft)、1 = km/h・メートル(m))。
@@ -61,6 +64,7 @@ func _ready() -> void:
 		airbrake_button = clampi(int(file.get_value("ui", "airbrake_button", 4)), 0, 6)
 		stick_feel = clampi(int(file.get_value("ui", "stick_feel", DEFAULT_STICK_FEEL)), 0, STICK_FEEL.size() - 1)
 		building_lights = bool(file.get_value("ui", "building_lights", true))
+		building_detail = bool(file.get_value("ui", "building_detail", true))
 	InputActions.set_airbrake_button(airbrake_button)
 
 
@@ -71,6 +75,12 @@ func set_game_mode(value: int) -> void:
 
 func set_building_lights(value: bool) -> void:
 	building_lights = value
+	_save()
+	changed.emit()
+
+
+func set_building_detail(value: bool) -> void:
+	building_detail = value
 	_save()
 	changed.emit()
 
@@ -116,6 +126,7 @@ func _save() -> void:
 	file.set_value("ui", "airbrake_button", airbrake_button)
 	file.set_value("ui", "stick_feel", stick_feel)
 	file.set_value("ui", "building_lights", building_lights)
+	file.set_value("ui", "building_detail", building_detail)
 	var err := file.save(cfg_path)
 	if err != OK:
 		push_warning("UI 設定を保存できない: %s (%d)" % [cfg_path, err])

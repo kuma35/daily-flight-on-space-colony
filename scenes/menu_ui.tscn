@@ -44,6 +44,11 @@ text = "メッセージを表示"
 button_pressed = true
 text = "建物の灯り(夜)"
 
+[node name="DetailCheck" type="CheckBox" parent="Panel/Margin/Items"]
+button_pressed = true
+tooltip_text = "指定した建物を、詳細な形(LOD2)で描く。重いときは OFF(箱に戻る)"
+text = "建物の詳細(LOD2)"
+
 [node name="GameModeRow" type="HBoxContainer" parent="Panel/Margin/Items"]
 
 [node name="GameModeLabel" type="Label" parent="Panel/Margin/Items/GameModeRow"]

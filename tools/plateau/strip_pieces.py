@@ -19,7 +19,9 @@ JP: 地域格子(`dem_mosaic.py` の出力)から、東の端から幅 3 km の�
   水: 倉敷・豊橋の PLATEAU には水部モデルが無い(河と海は原則省く)。TIN の穴(海・川など)は、被覆なし = 今の床のまま。
 
 使い方:
-    python3 -I tools/plateau/strip_pieces.py <地域格子のフォルダ> <出力フォルダ> --sector 0 [--k 0] [--zero 0|auto:60] [--east-km X] [--y-top-km a b c] [--force]
+    python3 -I tools/plateau/strip_pieces.py <地域格子のフォルダ> <出力フォルダ> --sector 0 [--k 0] [--zero 0|auto:60] [--east-km X] [--y-top-km a b c] [--mapping plane|cylinder] [--force]
+    --mapping: 地形(起伏)の貼り付け方。plane = 平面に貼る(既定。奥多摩のように急峻な地形向き。床のカーブより低い所は切り抜く)、
+               cylinder = 円筒に沿わせる(なだらかな地形(倉敷)向き。標高をそのまま床の高さに足す)。**場所ごとに決める**(SPECS/terrain-design.md)
     python3 -I tools/plateau/strip_pieces.py --self-test
   --east-km: 東の縁の位置(地域格子の東端からの距離でなく、格子の x(東、km)。既定 = 自動(被覆が最も多い、最も東の位置))
   --y-top-km: 3 つの片の、北端の y(格子の北、km)。既定 = 自動
@@ -106,7 +108,7 @@ def choose_pieces(cover, cell, east_km=None, y_top_km=None):
     return pieces, float(score)
 
 
-def build(hrel, cover, pieces, cell, k_shift, na_piece, nt, return_hits=False):
+def build(hrel, cover, pieces, cell, k_shift, na_piece, nt, return_hits=False, terrain_mapping="plane"):
     """Cut every piece and join them along the axis. Return (height, flags).
 
     JP: 片ごとに `cut_strip`(bearing 180°、1 片 = 10 km)で切り出し、軸方向につなぐ(片 0 が x = −15 km から)。
@@ -116,7 +118,8 @@ def build(hrel, cover, pieces, cell, k_shift, na_piece, nt, return_hits=False):
     for pc in pieces:
         lx = pc["piece_east"] - PIECE_WIDTH / 2                         # 片の中心(東、m)
         ly = pc["y_top"] - PIECE_LENGTH / 2                             # 片の中心(北、m)
-        res = cut_strip(hrel, cover, wc, lx, ly, BEARING, cell, na_piece, nt, k_shift=k_shift, length=PIECE_LENGTH, return_hits=return_hits)
+        res = cut_strip(hrel, cover, wc, lx, ly, BEARING, cell, na_piece, nt, k_shift=k_shift, length=PIECE_LENGTH, return_hits=return_hits,
+                        terrain_mapping=terrain_mapping)
         heights.append(res[0])
         flagss.append(res[1])
         if return_hits:
@@ -185,7 +188,7 @@ def main():
         sys.exit(1 if r else 0)
     force = "--force" in argv
     argv = [a for a in argv if a != "--force"]
-    opts = {"--sector": None, "--k": "0", "--zero": "0", "--east-km": None, "--cell": "10"}
+    opts = {"--sector": None, "--k": "0", "--zero": "0", "--east-km": None, "--cell": "10", "--mapping": "plane"}
     pos, y_top = [], None
     i = 0
     while i < len(argv):
@@ -218,6 +221,9 @@ def main():
         east_km = float(opts["--east-km"]) if opts["--east-km"] is not None else None
     except ValueError as e:
         sys.exit("オプションの値が数値でない: %s" % e)
+    terrain_mapping = opts["--mapping"]
+    if terrain_mapping not in ("plane", "cylinder"):
+        sys.exit("--mapping は plane か cylinder: %s" % terrain_mapping)
     if not (0 <= sector <= 5 and sector % 2 == 0):
         sys.exit("--sector は、陸のセクタ(0, 2, 4)のどれか: %d" % sector)
     check_outside_git(out_dir)
@@ -249,7 +255,7 @@ def main():
     hrel = (hh - zero).astype(np.float32)
     na_piece = int(round(PIECE_LENGTH / cell_out))
     nt = int(round(math.pi * R / 3 / cell_out))
-    height, flags = build(hrel, cover, pieces, cell, k_shift, na_piece, nt)
+    height, flags = build(hrel, cover, pieces, cell, k_shift, na_piece, nt, terrain_mapping=terrain_mapping)
     height, flags, n_dropped = drop_small_islands(height, flags, MIN_ISLAND_CELLS)
     print("小さな孤島(%d セル未満)を %d 個取り除いた" % (MIN_ISLAND_CELLS, n_dropped), flush=True)
     covered = (flags & FLAG_COVERED) > 0
@@ -284,6 +290,7 @@ def main():
                 "高さ = 床からの高さ(内壁から中心軸へ向かう向きが正)",
         "flags": {"1": "地形がある(covered)", "2": "床より下で切り抜いた(cut)", "4": "湖", "8": "川"},
         "bearing_deg": BEARING, "k_m": k_shift, "zero_elevation_m": zero,
+        "terrain_mapping": terrain_mapping,
         "pieces": pieces, "piece_width_m": PIECE_WIDTH, "piece_length_m": PIECE_LENGTH,
         "mapping": "3 km x 10 km の片を 3 つ(東の端から、東 → 西)、片ごとに strip_cut.py と同じ写像(軸方向 = 南、右 = 西 = スピンワード)で内壁へ写し、"
                    "軸方向(x = -15 km から)へつなぐ。つなぎ目は整合させない。地形がある範囲の外は、h' = 0、covered = 0(今の床のまま)",

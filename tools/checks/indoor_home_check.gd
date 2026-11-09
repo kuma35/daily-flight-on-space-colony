@@ -102,7 +102,8 @@ func _check_with_home() -> void:
 	table.load(HomeLocation.terrain_base.path_join(_home.terrain))
 	var drawn := 0
 	for chunk in props.get_node("TerrainBuildings").get_children():
-		if chunk.name.begins_with("Sector%d_" % _home.sector):
+		# JP: LOD2 の詳細版(Node3D)は数えない。箱の MultiMesh(通常の塊と、LOD2 に差し替える建物の箱の塊)だけ数える
+		if chunk is MultiMeshInstance3D and chunk.name.begins_with("Sector%d_" % _home.sector):
 			drawn += (chunk as MultiMeshInstance3D).multimesh.instance_count
 	_expect("その建物の箱は描かない(MultiMesh の数 = 建物の数 − 1 = %d)" % (table.count() - 1), drawn, table.count() - 1)
 	_expect("ColonyPhysics には地形を登録しない(屋内の物理は部屋の中だけ)", _phys.terrain == null, true)

@@ -72,6 +72,8 @@ func _matches_strip(dir: String, terrain_meta: Dictionary) -> bool:
 			and absf(float(bc[0]) - float(tc[0])) < 1.0 and absf(float(bc[1]) - float(tc[1])) < 1.0
 	for key in ["bearing_deg", "k_m", "zero_elevation_m"]:
 		ok = ok and b.has(key) and terrain_meta.has(key) and absf(float(b[key]) - float(terrain_meta[key])) < 1e-3
+	# JP: 地形の貼り付け方(plane = 平面、cylinder = 円筒に沿わせる)も同じか。キーが無いものは plane とみなす(古いデータ)
+	ok = ok and str(b.get("terrain_mapping", "plane")) == str(terrain_meta.get("terrain_mapping", "plane"))
 	if not ok:
 		push_warning("建物が、地形の帯と合わない(向き・k・高度 0・中心のどれかが違う)。bldg_to_strip.py を、今の帯で作り直す: %s" % jp)
 	return ok

@@ -12,6 +12,7 @@ extends CanvasLayer
 @onready var help_check: CheckBox = $Panel/Margin/Items/HelpCheck
 @onready var message_check: CheckBox = $Panel/Margin/Items/MessageCheck
 @onready var lights_check: CheckBox = $Panel/Margin/Items/LightsCheck
+@onready var detail_check: CheckBox = $Panel/Margin/Items/DetailCheck
 @onready var game_mode_option: OptionButton = $Panel/Margin/Items/GameModeRow/GameModeOption
 @onready var stick_feel_option: OptionButton = $Panel/Margin/Items/StickFeelRow/StickFeelOption
 @onready var hud_color_option: OptionButton = $Panel/Margin/Items/HudColorRow/HudColorOption
@@ -28,6 +29,7 @@ func _ready() -> void:
 	help_check.toggled.connect(UiState.set_help_visible)
 	message_check.toggled.connect(UiState.set_messages_visible)
 	lights_check.toggled.connect(UiState.set_building_lights)
+	detail_check.toggled.connect(UiState.set_building_detail)
 	game_mode_option.item_selected.connect(UiState.set_game_mode)
 	for name in UiState.STICK_FEEL_NAMES:
 		stick_feel_option.add_item(name)
@@ -43,6 +45,7 @@ func _ready() -> void:
 	help_check.button_pressed = UiState.help_visible
 	message_check.button_pressed = UiState.messages_visible
 	lights_check.set_pressed_no_signal(UiState.building_lights)
+	detail_check.set_pressed_no_signal(UiState.building_detail)
 	game_mode_option.select(UiState.game_mode)
 	stick_feel_option.select(UiState.stick_feel)
 	hud_color_option.select(UiState.hud_color_preset)

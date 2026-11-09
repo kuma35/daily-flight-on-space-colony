@@ -275,3 +275,61 @@ cp $P/okutama_bldg_strip_lake/{buildings.f32,buildings.json} "$U/"
 ```
 別の上限で作り直すなら: `python3 -I tools/plateau/lake_level.py $P/okutama_strip $P/okutama_strip_lake --buildings $P/okutama_bldg_strip $P/okutama_bldg_strip_lake --extend-max 300 --force`。
 
+# 地形(起伏)の貼り付け方は、場所ごとに決める(2026-11-10。ユーザー決定)
+
+地形(起伏)を内壁へ貼る方法は 2 つ。**場所(陸)ごとに決める**(全地域で同じにしない)。
+
+| 貼り付け方(`terrain_mapping`) | 内容 | 向く地形 |
+|---|---|---|
+| `plane`(平面。★5) | 帯の中心線で接する平面の地形を、床の円筒のカーブと交差させる。床より低い所は切り抜く(h' = 0、cut)。中心から離れるほど、床のカーブが高くなる(中心線から 1 km で約 170 m)ので、**低い地形は、中心線から離れると見えない** | 急峻な地形。円筒に沿わせると断崖絶壁に見えるための措置(**奥多摩限定**) |
+| `cylinder`(円筒に沿わせる) | 標高 − 高度 0(+ k)を、床の高さにそのまま足す(半径方向に立てる)。床のカーブとの交差がなく、中心線から離れても切り抜かれない(高度 0 以下だけ床に切り抜く)。横は弧の長さ(縮尺 1:1) | なだらかな地形(倉敷) |
+
+**場所ごとの決定**:
+- 奥多摩: `plane`(決定済み)。
+- **倉敷: `cylinder`(2026-11-10 決定。ユーザー)**。地形がなだらかで、平面だと、中心線から離れた丘(鶴形山・向山)が切り抜かれるため。
+- **豊橋: `cylinder`(2026-11-10 決定。ユーザー)**。円筒案を作ってゲームに切り替え済み。**ユーザーの実機確認 OK(2026-11-10)**。
+  平面の版(`toyohashi_plane`・`kurashiki_plane`)は、`user://terrain_variants/` に残してある(戻せる)。
+  豊橋の円筒案(同じ片の位置・高度 0 = 標高 62.1 m): 帯で高さ > 0.5 m の升が 193,482 → 362,748、最大の高さ 336 → 385 m。建物は 806 → 736 棟(slope 15・outside 20,143・small 91,172)。
+  データ: `toyohashi_strip_cyl`・`toyohashi_bldg_strip_cyl`(航空写真 `photo.webp` を含む)。LOD2 の対象はない(採用された LOD2 が 0 棟)。
+
+**経緯**: 倉敷の鶴形山・向山(標高 70〜80 m、片 2 の中心線から約 1.2〜1.5 km)の標高が、ゲームで出なかった(ユーザーの指摘)。
+`plane` は、中心線から離れた低い地形を床に切り抜くため。帯で標高が出た升は 114,814(帯の 12%)だけで、中心線の近くの山(足高山など)だけが見えていた。
+`cylinder` にすると、353,193 升(37%)に増える(同じ片の位置・同じ高度 0。最大の高さ 235 → 277 m)。
+
+**実装**: `tools/plateau/strip_cut.py` の `cut_strip(..., terrain_mapping="plane"|"cylinder")`(`cut_strip_cylinder`)、
+`strip_pieces.py --mapping plane|cylinder`(meta.json の `terrain_mapping`。無いものは `plane` とみなす)。
+下流: `bldg_to_strip.py`(床の角度 θ: plane は atan2(xr, R − z)、cylinder は xr / R。`buildings.json` にも `terrain_mapping`)、
+`tools/gsi/strip_geometry.py`(航空写真の位置)、Godot の `terrain_buildings.gd`(建物の表と地形の `terrain_mapping` が違うと、警告して読まない)。
+自己検査: `strip_cut.py --self-test`(円筒: 70 m の丘が、中心線から 1 km でも 70 m で出る、など)。
+
+**版の切り替え(比較用)**: `tools/terrain_variant.py`。版は `user://terrain_variants/<地形名>_<版の名前>/` に置き
+(倉敷は `kurashiki_plane`・`kurashiki_cylinder`)、`python3 -I tools/terrain_variant.py use kurashiki plane|cylinder` で、
+ゲームが読む `user://terrain/kurashiki/` へ切り替える(Godot は終了しておく)。屋内の建物(`home.cfg` の `building` = 行番号)は、
+元の通し番号(buildings.f32 の列 7)で対応づけて付け替える(`home.cfg.bak` に退避。倉敷は plane の行 443 = cylinder の行 389)。
+
+**円筒案のデータ**(`~/work/daily-flight-on-space-colony-data/plateau/`): `kurashiki_strip_cyl`(帯・航空写真 `photo.webp`)、
+`kurashiki_bldg_strip_cyl`(建物の表)、`kurashiki_bldg_lod2_cyl`(LOD2)。片の位置・高度 0(標高 3.96 m)は、現状(plane)と同じ。
+作り方: `strip_pieces.py <region> <out> --sector 0 --zero auto:60 --east-km 14.4 --y-top-km 11.1 16.64 12.24 --mapping cylinder`、
+`bldg_to_strip.py <region> <strip_cyl> <gml> <out> --max-spread 2 --min-side 10 --min-height 12 --allow-cut --force-include <picks.json>`、
+`photo_bake.py <strip_cyl> <region> --name kurashiki_cyl`、`lod2_to_strip.py ... --picks <picks.json>`。
+
+**建物の足切りの例外(実装済み 2026-11-10)**: `bldg_to_strip.py --force-include picks.json` は、picks の建物の small(辺・高さ)・slope(フットプリント内の高さの差)を無視して置く
+(帯の外・地形なし・水は置けない)。円筒案では、山腹の 3 棟(阿智神社・国芳館・誓願寺。段差 5.9〜12.4 m)が slope で外れるため。
+LOD2 の `lod2_to_strip.py` は、表にない建物を警告して飛ばす `--skip-missing` もある。
+
+**建物の再評価(2026-11-10。倉敷、同じ片の位置)**: `tools/plateau/outside_report.py`(位置・大きさ・斜面を別々に数える)。
+足切りは辺 10 m 以上・高さ 12 m 以上・段差 2 m 以下(現状の値)。数は棟。
+
+| | plane(現状) | cylinder |
+|---|---|---|
+| LOD1 足切りを通って置かれる | 927 | 825 |
+| LOD1 足切りを通るが、斜面(段差 > 2 m)で外れる | 37 | 102 |
+| LOD1 足切りを通るが、位置で外れる(床の端の外 / 片の外) | 27 / 98(計 125) | 64 / 98(計 162) |
+| LOD2(全 783 棟)位置で外れる | 0 | 0 |
+| LOD2 足切りを通る(帯の中。斜面 NG を含む) | 49(うち斜面 NG 0) | 49(うち斜面 NG 3) |
+
+**足切りを「建物の大きさ」だけ(辺 10 m 以上。高さ・斜面の条件なし)にした場合**(cylinder。ユーザーの示唆 2026-11-10): LOD1 は帯の中で
+**16,573 棟**、位置で外れる大きい建物 4,508 棟。LOD2 は 245 棟(全 783 棟のうち)。**どの足切りにするかは、ユーザーが決める**(未決)。
+
+**地図の番号(No.)**: `lod2_map.py` は、既存の番号を変えず、新しい候補にだけ続きの番号を振る(`kurashiki_lod2_numbers.json`。gml:id → 番号)。
+決定の `kurashiki_lod2_picks.json` は gml:id で建物を指すので、新しい帯・地図でも、そのまま対応づく(候補にない建物は警告)。

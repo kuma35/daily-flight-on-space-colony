@@ -16,7 +16,12 @@ JP: PLATEAU の建築物(LOD1。CityGML の `udx/bldg/*.gml`)を、`strip_cut.py
 奥多摩では約 370 棟になる(網羅しない)。
 
 使い方:
-    python3 -I tools/plateau/bldg_to_strip.py <地域格子のフォルダ> <帯のフォルダ> <建物 GML のフォルダ> <出力フォルダ> [--max-spread 2] [--min-side 6] [--min-height 6] [--allow-cut] [--force]
+    python3 -I tools/plateau/bldg_to_strip.py <地域格子のフォルダ> <帯のフォルダ> <建物 GML のフォルダ> <出力フォルダ> [--max-spread 2] [--min-side 6] [--min-height 6] [--allow-cut] [--force-include picks.json] [--force]
+    --force-include: **足切りの例外**。picks.json(建物の gml:id の配列、または {id, name} の配列。`lod2_map.py` の出力)の建物は、
+                     small(辺・高さ)と slope(フットプリント内の高さの差)の足切りを無視して置く(山腹のように、斜面の建物も詳細化したいとき)。
+                     帯の外・地形のない所・湖や川にかかる建物は、例外でも置けない(床より下を切り抜いた所は、`--allow-cut` が無いと置けない)。
+                     meta.json の counts.forced = 指定されて置かれた数(例外が効いたかは問わない。足切りを通る建物も数える)。
+                     **斜面の建物は、低い側が浮く**: 箱の底を下げる量は、Godot 側の `SINK_MAX`(6 m)で頭打ち(段差 6 m 超の建物が対象)
     python3 -I tools/plateau/bldg_to_strip.py --self-test
 
 出力フォルダ:
@@ -51,6 +56,7 @@ FLAG_COVERED, FLAG_CUT, FLAG_LAKE, FLAG_RIVER = 1, 2, 4, 8
 REASONS = ["kept", "outside", "nocover", "cut", "water", "slope", "small", "bad"]
 
 BUILDING = re.compile(r"<bldg:Building .*?</bldg:Building>", re.S)
+GML_ID = re.compile(r'<bldg:Building [^>]*gml:id="([^"]*)"')
 HEIGHT = re.compile(r"<bldg:measuredHeight[^>]*>([-0-9.eE+]+)</bldg:measuredHeight>")
 LOD0 = re.compile(r"<bldg:lod0RoofEdge>.*?</bldg:lod0RoofEdge>", re.S)
 SOLID = re.compile(r"<bldg:lod1Solid>.*?</bldg:lod1Solid>", re.S)
@@ -139,6 +145,17 @@ def fold_yaw(yaw_rad):
     return (math.degrees(yaw_rad) + 90.0) % 180.0 - 90.0
 
 
+def theta_deg(xr, z_base, strip):
+    """Return the floor angle (degrees) of a point xr metres to the right of the strip centre line, at height z_base.
+
+    JP: 帯の中心線から右へ xr m、高さ z_base(高度 0 基準)の点の、床の角度(度)。地形の貼り付け方(`terrain_mapping`)で違う:
+    plane(平面。既定): θ = atan2(xr, R − z)(中心から見た見かけの角度)。cylinder(円筒に沿わせる): θ = xr / R(弧の長さ)。
+    """
+    if strip.get("mapping", "plane") == "cylinder":
+        return np.degrees(np.asarray(xr, dtype=np.float64) / R)
+    return np.degrees(np.arctan2(xr, R - z_base))
+
+
 def strip_coords(x, y, lx, ly, bearing_deg):
     """Return (a, xr): the position along the strip axis and to the right (spinward), in metres.
 
@@ -198,7 +215,7 @@ def classify(fp_xy, height, base_z, strip, opts, frame=None):
     a_off, a_half = frame["a_off"], frame["a_half"]
     # 角度: 床の高さ z(平面)のとき、横 xr の点は θ = atan2(xr, R − z)。z は足元の標高(高度 0 基準)
     z_base = base_z - strip["zero"] + strip["k"]
-    theta = np.degrees(np.arctan2(pts[:, 1], R - z_base))
+    theta = theta_deg(pts[:, 1], z_base, strip)
     if (np.abs(pts[:, 0]) >= a_half).any() or (np.abs(theta) >= SECTOR_DEG / 2).any():
         return "outside", None
     na, nt = strip["height"].shape
@@ -208,7 +225,7 @@ def classify(fp_xy, height, base_z, strip, opts, frame=None):
     gs = np.linspace(-0.5, 0.5, 5)
     inner = [(cx + sw * w * ux_ - sd * d * uy_, cy + sw * w * uy_ + sd * d * ux_) for sw in gs for sd in gs]
     inner = np.array(inner)
-    th_in = np.degrees(np.arctan2(inner[:, 1], R - z_base))
+    th_in = theta_deg(inner[:, 1], z_base, strip)
     ia2 = np.clip(((inner[:, 0] + a_off + half_a) / (LENGTH / na)).astype(int), 0, na - 1)
     it2 = np.clip(((th_in + SECTOR_DEG / 2) / (SECTOR_DEG / nt)).astype(int), 0, nt - 1)
     ia_all, it_all = np.concatenate([ia, ia2]), np.concatenate([it, it2])
@@ -223,7 +240,7 @@ def classify(fp_xy, height, base_z, strip, opts, frame=None):
     spread = float(hs.max() - hs.min())
     if spread > opts["max_spread"]:
         return "slope", None
-    c_a, c_th = float(cx + a_off), float(math.degrees(math.atan2(cy, R - z_base)))
+    c_a, c_th = float(cx + a_off), float(theta_deg(cy, z_base, strip))
     floor_h = float(strip["height"][int(np.clip((c_a + half_a) / (LENGTH / na), 0, na - 1)),
                                      int(np.clip((c_th + SECTOR_DEG / 2) / (SECTOR_DEG / nt), 0, nt - 1))])
     return "kept", (c_a, c_th, floor_h, float(w), float(d), float(height), fold_yaw(yaw), spread)
@@ -240,7 +257,7 @@ def load_strip(strip_dir, grid_dir):
         "lx": lx, "ly": ly, "bearing": sm["bearing_deg"], "zero": sm["zero_elevation_m"], "k": sm["k_m"],
         "height": np.load(os.path.join(strip_dir, "height.npy")), "flags": np.load(os.path.join(strip_dir, "flags.npy")),
         "o_lat": gm["origin_lat_deg"], "o_lon": gm["origin_lon_deg"], "m_lat": gm["m_per_deg_lat"], "m_lon": gm["m_per_deg_lon"],
-        "strip_meta": sm, "frames": piece_frames(sm),
+        "strip_meta": sm, "frames": piece_frames(sm), "mapping": sm.get("terrain_mapping", "plane"),
     }
 
 
@@ -252,10 +269,13 @@ def run(strip, files, opts):
     recs, omitted = [], []
     counts = {r: 0 for r in REASONS}
     idx = 0
+    force_ids = set(opts.get("force_ids") or ())
+    relaxed = dict(opts, max_spread=1e9, min_side=0.0, min_height=0.0)
     for path in files:
         with open(path, encoding="utf-8") as f:
             text = f.read()
-        for fp, height, base in parse_buildings(text):
+        gml_ids = [(GML_ID.search(m.group(0)) or [None, ""])[1] for m in BUILDING.finditer(text)]
+        for (fp, height, base), gid in zip(parse_buildings(text), gml_ids):
             i = idx
             idx += 1
             if fp is None or base is None:
@@ -276,8 +296,13 @@ def run(strip, files, opts):
                 if frame is None:
                     counts["outside"] += 1
                     continue
-            reason, rec = classify(xy, height, base, strip, opts, frame)
+            forced = gid in force_ids
+            # JP: 足切りの例外(ユーザーが指定した建物。2026-11-10): small(辺・高さ)と slope(フットプリント内の高さの差)は無視する。
+            #     フットプリントが帯の外・地形のない所・湖・川にかかる建物は、例外でも置けない
+            reason, rec = classify(xy, height, base, strip, relaxed if forced else opts, frame)
             counts[reason] += 1
+            if forced and rec is not None:
+                counts["forced"] = counts.get("forced", 0) + 1
             if rec is not None:
                 a, th, fh, w, d, h, yaw, spread = rec
                 recs.append([a, th, fh, w, d, h, yaw, i, spread])
@@ -286,7 +311,7 @@ def run(strip, files, opts):
                 fr = frame or default_frame(strip)
                 a, xr = strip_coords(x, y, fr["lx"], fr["ly"], fr["bearing"])
                 a += fr["a_off"]
-                omitted.append([a, math.degrees(math.atan2(xr, R - (base - strip["zero"] + strip["k"]))), REASONS.index(reason)])
+                omitted.append([a, float(theta_deg(xr, base - strip["zero"] + strip["k"], strip)), REASONS.index(reason)])
     return (np.array(recs, np.float32).reshape(-1, 9), np.array(omitted, np.float32).reshape(-1, 3), counts, idx)
 
 
@@ -394,6 +419,14 @@ def main():
     force = "--force" in argv
     allow_cut = "--allow-cut" in argv
     argv = [a for a in argv if a not in ("--force", "--allow-cut")]
+    force_ids = set()
+    if "--force-include" in argv:                          # 足切りの例外: picks.json(建物の gml:id の配列、または {id, name} の配列)
+        k = argv.index("--force-include")
+        if k + 1 >= len(argv):
+            sys.exit("--force-include の値が無い")
+        for x in json.load(open(os.path.expanduser(argv[k + 1]), encoding="utf-8")):
+            force_ids.add(x["id"] if isinstance(x, dict) else x)
+        del argv[k:k + 2]
     opts_in = {"--max-spread": "2", "--min-side": "6", "--min-height": "6"}
     pos = []
     i = 0
@@ -412,7 +445,8 @@ def main():
         sys.exit(__doc__)
     grid_dir, strip_dir, gml_dir, out_dir = [os.path.expanduser(p).rstrip("/") for p in pos[:4]]
     try:
-        opts = {"max_spread": float(opts_in["--max-spread"]), "min_side": float(opts_in["--min-side"]), "min_height": float(opts_in["--min-height"]), "allow_cut": allow_cut}
+        opts = {"max_spread": float(opts_in["--max-spread"]), "min_side": float(opts_in["--min-side"]), "min_height": float(opts_in["--min-height"]), "allow_cut": allow_cut,
+                "force_ids": sorted(force_ids)}
     except ValueError as e:
         sys.exit("オプションの値が数値でない: %s" % e)
     check_outside_git(out_dir)
@@ -436,7 +470,8 @@ def main():
     np.save(os.path.join(tmp, "buildings.npy"), table)
     with open(os.path.join(tmp, "buildings.json"), "w", encoding="utf-8") as f:       # Godot が、帯と合っているかを確かめる(帯の作り直しで古い建物を読まないため)
         sm = strip["strip_meta"]
-        side = {"bearing_deg": sm["bearing_deg"], "k_m": sm["k_m"], "zero_elevation_m": sm["zero_elevation_m"], "count": int(len(recs))}
+        side = {"bearing_deg": sm["bearing_deg"], "k_m": sm["k_m"], "zero_elevation_m": sm["zero_elevation_m"], "count": int(len(recs)),
+                "terrain_mapping": sm.get("terrain_mapping", "plane")}
         if "pieces" in sm:                                      # 片ごとの帯: 中心の代わりに、片の位置
             side["pieces"] = sm["pieces"]
         else:
@@ -453,7 +488,7 @@ def main():
     meta = {
         "columns": ["a_m", "theta_deg", "floor_h_m", "width_m", "depth_m", "height_m", "yaw_deg", "source_index", "spread_m"], "count": int(len(recs)),
         "model": "足跡(lod0RoofEdge)の最小面積の長方形 + measuredHeight の高さの箱。底は帯の高さの表(strip_cut.py)から。箱は鉛直(放射方向)",
-        "yaw": "width の辺が軸方向となす角(−90〜90°)。スピンワード側へ回るのが正", "params": opts, "total": total,
+        "yaw": "width の辺が軸方向となす角(−90〜90°)。スピンワード側へ回るのが正", "params": {k: v for k, v in opts.items() if k != "force_ids"}, "force_include_count": len(opts.get("force_ids") or ()), "total": total,
         "counts": counts, "stats": stats, "strip": os.path.abspath(strip_dir), "source_gml": os.path.abspath(gml_dir),
         "retrieved": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
         "tool": "tools/plateau/bldg_to_strip.py (git %s)" % _tool_version(),

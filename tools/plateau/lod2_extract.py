@@ -23,6 +23,8 @@ import re
 import sys
 
 R_EARTH = 6378137.0
+## ear_clip が、退化(共線・重複の点)で捨てた頂点の数(呼び出し側が、0 でなければ警告する)
+DROPPED = [0]
 
 
 def _tri_area2(a, b, c):
@@ -75,8 +77,10 @@ def ear_clip(pts3):
             a, b, c = p2[i0], p2[i1], p2[i2]
             if _tri_area2(a, b, c) <= 1e-12:
                 continue
+            # 橋渡しで重複した頂点(座標が耳の頂点と同じ)は、内側とみなさない
             if any(_in_tri(p2[j], a, b, c) for j in idx
-                   if j not in (i0, i1, i2)):
+                   if j not in (i0, i1, i2)
+                   and p2[j] not in (a, b, c)):
                 continue
             tris.append((i0, i1, i2))
             idx.pop(k)
@@ -88,6 +92,7 @@ def ear_clip(pts3):
             k = min(range(m), key=lambda q: abs(_tri_area2(
                 p2[idx[q - 1]], p2[idx[q]], p2[idx[(q + 1) % m]])))
             idx.pop(k)
+            DROPPED[0] += 1
     if len(idx) == 3:
         tris.append(tuple(idx))
     return tris

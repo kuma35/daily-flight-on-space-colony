@@ -160,6 +160,15 @@ func _process(_delta: float) -> bool:
 	var saved := ConfigFile.new()
 	saved.load("user://ui_check.cfg")
 	_expect("ON に戻すと保存される", saved.get_value("ui", "building_lights", false), true)
+	# 建物の詳細(LOD2): 既定 ON(箱へ戻せる)、OFF の保存を読める、ON に戻すと保存される
+	_expect("建物の詳細(LOD2)の既定は ON", ui.building_detail, true)
+	cfg.set_value("ui", "building_detail", false)
+	cfg.save("user://ui_check.cfg")
+	ui._ready()
+	_expect("保存された OFF を読む(建物の詳細)", ui.building_detail, false)
+	ui.set_building_detail(true)
+	saved.load("user://ui_check.cfg")
+	_expect("ON に戻すと保存される(建物の詳細)", saved.get_value("ui", "building_detail", false), true)
 	# ラベルの文字列
 	hud.units = hud.Units.IMPERIAL
 	_expect("速度のラベル(kt)", hud.speed_unit_text(), "kt(360km/h)")

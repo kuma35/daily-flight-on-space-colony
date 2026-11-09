@@ -51,7 +51,8 @@ def texel_geometry(strip_dir, region_dir, cell_tex):
         hh = np.where(np.isfinite(h), h, zero_fill)
         na_piece = int(round(strip_pieces.PIECE_LENGTH / cell_tex))
         hrel = _fill_outside(hh, cover) - zero
-        _, flags, X, Y = strip_pieces.build(hrel.astype(np.float32), cover, smeta["pieces"], cell, k_shift, na_piece, nt, return_hits=True)
+        _, flags, X, Y = strip_pieces.build(hrel.astype(np.float32), cover, smeta["pieces"], cell, k_shift, na_piece, nt, return_hits=True,
+                                                  terrain_mapping=smeta.get("terrain_mapping", "plane"))
     else:                                                     # 1 本の帯(奥多摩)
         wc = np.load(os.path.join(region_dir, "water_class.npy"))
         ws = np.load(os.path.join(region_dir, "water_surface_m.npy"))
@@ -62,7 +63,8 @@ def texel_geometry(strip_dir, region_dir, cell_tex):
         hh = np.where(np.isfinite(hh), hh, zero_fill)
         hrel = _fill_outside(hh, cover) - zero
         na = int(round(strip_cut.LENGTH / cell_tex))
-        _, flags, X, Y = strip_cut.cut_strip(hrel.astype(np.float32), cover, wc, lx, ly, smeta["bearing_deg"], cell, na, nt, k_shift=k_shift, return_hits=True)
+        _, flags, X, Y = strip_cut.cut_strip(hrel.astype(np.float32), cover, wc, lx, ly, smeta["bearing_deg"], cell, na, nt, k_shift=k_shift, return_hits=True,
+                                                terrain_mapping=smeta.get("terrain_mapping", "plane"))
     na_all = flags.shape[0]
     min_cells = max(int(strip_cut.MIN_ISLAND_CELLS * (10.0 / cell_tex) ** 2), 1)       # 孤島の大きさ(面積)は、升の大きさによらず同じにする
     _, flags, _ = strip_cut.drop_small_islands(np.zeros(flags.shape, np.float32), flags, min_cells)

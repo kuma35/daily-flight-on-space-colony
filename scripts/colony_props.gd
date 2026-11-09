@@ -36,6 +36,7 @@ const RAILING_THICKNESS := 0.35
 const Collision = preload("res://scripts/colony_collision.gd")
 const TerrainBuildingsScript = preload("res://scripts/terrain_buildings.gd")
 const BuildingGroundScript = preload("res://scripts/building_ground.gd")
+const TerrainLod2Script = preload("res://scripts/terrain_lod2.gd")
 
 ## 地形のセクタの建物を、軸方向にこの長さ(m)ごとの塊(MultiMesh)に分ける(視錐台カリングのため)。
 const TERRAIN_BUILDING_CHUNK := 3000.0
@@ -49,6 +50,11 @@ var skip_terrain := ""
 var skip_index := -1
 
 var _terrain_building_material: StandardMaterial3D
+## LOD2 の建物(`terrain_lod2.gd`)。_lod2_nodes = 詳細版のメッシュの親ノード、_lod2_box_nodes = その建物を箱で描くノード(切り替えで、どちらか一方だけ見せる)、
+## _lod2_materials = 詳細版の材質(夜の発光を掛ける)。
+var _lod2_nodes: Array = []
+var _lod2_box_nodes: Array = []
+var _lod2_materials: Array = []
 
 ## 飛行の衝突判定のデータ(建物ごとの箱。形式は colony_collision.gd)。建物を作るときに 1 回だけ積む。
 var colliders := PackedFloat32Array()
@@ -217,6 +223,9 @@ func _build_terrain_buildings() -> void:
 	add_child(root)
 	for field in set.fields:
 		_build_field_buildings(root, field)
+	if not _lod2_nodes.is_empty():
+		UiState.changed.connect(_apply_building_detail)
+		_apply_building_detail()
 	# JP: 屋根をロボット・ビークルの地面にする(物理に登録する場面だけ。屋内の窓の外の景色は登録しない)
 	var shell: Node = get_parent().get_node_or_null("ColonyShell")
 	if shell != null and shell.get("register_physics") == true and _ground.count() > 0:
@@ -230,11 +239,14 @@ func _build_field_buildings(root: Node3D, field) -> void:
 	var center_deg: float = field.center_deg()
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3.ONE
+	var lod2 = TerrainLod2Script.new()
+	lod2.load(field.dir.path_join("lod2"), table)
 	var chunks := {}                                # 塊の番号 → 建物の番号の配列
 	for i in table.count():
 		if skip_terrain != "" and field.dir.get_file() == skip_terrain and i == skip_index:
 			continue                                # 屋内の部屋がある建物は描かない
-		var key := int(floor((table.axial_of(i) + ColonyPhysics.LENGTH * 0.5) / TERRAIN_BUILDING_CHUNK))
+		# JP: LOD2 に差し替える建物の箱は、専用の塊(-1)へ。メニューの「建物の詳細(LOD2)」が OFF のとき、これを見せる
+		var key := -1 if lod2.rows.has(i) else int(floor((table.axial_of(i) + ColonyPhysics.LENGTH * 0.5) / TERRAIN_BUILDING_CHUNK))
 		if not chunks.has(key):
 			chunks[key] = []
 		chunks[key].append(i)
@@ -254,16 +266,71 @@ func _build_field_buildings(root: Node3D, field) -> void:
 			Collision.append_building(colliders, p.base, up, p.right, p.width, p.depth, h)
 			_ground.add(p.base, up, p.right, p.width, p.depth, h)
 		var node := MultiMeshInstance3D.new()
-		node.name = "Sector%d_Chunk%d" % [field.sector, key]
+		node.name = "Sector%d_Chunk%d" % [field.sector, key] if key >= 0 else "Sector%d_Lod2Boxes" % field.sector
 		node.multimesh = mm
 		node.material_override = _terrain_building_material
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		root.add_child(node)
+		if key < 0:
+			_lod2_box_nodes.append(node)
+	_build_lod2_meshes(root, field, table, lod2, center_deg)
+
+
+## LOD2 に差し替える建物の、詳細版のメッシュ(箱と同じ座標系。衝突は箱のまま)。
+func _build_lod2_meshes(root: Node3D, field, table, lod2, center_deg: float) -> void:
+	if lod2.count() == 0:
+		return
+	var parent := Node3D.new()
+	parent.name = "Sector%d_Lod2" % field.sector
+	root.add_child(parent)
+	_lod2_nodes.append(parent)
+	for b in lod2.buildings:
+		if skip_terrain != "" and field.dir.get_file() == skip_terrain and int(b.row) == skip_index:
+			continue                                # 屋内の部屋がある建物は描かない(詳細版も)
+		var holder := Node3D.new()
+		holder.name = "Lod2_%d" % int(b.row)
+		holder.transform = lod2.transform_of(ColonyPhysics, center_deg, table, b)
+		parent.add_child(holder)
+		for part in b.parts:
+			var mat: StandardMaterial3D
+			if part.texture != null:
+				# JP: 画像を貼る面は、画像のまま(夜の発光は画像の色で掛ける)
+				mat = StandardMaterial3D.new()
+				mat.roughness = 1.0
+				mat.albedo_texture = part.texture
+				# JP: 夜の発光は、箱と同じクリーム色。画像の明暗だけを掛ける(画像の色は使わない)
+				mat.emission_enabled = true
+				mat.emission_texture = part.glow
+				mat.emission = TERRAIN_BUILDING_COLOR
+				# JP: Godot の発光は、既定では「色 + テクスチャ」の足し算(二重に明るくなる)。「色 × テクスチャ」にする
+				mat.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+				mat.emission_energy_multiplier = 0.0
+				_lod2_materials.append(mat)
+			else:
+				# JP: 画像のない面(形だけ)は、箱と同じ材質(クリーム色。夜の発光も箱と同じ)
+				mat = _terrain_building_material
+			var mi := MeshInstance3D.new()
+			mi.mesh = part.mesh
+			mi.material_override = mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			holder.add_child(mi)
+
+
+## 「建物の詳細(LOD2)」の ON/OFF。ON = 指定した建物を詳細版で描く、OFF = 箱に戻す(重いとき用)。
+func _apply_building_detail() -> void:
+	var on: bool = UiState.building_detail
+	for n in _lod2_nodes:
+		n.visible = on
+	for n in _lod2_box_nodes:
+		n.visible = not on
 
 
 ## 夜の建物の明るさ(0〜1)。夜は、地形の建物を自己発光させて、暗い風景を少し明るくする(昼は 0 = 発光なし)。
 ## 照明(`colony_lighting.gd` / `sky_lighting.gd`)が、毎フレーム呼ぶ。最大の強さは BUILDING_GLOW_MAX(後で調整する)。
 const BUILDING_GLOW_MAX := 0.6
+## LOD2 の詳細版の発光に掛ける係数。発光は「クリーム色 × 画像の明暗」(明暗の平均 約 0.55〜0.75)なので、そのぶん暗くなる。
+## 夜の描画(`lod2_render_check.gd`)で、箱の明るさ(sRGB 160〜176)に、詳細版の平均(約 155)と明部(約 215)を合わせた値。
+const LOD2_GLOW_GAIN := 1.7
 
 
 func set_building_glow(level: float) -> void:
@@ -271,6 +338,9 @@ func set_building_glow(level: float) -> void:
 		# JP: 灯りを OFF にしているときは、発光なし(昼と同じ。従前どおり)
 		var on: bool = UiState.building_lights
 		_terrain_building_material.emission_energy_multiplier = clampf(level, 0.0, 1.0) * BUILDING_GLOW_MAX if on else 0.0
+		for m in _lod2_materials:
+			# JP: 発光は「クリーム色 × 画像の明暗」で、そのぶん暗くなるので、箱と同じ明るさになるよう LOD2_GLOW_GAIN を掛ける
+			m.emission_energy_multiplier = _terrain_building_material.emission_energy_multiplier * LOD2_GLOW_GAIN
 
 
 ## ColonyShell が読み込んだ地形(`terrain_set.gd`)。無ければ null。
