@@ -263,8 +263,13 @@ func _build_field_buildings(root: Node3D, field) -> void:
 			var sink: float = p.sink
 			var basis := Basis(p.right * float(p.width), up * (h + sink), p.depth_dir * float(p.depth))
 			mm.set_instance_transform(n, Transform3D(basis, p.base + up * ((h - sink) * 0.5)))
-			Collision.append_building(colliders, p.base, up, p.right, p.width, p.depth, h)
-			_ground.add(p.base, up, p.right, p.width, p.depth, h)
+			# JP: LOD2 に差し替えた建物は、見える屋根が(床 − めり込ませる量 + 高さ)にある。衝突・屋根の地面も、そこへ合わせる
+			#     (「建物の詳細(LOD2)」を OFF にして箱に戻すと、見える箱の屋根は、衝突より sink だけ高い。ON を基準にする)
+			var col_base: Vector3 = p.base
+			if lod2.rows.has(ids[n]):
+				col_base -= up * lod2.sink_for(table, ids[n])
+			Collision.append_building(colliders, col_base, up, p.right, p.width, p.depth, h)
+			_ground.add(col_base, up, p.right, p.width, p.depth, h)
 		var node := MultiMeshInstance3D.new()
 		node.name = "Sector%d_Chunk%d" % [field.sector, key] if key >= 0 else "Sector%d_Lod2Boxes" % field.sector
 		node.multimesh = mm

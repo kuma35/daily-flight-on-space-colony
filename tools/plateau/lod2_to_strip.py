@@ -12,7 +12,8 @@ JP: PLATEAU の建築物(LOD2)のうち、ユーザーが指定した建物だ�
 
 使い方:
     python3 -I tools/plateau/lod2_to_strip.py <地域格子> <帯> <建物 GML のフォルダ> <bldg_to_strip の出力> <出力フォルダ> \\
-        --zip-url <配布 ZIP の URL> [--name 名前]... [--id ID]... [--picks picks.json] [--raw] [--skip-missing] [--force]
+        --zip-url <配布 ZIP の URL> [--name 名前]... [--id ID]... [--picks picks.json] [--adjust adjust.json] [--raw] [--skip-missing] [--force]
+    --adjust: 個別調整(`<地形名>_lod2_adjust.json`。`terrain_pads.py` の説明)。sink_m = LOD2 の底を床から下げる量(m)を、lod2.json に書く
     --skip-missing: 足切りを通っていない建物(地形を作り直して、表から外れたもの)は、警告して飛ばす(既定は、止まる)
     --raw: テクスチャの明るさを補正しない(既定は、箱のクリーム色=昼光色へ寄せる)
 
@@ -207,12 +208,12 @@ def find_picks(files, names, ids):
 def main():
     """Command line entry point."""
     argv = sys.argv[1:]
-    names, ids, picks, zip_url, force, raw, skip_missing = set(), set(), None, None, False, False, False
+    names, ids, picks, zip_url, force, raw, skip_missing, adjust_path = set(), set(), None, None, False, False, False, None
     pos = []
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a in ("--name", "--id", "--picks", "--zip-url"):
+        if a in ("--name", "--id", "--picks", "--zip-url", "--adjust"):
             if i + 1 >= len(argv):
                 sys.exit("%s の値が無い" % a)
             v = argv[i + 1]
@@ -222,6 +223,8 @@ def main():
                 ids.add(v)
             elif a == "--picks":
                 picks = v
+            elif a == "--adjust":
+                adjust_path = v
             else:
                 zip_url = v
             i += 2
@@ -241,6 +244,12 @@ def main():
             i += 1
     if len(pos) != 5:
         sys.exit(__doc__)
+    adjust = json.load(open(os.path.expanduser(adjust_path), encoding="utf-8")) if adjust_path else {}      # 個別調整(sink_m など)
+    for gid_, a_ in adjust.items():
+        if isinstance(a_, dict) and "sink_m" in a_:
+            v_ = a_["sink_m"]
+            if isinstance(v_, bool) or not isinstance(v_, (int, float)) or not math.isfinite(v_) or not 0.0 <= v_ <= 40.0:
+                sys.exit("adjust.json の sink_m が不正(0〜40 の数): %s %r" % (gid_, v_))
     given = {}                  # gml:id → ユーザーが付けた名前(地図の HTML の入力。空なら GML の名前のまま)
     if picks:
         for x in json.load(open(os.path.expanduser(picks), encoding="utf-8")):
@@ -395,11 +404,15 @@ def main():
         result.append({
             "name": given.get(gid, nm), "gml_id": gid, "row": row, "a": float(trow[0]), "theta": float(trow[1]),
             "width": float(trow[3]), "depth": float(trow[4]), "height": float(trow[5]), "parts": out_parts,
+            **({"sink_m": float(adjust[gid]["sink_m"])} if gid in adjust and "sink_m" in adjust[gid] else {}),
         })
 
     import lod2_extract
     if lod2_extract.DROPPED[0]:
         print("警告: 三角形分割で、退化した頂点を %d 個捨てた(面に欠けがあるかもしれない)" % lod2_extract.DROPPED[0])
+    for gid_, a_ in adjust.items():                      # 綴りの間違いで、黙って無視されないように
+        if isinstance(a_, dict) and "sink_m" in a_ and gid_ not in found:
+            print("警告: adjust.json の %s(%s)は、選んだ建物にない。sink_m を無視する" % (gid_, a_.get("name", "")))
     os.makedirs(out_dir, exist_ok=True)
     if images:
         if not zip_url:

@@ -122,7 +122,11 @@ func _test_placement() -> void:
 	var q: Dictionary = t.placement(_physics, center, 1)
 	var spin2: Vector3 = (_physics.surface_position(center + 2.01, 500.0, 50.0) - _physics.surface_position(center + 2.0, 500.0, 50.0)).normalized()
 	_expect("yaw 90°: 幅の向きはスピンワード(角度が増える向き)", (q.right as Vector3).dot(spin2) > 0.999, true)
-	_expect("段差 9 m → 下へ延ばす量は上限の 6 m", q.sink, 6.0)
+	_expect("段差 9 m → 下へ延ばす量は、そのまま 9 m(SINK_MAX = 15 m 以内)", q.sink, 9.0)
+	_expect("SINK_MAX は 15 m(2026-11-10。案 4。元は 6 m)", t.SINK_MAX, 15.0)
+	t.data[1 * t.STRIDE + 8] = 40.0
+	var q2: Dictionary = t.placement(_physics, 0.0, 1)
+	_expect("段差 40 m → 下へ延ばす量は、上限の 15 m", q2.sink, 15.0)
 
 
 func _test_collision() -> void:

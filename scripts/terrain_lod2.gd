@@ -11,6 +11,8 @@ extends RefCounted
 ## `INQUIRY-LICENSE.md` §6.5)。
 ## `class_name` は付けない(`--script` の検査で認識されないため)。
 
+## 個別調整 sink_m の上限(m)。
+const SINK_M_MAX := 40.0
 ## 箱の位置と合っているかの許容(m)。buildings.f32 を作り直すと、行がずれる。
 const TOLERANCE_M := 0.5
 
@@ -48,7 +50,16 @@ func load(dir: String, table) -> bool:
 			parts.append({"mesh": mesh, "texture": tex["color"], "glow": tex["glow"]})
 		if parts.is_empty():
 			continue
-		buildings.append({"row": int(b["row"]), "name": str(b.get("name", "")), "parts": parts})
+		var entry := {"row": int(b["row"]), "name": str(b.get("name", "")), "parts": parts}
+		if b.has("sink_m"):
+			if typeof(b["sink_m"]) == TYPE_FLOAT or typeof(b["sink_m"]) == TYPE_INT:
+				var raw := float(b["sink_m"])
+				entry["sink_m"] = clampf(raw, 0.0, SINK_M_MAX)                   # 個別調整: 底を下げる量(m)
+				if raw < 0.0 or raw > SINK_M_MAX:
+					push_warning("LOD2 の sink_m が範囲(0〜%d m)の外なので丸めた: %s = %s" % [int(SINK_M_MAX), str(b.get("name", "?")), str(raw)])
+			else:
+				push_warning("LOD2 の sink_m が数値でないので無視する(規則の値を使う): %s" % str(b.get("name", "?")))
+		buildings.append(entry)
 		rows[int(b["row"])] = true
 	return not buildings.is_empty()
 
@@ -141,10 +152,21 @@ func transform_of(physics: Node, center_deg: float, table, b: Dictionary) -> Tra
 	var o: int = int(b["row"]) * table.STRIDE
 	var tf: Transform3D = physics.surface_transform(center_deg + table.data[o + 1], table.data[o], table.data[o + 2])
 	# JP: 底を下げる量は、箱と同じ(フットプリント内の高さの差。箱の SINK_MIN〜SINK_MAX)。斜面で、低い側が浮かない
-	tf.origin -= tf.basis.y * sink_of(table, int(b["row"]))
+	# JP: 個別調整(lod2.json の sink_m。建物の本来の底に合わせるなど)があれば、それを使う。無ければ、箱と同じ規則
+	var sink: float = float(b["sink_m"]) if b.has("sink_m") else sink_of(table, int(b["row"]))
+	tf.origin -= tf.basis.y * sink
 	return tf
 
 
 ## 建物の底を床から下げる量(m)。箱と同じ規則(`terrain_buildings.gd` の placement の sink)。
 func sink_of(table, row: int) -> float:
 	return clampf(table.data[row * table.STRIDE + 8], table.SINK_MIN, table.SINK_MAX)
+
+
+## 差し替える建物(行 row)の、実際に底を下げる量(m)。個別調整(sink_m)があればそれ、無ければ箱と同じ規則。
+## 衝突・屋根の地面を、見える屋根(LOD2)に合わせるのに使う(`colony_props.gd`)。
+func sink_for(table, row: int) -> float:
+	for b in buildings:
+		if int(b["row"]) == row:
+			return float(b["sink_m"]) if b.has("sink_m") else sink_of(table, row)
+	return 0.0

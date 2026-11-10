@@ -65,6 +65,12 @@ func _building(row: int, a: float, width: float, positions: Array) -> Dictionary
 		"parts": [{"image": "", "positions": positions, "uvs": [0, 0, 1, 0, 0, 1], "indices": [0, 1, 2]}]}
 
 
+func _building_sink(row: int, a: float, width: float, positions: Array, sink) -> Dictionary:
+	var b := _building(row, a, width, positions)
+	b["sink_m"] = sink
+	return b
+
+
 func _test_synthetic() -> void:
 	print("\n[合成データ]")
 	var table = _table(PackedFloat32Array([
@@ -85,9 +91,27 @@ func _test_synthetic() -> void:
 	_expect("差し替える行", l.rows.has(1) and l.rows.size() == 1, true)
 	_expect("画像のない部品は、テクスチャ無し(ゲームは箱と同じ材質で描く)", l.buildings[0].parts[0].texture == null, true)
 	var tf: Transform3D = l.transform_of(_physics, 0.0, table, l.buildings[0])
-	_expect("置く位置 = 箱の底の中心の、箱と同じ量(段差 9 → 6 m)下", tf.origin.distance_to(_physics.surface_position(2.0, 500.0, 50.0 - 6.0)) < 0.01, true)
+	_expect("置く位置 = 箱の底の中心の、箱と同じ量(段差 9 m → SINK_MIN〜SINK_MAX に丸めて %.0f m)下" % minf(9.0, Buildings.SINK_MAX), tf.origin.distance_to(_physics.surface_position(2.0, 500.0, 50.0 - minf(9.0, Buildings.SINK_MAX))) < 0.01, true)
 	var box_tf: Transform3D = _physics.surface_transform(2.0, 500.0, 50.0)
 	_expect("向きは箱と同じ座標系(x = スピンワード、z = −軸方向)", tf.basis.is_equal_approx(box_tf.basis), true)
+	# 個別調整 sink_m: 上書き・範囲(0〜40 m)に丸める・数値でないものは無視(規則の値)
+	var adj := {"version": 1, "buildings": [
+		_building_sink(1, 500.0, 12.0, tri, 5.0),
+	]}
+	_write("lod2.json", JSON.stringify(adj))
+	var la = Lod2.new()
+	la.load(DIR, table)
+	_expect("sink_m = 5 は、そのまま使う(規則の値 6 m ではなく)", is_equal_approx(la.sink_for(table, 1), 5.0), true)
+	var tfa: Transform3D = la.transform_of(_physics, 0.0, table, la.buildings[0])
+	_expect("sink_m の位置: 床の 5 m 下", tfa.origin.distance_to(_physics.surface_position(2.0, 500.0, 50.0 - 5.0)) < 0.01, true)
+	_write("lod2.json", JSON.stringify({"version": 1, "buildings": [_building_sink(1, 500.0, 12.0, tri, 100.0)]}))
+	var lb = Lod2.new()
+	lb.load(DIR, table)
+	_expect("sink_m = 100 は、上限 40 m に丸める", is_equal_approx(lb.sink_for(table, 1), Lod2.SINK_M_MAX), true)
+	_write("lod2.json", JSON.stringify({"version": 1, "buildings": [_building_sink(1, 500.0, 12.0, tri, "abc")]}))
+	var lc = Lod2.new()
+	lc.load(DIR, table)
+	_expect("sink_m が数値でない → 無視して、規則の値(段差 9 → %.0f m)" % minf(9.0, Buildings.SINK_MAX), is_equal_approx(lc.sink_for(table, 1), minf(9.0, Buildings.SINK_MAX)), true)
 	_write("lod2.json", "壊れている")
 	_expect("壊れた JSON → false", Lod2.new().load(DIR, table), false)
 	_cleanup()

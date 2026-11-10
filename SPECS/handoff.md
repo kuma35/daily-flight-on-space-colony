@@ -14,7 +14,9 @@
 円筒案は、ゲームが読む `user://terrain/kurashiki/`・`toyohashi/` に**切り替え済み**(平面は `user://terrain_variants/` に残してある)。
 豊橋は、ユーザーの実機確認 OK(2026-11-10)。切り替え: `python3 -I tools/terrain_variant.py use <kurashiki|toyohashi> plane|cylinder`。足切りの例外(`--force-include`)を実装。建物の再評価
 (平面と円筒の数)・足切りを大きさだけにした場合の数は、`terrain-design.md` の「地形(起伏)の貼り付け方は、場所ごとに決める」。
-**ユーザー判断待ち**: 建物の足切りをどうするか(今の値 / 大きさだけ)。確認項目は `pending-checks.md` の 2026-11-10 の節。
+**斜面の建物: 案 4「めり込ませる」を試験実装済み(未コミット)。国芳館・誓願寺は個別調整(`cylinder_adj` に切り替え済み。ユーザーの確認待ち)**。
+豊橋の斜面の建物の簡易地図(ローカルの HTML。`slope_map.py`)を作った。
+**ユーザー判断待ち**: 案 4 でよいか。建物の足切りをどうするか(今の値 / 辺 10 m だけ)。確認項目は `pending-checks.md` の 2026-11-10 の節。
 未コミット(ツール・Godot・文書・検査)が溜まっている。
 
 **この日の調査と決定**(詳細は `terrain-godot.md` の「建物の足切りの例外と LOD2」):
