@@ -126,6 +126,19 @@ func _process(_delta: float) -> bool:
 	ui.set_airbrake_button(99)
 	_expect("範囲外は 6 に丸める", ui.airbrake_button, 6)
 	ui.set_airbrake_button(ui_button_before)
+	# 標的選択のボタン: 既定は 2、付け替えると 1 つだけ(キー R は残る)
+	var tgt_events := func() -> Array:
+		return InputMap.action_get_events(&"target_next").filter(func(e): return e is InputEventJoypadButton)
+	var tgt_before: int = ui.target_button
+	var tev: Array = tgt_events.call()
+	_expect("標的選択のボタンが 1 つ、既定(または保存値)の番号", [tev.size(), int(tev[0].button_index)], [1, tgt_before])
+	ui.set_target_button(5)
+	tev = tgt_events.call()
+	_expect("標的選択を 5 へ付け替えると 1 つだけ", [tev.size(), int(tev[0].button_index)], [1, 5])
+	ui.set_target_button(99)
+	_expect("範囲外は 6 に丸める", ui.target_button, 6)
+	_expect("キー R は残る", InputMap.action_get_events(&"target_next").any(func(e): return e is InputEventKey), true)
+	ui.set_target_button(tgt_before)
 
 	# HUD の単位: 既定は kt・ft、メニューで km/h・m に切り替え。範囲外は丸める。ラベルは主単位+括弧の中に別の単位
 	var units_before: int = ui.hud_units

@@ -13,9 +13,8 @@ const Collision = preload("res://scripts/colony_collision.gd")
 const GUN_RATE := 100.0
 const MUZZLE_SPEED := 1030.0
 const AMMO_MAX := 511
-## 弾 1 発のダメージ(%)と、ミサイル 1 発のダメージ(%)。自機が受けるときの値。調整する。
+## 自機のガン 1 発が標的に与えるダメージ(耐久に対する量)。調整する。敵機の弾・ミサイルが自機に与える量は GameSettings(enemy_gun_damage など)。
 const GUN_DAMAGE := 1.0
-const MISSILE_DAMAGE := 30.0
 ## 軌跡を調べる長さ(s)と刻み(s)。
 const TRACE_TIME := 2.5
 const TRACE_STEP := 0.05

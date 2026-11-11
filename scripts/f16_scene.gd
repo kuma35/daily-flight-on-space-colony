@@ -10,6 +10,8 @@ const Flight = preload("res://scripts/f16_flight.gd")
 const FCS = preload("res://scripts/f16_fcs.gd")
 const Race = preload("res://scripts/air_race.gd")
 const Weapons = preload("res://scripts/f16_weapons.gd")
+const Missile = preload("res://scripts/f16_missile.gd")
+const Radar = preload("res://scripts/f16_radar.gd")
 const Enemy = preload("res://scripts/enemy_f16.gd")
 const Visual = preload("res://scripts/aircraft_visual.gd")
 
@@ -60,6 +62,17 @@ const BLACKOUT_TIME := 0.4
 ## 曳光弾の描画: 色、尾の長さ(弾の速度 × この秒数 = 約 35 m)。
 const TRACER_COLOR := Color(1.0, 0.85, 0.35)
 const TRACER_TAIL := 0.03
+## ミサイルの描画: 軌跡(煙)の色。
+const MISSILE_TRAIL_COLOR := Color(0.92, 0.92, 0.92)
+## ミサイルの絵(見た目だけ。当たり判定は変えない): 実物の寸法(m)。倍率は GameSettings の missile_scale(既定 8)。
+const MISSILE_BODY := Vector3(0.25, 0.25, 3.0)
+## 煙は、発射した位置からこの距離(m)より先の分だけ描く(自機の目の前を覆わず、軌跡を目で追いやすいように)。
+const SMOKE_START_DIST := 200.0
+## 爆発(敵機の撃墜)の基準の半径(m)。倍率は GameSettings の explosion_scale。
+const EXPLOSION_RADIUS := 30.0
+## 煙の幅(m)の、先頭と末尾の値(に、GameSettings の smoke_scale を掛ける)。末尾は薄く消える。
+const SMOKE_WIDTH_HEAD := 0.5
+const SMOKE_WIDTH_TAIL := 1.6
 ## 敵機の当たり判定の半径(m。機体の全長の約半分)。被弾のフラッシュの強さ(1 回のダメージに比例。小さい連続の被弾でも赤くなる)。
 const ENEMY_RADIUS := 8.0
 const ENEMY_FLASH_MIN := 0.15
@@ -94,6 +107,11 @@ var _balloon_nodes: Array[MeshInstance3D] = []
 var _balloons_root: Node3D
 var _flash: ColorRect
 var _tracers: MeshInstance3D
+var missile                           # F16Missile(シーカー・発射・飛行)
+var _missile_held := false            # 発射のボタンを押し続けているか(押した瞬間だけ発射する)
+var _missile_trail: MeshInstance3D
+var _smoke_texture: ImageTexture
+var _missile_body: MeshInstance3D
 var enemy_model_path := Visual.DEFAULT_MODEL      # 敵機の外観のファイル。差し替えるときは、ここか user://models/ のファイルを変える(AircraftVisual)
 var _enemies: Array = []                           # EnemyF16(対戦モードのとき)
 var _enemies_root: Node3D
@@ -150,9 +168,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"target_next"):
 		weapons.select_next(flight.pos)
 	elif event.is_action_pressed(&"debug_hit_gun") and OS.is_debug_build():
-		take_damage(10.0 * Weapons.GUN_DAMAGE)
+		take_damage(_visual_scale("enemy_gun_damage"))
 	elif event.is_action_pressed(&"debug_hit_missile") and OS.is_debug_build():
-		take_damage(Weapons.MISSILE_DAMAGE)
+		take_damage(_visual_scale("enemy_missile_damage"))
 	elif event.is_action_pressed(&"menu_escape"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseButton and event.pressed:
@@ -232,6 +250,9 @@ func reset_to_start() -> void:
 	_flash.color.a = 0.0
 	if weapons == null:
 		weapons = Weapons.new()
+	if missile == null:
+		missile = Missile.new()
+	_missile_held = false
 	_setup_range(start)
 	var pos: Vector3 = ColonyPhysics.surface_position(start["angle"], start["axial"], start["altitude"])
 	var up: Vector3 = ColonyPhysics.up_at(pos)
@@ -271,6 +292,9 @@ func _physics_process(delta: float) -> void:
 	_prev_quat = flight.basis.get_rotation_quaternion()
 	if flight.crashed:
 		_crash_time += delta
+		missile.drop_seeker()
+		if missile.step(delta, weapons.targets, ColonyPhysics, flight.terrain, flight.colliders) > 0:     # 飛んでいるミサイルは、墜落中も進める(空中で止めない)
+			_refresh_balloons()
 		if _crash_time >= RESTART_DELAY:
 			reset_to_start()
 		return
@@ -297,7 +321,17 @@ func _physics_process(delta: float) -> void:
 		var broke: int = weapons.step(delta, InputActions.pressed(&"fire_gun"), flight.pos, flight.vel, nose, ColonyPhysics, flight.terrain, flight.colliders)
 		if broke > 0:
 			_refresh_balloons()
+		# ミサイル: シーカーの捕捉と、発射(押した瞬間だけ。ロックしているときだけ撃てる)
+		missile.update_seeker(delta, flight.pos, nose, weapons.targets, weapons.selected)
+		var want_missile: bool = InputActions.pressed(&"fire_missile")
+		if want_missile and not _missile_held:
+			missile.fire(flight.pos, flight.vel, nose)
+		_missile_held = want_missile
+	else:
+		missile.drop_seeker()
 	weapons.advance_bullets(delta, ColonyPhysics)
+	if missile.step(delta, weapons.targets, ColonyPhysics, flight.terrain, flight.colliders) > 0:
+		_refresh_balloons()
 	_step_enemies(delta)
 	if flight.crashed and flight.crash_reason == "ground":
 		_rest_on_ground()
@@ -332,6 +366,7 @@ func _process(delta: float) -> void:
 	_update_view()
 	_update_overlay(delta)
 	_update_tracers()
+	_update_missile_visual()
 
 
 ## 見回し。HAT(十字キーのボタン)とキー(A D S W)の入力を、視線の目標の角度にして、LOOK_RATE の速さで近づける。離すと正面に戻る。
@@ -382,11 +417,15 @@ func _update_view() -> void:
 	hud.stall_speed = _stall_speed(d, g)
 	hud.mode_text = "CRASH" if flight.crashed else "NAV"      # 理由は flight.crash_reason
 	hud.race_text = "RING %d/%d" % [race.passed, race.total()] if race != null else ""
-	var lines := PackedStringArray(["GUN %d DMG %d%%" % [weapons.ammo, mini(floori(damage), 100)]])
+	var lines := PackedStringArray(["GUN %d MSL %d DMG %d%%" % [weapons.ammo, missile.count, mini(floori(damage), 100)]])
 	if UiState.game_mode == UiState.GameMode.VERSUS:
-		lines.append("ENEMY %d/%d" % [weapons.alive_count(), weapons.targets.size()])
+		lines.append("ENEMY %d/%d" % [weapons.targets.size() - weapons.alive_count(), weapons.targets.size()])    # 撃墜数/全数(BALLOON と同じ)
 	elif not weapons.targets.is_empty():
 		lines.append("BALLOON %d/%d" % [weapons.targets.size() - weapons.alive_count(), weapons.targets.size()])
+	if missile.flying:
+		lines.append("MSL FLY" if missile.guided else "MSL LOST")
+	elif missile.result != "":
+		lines.append("MSL " + missile.result)
 	hud.extra_lines = lines
 	_update_sight_hud()
 
@@ -516,6 +555,7 @@ func _setup_range(start: Dictionary) -> void:
 	_enemies.clear()
 	weapons.targets.clear()
 	weapons.reset()
+	missile.reset()                       # 標的を作り直すので、飛んでいるミサイルと捕捉も消す
 	if UiState.game_mode == UiState.GameMode.VERSUS:
 		_spawn_enemies()
 		return
@@ -599,16 +639,148 @@ func _build_overlay() -> void:
 
 
 func _build_tracers() -> void:
-	_tracers = MeshInstance3D.new()
-	_tracers.mesh = ImmediateMesh.new()
+	_tracers = _make_line_node(TRACER_COLOR)
+	_missile_trail = _make_line_node(MISSILE_TRAIL_COLOR)
+	(_missile_trail.material_override as StandardMaterial3D).vertex_color_use_as_albedo = true
+	(_missile_trail.material_override as StandardMaterial3D).transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	(_missile_trail.material_override as StandardMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
+	(_missile_trail.material_override as StandardMaterial3D).albedo_texture = _make_smoke_texture()
+	_missile_body = _make_box_node(MISSILE_BODY, Color(0.95, 0.95, 0.95))
+
+
+## 煙の帯に貼る、まだらな半透明のテクスチャ(小さい。ノイズ × 帯の縁へ薄れる)。処理は起動時に 1 回だけ。
+func _make_smoke_texture() -> ImageTexture:
+	var noise := FastNoiseLite.new()
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = 0.07
+	noise.seed = 7
+	var w := 32
+	var h := 64
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y in h:
+		for x in w:
+			var u := (float(x) + 0.5) / float(w) * 2.0 - 1.0          # 帯の幅方向 -1〜1
+			var edge := clampf(1.0 - absf(u), 0.0, 1.0)
+			var n := noise.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
+			var a := clampf((n * 2.2 - 0.3) * sqrt(edge) * 1.5, 0.0, 1.0)
+			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
+	return ImageTexture.create_from_image(img)
+
+
+## 見た目だけの箱(陰影なし・影なし)。毎フレーム、位置・向き・大きさを置き直す。
+func _make_box_node(box_size: Vector3, color: Color) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	var box := BoxMesh.new()
+	box.size = box_size
+	node.mesh = box
 	var mat := StandardMaterial3D.new()
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = TRACER_COLOR
-	_tracers.material_override = mat
-	_tracers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_tracers.top_level = true
-	_tracers.extra_cull_margin = 16384.0          # 原点にある空のメッシュとして、視錐台の外に切られないように
-	add_child(_tracers)
+	mat.albedo_color = color
+	node.material_override = mat
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.top_level = true
+	node.visible = false
+	add_child(node)
+	return node
+
+
+## 設定値(GameSettings。無ければ既定)。見た目の倍率と、敵機のダメージに使う。
+func _visual_scale(key: String) -> float:
+	var gs := get_node_or_null("/root/GameSettings")
+	return float(gs.get_value(key)) if gs != null else float(GameSettings.ITEMS[key]["default"])
+
+
+## 線を毎フレーム描き直すためのノード(ImmediateMesh。影なし・陰影なし)。
+func _make_line_node(color: Color) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = ImmediateMesh.new()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = color
+	node.material_override = mat
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.top_level = true
+	node.extra_cull_margin = 16384.0              # 原点にある空のメッシュとして、視錐台の外に切られないように
+	add_child(node)
+	return node
+
+
+## 飛んでいるミサイルを描く(見た目だけ。2026-11-12 ユーザー: 小さくて見えない → 倍率つきの本体と、太い煙)。
+## 本体は箱(倍率 missile_scale。炎は描かない)、煙はカメラに向く半透明のまだら帯(幅が末尾へ太くなり、薄く消える。smoke_scale)。
+func _update_missile_visual() -> void:
+	var trail := _missile_trail.mesh as ImmediateMesh
+	trail.clear_surfaces()
+	_missile_body.visible = missile.flying
+	if not missile.flying:
+		return
+	var mvel: Vector3 = missile.vel
+	var mpos: Vector3 = missile.pos
+	var dir: Vector3 = mvel.normalized() if mvel.length() > 0.1 else Vector3.FORWARD
+	var up := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
+	var basis := Basis.looking_at(dir, up)
+	var k := _visual_scale("missile_scale")
+	_missile_body.global_transform = Transform3D(basis.scaled(Vector3.ONE * k), mpos)
+	var mtrail: PackedVector3Array = missile.trail
+	var n: int = mtrail.size()
+	if n < 1:
+		return
+	# 発射位置から SMOKE_START_DIST より先の点だけ使う(先頭 = ミサイル本体の位置まで)
+	var first := 0
+	while first < n and mtrail[first].distance_to(mtrail[0]) < SMOKE_START_DIST:
+		first += 1
+	var pts := PackedVector3Array()
+	for i in range(first, n):
+		pts.append(mtrail[i])
+	pts.append(mpos)
+	if first >= n or pts.size() < 2:
+		return
+	var w := _visual_scale("smoke_scale")
+	var cam := camera.global_position
+	trail.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+	for i in pts.size():
+		var p: Vector3 = pts[i]
+		var q: Vector3 = pts[i + 1] if i + 1 < pts.size() else p + dir
+		var seg := (q - p).normalized() if (q - p).length() > 0.001 else dir
+		var side: Vector3 = seg.cross(cam - p)
+		side = side.normalized() if side.length() > 0.001 else basis.x
+		var f := float(i) / float(pts.size() - 1)     # 0 = 末尾(古い)、1 = 先頭
+		var half := lerpf(SMOKE_WIDTH_TAIL, SMOKE_WIDTH_HEAD, f) * w * 0.5
+		var col := Color(1.0, 1.0, 1.0, lerpf(0.0, 1.0, sqrt(f)))
+		var v := float(i) * 0.6
+		trail.surface_set_color(col)
+		trail.surface_set_uv(Vector2(0.0, v))
+		trail.surface_add_vertex(p + side * half)
+		trail.surface_set_color(col)
+		trail.surface_set_uv(Vector2(1.0, v))
+		trail.surface_add_vertex(p - side * half)
+	trail.surface_end()
+
+
+## 敵機の撃墜の爆発(見た目だけ): 火の玉が膨らんで消え、煙の玉が少し遅れて大きく広がる。大きさは explosion_scale(既定 2 倍)。
+func _spawn_explosion(at: Vector3) -> void:
+	var k := _visual_scale("explosion_scale") * EXPLOSION_RADIUS
+	for spec in [[Color(1.0, 0.55, 0.15, 0.9), 1.0, 0.9], [Color(0.25, 0.25, 0.25, 0.6), 1.6, 2.2]]:
+		var node := MeshInstance3D.new()
+		var sphere := SphereMesh.new()
+		sphere.radius = 1.0
+		sphere.height = 2.0
+		sphere.radial_segments = 12
+		sphere.rings = 6
+		node.mesh = sphere
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.albedo_color = spec[0]
+		node.material_override = mat
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.top_level = true
+		add_child(node)
+		node.global_transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * k * 0.15), at)
+		var life: float = spec[2]
+		var tw := node.create_tween().set_parallel(true)
+		tw.tween_property(node, "scale", Vector3.ONE * k * float(spec[1]), life).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+		tw.tween_property(mat, "albedo_color:a", 0.0, life).set_ease(Tween.EASE_IN)
+		tw.chain().tween_callback(node.queue_free)
 
 
 ## 飛んでいる曳光弾を、尾を引く短い線として描く(曳光弾以外は描かない)。
@@ -650,10 +822,14 @@ func _update_sight_hud() -> void:
 	hud.ccip_on = false
 	hud.td_on = false
 	hud.marker_deg = PackedVector2Array()
+	hud.seeker_on = false
+	hud.seeker_state = 0
+	hud.radar_on = false
 	_color_balloons()
 	if flight.crashed:
 		return
 	var look := Vector2(look_yaw, -look_pitch)       # 視線が + 左・+ 上。機軸からの角度(+ 右・+ 上)での標的のずれは、視線の逆
+	_update_missile_hud(look)
 	if weapons.aim_serial != _aim_serial_seen:
 		_aim_serial_seen = weapons.aim_serial
 		_aim_body = flight.basis.inverse() * (weapons.aim_point - flight.pos)
@@ -686,6 +862,30 @@ func _update_sight_hud() -> void:
 		else:
 			var side := Vector2(c.x, c.y)
 			hud.td_deg = (side.normalized() if side.length() > 0.001 else Vector2(0.0, -1.0)) * 89.0       # 後ろ・真横: 枠の縁へ寄せる(真後ろは下)
+
+
+## ミサイルのシーカー(円と、追っている標的のひし形)と、レーダー画面を、HUD に渡す。標的があるモード(射撃練習・対戦)だけ出す。
+func _update_missile_hud(look: Vector2) -> void:
+	if weapons.targets.is_empty():
+		return
+	var nose: Vector3 = flight.to_world(Vector3.RIGHT, flight.basis)
+	hud.radar_on = true
+	hud.radar_range_m = Radar.SCOPE_RANGE
+	hud.radar_half_angle_deg = Radar.HALF_ANGLE
+	hud.radar_contacts = Radar.contacts(ColonyPhysics, flight.pos, nose, weapons.targets, weapons.selected, missile.seeker_target)
+	if missile.count <= 0:
+		return
+	hud.seeker_on = true
+	hud.seeker_center_deg = look                     # シーカーの円錐は機首の向き。首を振ったら、景色の中の機首の向きに重ねる
+	hud.seeker_radius_deg = Missile.SEEKER_HALF_ANGLE
+	hud.seeker_state = missile.seeker
+	hud.seeker_ready = missile.can_fire()
+	if missile.seeker_target >= 0 and missile.seeker_target < weapons.targets.size():
+		var c: Vector3 = flight.basis.inverse() * (weapons.targets[missile.seeker_target]["pos"] - flight.pos)
+		if c.z < -1.0:
+			hud.seeker_deg = Vector2(rad_to_deg(atan2(c.x, -c.z)), rad_to_deg(atan2(c.y, -c.z))) + look
+		else:
+			hud.seeker_state = 0
 
 
 # --- 敵機(対戦モード) ------------------------------------------------------
@@ -741,13 +941,15 @@ func _step_enemies(delta: float) -> void:
 		if not e.alive:
 			t["alive"] = false
 			if e.visual != null:
+				if e.visual.visible:
+					_spawn_explosion(e.flight.pos)       # 撃墜・墜落した最初の 1 回
 				e.visual.visible = false
 			continue
 		if (_enemy_tick + i) % ENEMY_STEP_EVERY != 0:
 			continue                       # この機は、今回は回さない(次の回で、dt を倍にして進める)
 		var dmg: float = e.step(delta * float(ENEMY_STEP_EVERY), flight.pos)
 		if dmg > 0.0 and not flight.crashed:
-			take_damage(dmg)
+			take_damage(dmg / Weapons.GUN_DAMAGE * _visual_scale("enemy_gun_damage"))     # dmg / GUN_DAMAGE = このステップの命中数の期待値
 		e.last_step_frame = Engine.get_physics_frames()
 		var step_dt: float = delta * float(ENEMY_STEP_EVERY)
 		if t["vel"] != Vector3.ZERO:

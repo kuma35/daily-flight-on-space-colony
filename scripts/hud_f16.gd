@@ -82,6 +82,22 @@ const MS_TO_KMH := 3.6
 @export var td_closure_ms := 0.0
 ## 選んでいない、ほかの標的(敵機)の、機軸からの角度(度)。小さいひし形で描く。画面の外・後ろのものは、枠の縁に矢印で向きを示す。
 @export var marker_deg := PackedVector2Array()
+## ミサイルのシーカー: 円(捕捉できる範囲。中心 seeker_center_deg・半径 seeker_radius_deg。度)と、追っている標的のひし形(seeker_deg)。
+## seeker_state: 0 = 捕捉なし、1 = 追っている(ひし形が点滅)、2 = ロック(ひし形が点灯し、円の下に LOCK)。
+## seeker_ready = 今、発射できる(ロックしていて、前の発が飛んでいない)。false のロックは、LOCK の文字を出さない。
+@export var seeker_on := false
+@export var seeker_center_deg := Vector2.ZERO
+@export var seeker_radius_deg := 10.0
+@export var seeker_state := 0
+@export var seeker_deg := Vector2.ZERO
+@export var seeker_ready := false
+## レーダー画面(平面表示。自機が中心、機首が上): 点の一覧(x = 右、y = 前。m。z = 種類: 0 探知、1 選択中、2 シーカーが追っている)、
+## 画面の半径が表す距離(m)、探知する範囲の半角(度。扇の線を描く)。radar_corner: 0 = 画面の右下、1 = 左下。
+@export var radar_on := false
+@export var radar_contacts := PackedVector3Array()
+@export var radar_range_m := 10000.0
+@export var radar_half_angle_deg := 60.0
+@export_range(0, 1) var radar_corner := 0
 ## スロットルの位置(0〜1)。パーセントで表示する。
 @export_range(0.0, 1.0) var throttle := 0.0
 
@@ -159,6 +175,8 @@ func _draw() -> void:
 	_draw_ccip()
 	_draw_markers()
 	_draw_td_box()
+	_draw_seeker()
+	_draw_radar()
 	_draw_speed_tape()
 	_draw_altitude_tape()
 	_draw_heading_tape()
@@ -291,6 +309,64 @@ func _draw_td_box() -> void:
 	var vc := td_closure_ms * (MS_TO_KT if imperial else MS_TO_KMH)
 	_text(p + Vector2(0, h + _fs * 0.9), "R " + range_text(td_range_m), HORIZONTAL_ALIGNMENT_CENTER)
 	_text(p + Vector2(0, h + _fs * 2.1), "Vc %d" % roundi(vc), HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## ミサイルのシーカー。円 = 捕捉できる範囲(機首のまわり)。追っている標的に、ひし形(ロックの前は点滅)。ロックして撃てるとき、円の下に LOCK。
+func _draw_seeker() -> void:
+	if not seeker_on:
+		return
+	var inner := _rect.grow(-_s * 0.06)
+	var c := _bore + Vector2(_project(clampf(seeker_center_deg.x, -85.0, 85.0)), -_project(clampf(seeker_center_deg.y, -85.0, 85.0)))
+	var r := _project(seeker_radius_deg)
+	if inner.has_point(c):
+		draw_arc(c, r, 0.0, TAU, 48, Color(hud_color, hud_color.a * 0.55), _lw, true)
+		if seeker_state == 2 and seeker_ready:
+			_text(c + Vector2(0, r + _fs * 0.9), "LOCK", HORIZONTAL_ALIGNMENT_CENTER)
+	if seeker_state == 0:
+		return
+	if seeker_state == 1 and (Time.get_ticks_msec() / 125) % 2 == 0:
+		return                                   # 追っている間は、4 Hz で点滅
+	var p := _bore + Vector2(_project(clampf(seeker_deg.x, -85.0, 85.0)), -_project(clampf(seeker_deg.y, -85.0, 85.0)))
+	if not inner.has_point(p):
+		return
+	var d := _s * 0.05
+	draw_polyline(PackedVector2Array([p + Vector2(0, -d), p + Vector2(d, 0), p + Vector2(0, d), p + Vector2(-d, 0), p + Vector2(0, -d)]), hud_color, _lw, true)
+
+
+## レーダー画面(アーケード風の平面表示)。画面の隅(HUD の枠の外)に置く。円の外の点は、縁に寄せる。
+func _draw_radar() -> void:
+	if not radar_on:
+		return
+	var r := minf(size.x, size.y) * 0.11
+	var margin := r * 0.25
+	var c := Vector2(size.x - r - margin if radar_corner == 0 else r + margin, size.y - r - margin)
+	var dim := Color(hud_color, hud_color.a * 0.5)
+	draw_circle(c, r, Color(0.0, 0.0, 0.0, 0.35))
+	draw_arc(c, r, 0.0, TAU, 48, hud_color, _lw, true)
+	draw_arc(c, r * 0.5, 0.0, TAU, 32, dim, 1.0, true)
+	# 探知する範囲(前方の扇)の線
+	for side in [-1.0, 1.0]:
+		draw_line(c, c + Vector2(0, -r).rotated(deg_to_rad(radar_half_angle_deg) * side), dim, 1.0, true)
+	# 自機(上向きの三角)
+	var a := r * 0.07
+	draw_colored_polygon(PackedVector2Array([c + Vector2(0, -a * 1.4), c + Vector2(a, a), c + Vector2(-a, a)]), hud_color)
+	var h := maxf(2.5, r * 0.045)
+	for k in radar_contacts:
+		var v := Vector2(k.x, -k.y) / maxf(radar_range_m, 1.0) * r
+		if v.length() > r - h:
+			v = v.normalized() * (r - h)
+		var p := c + v
+		var outside: bool = k.z >= 10.0          # 探知する範囲(扇)の外(後方など)。位置だけ、薄い空き四角で出す
+		var kind: float = k.z - (10.0 if outside else 0.0)
+		if outside:
+			draw_rect(Rect2(p - Vector2(h, h), Vector2(h, h) * 2.0), dim, false, 1.0)
+			continue
+		if kind >= 1.5:
+			draw_polyline(PackedVector2Array([p + Vector2(0, -h * 2.0), p + Vector2(h * 2.0, 0), p + Vector2(0, h * 2.0), p + Vector2(-h * 2.0, 0), p + Vector2(0, -h * 2.0)]), hud_color, _lw, true)
+		elif kind >= 0.5:
+			draw_rect(Rect2(p - Vector2(h, h) * 1.8, Vector2(h, h) * 3.6), hud_color, false, _lw)
+		draw_rect(Rect2(p - Vector2(h, h), Vector2(h, h) * 2.0), hud_color, true)
+	_text(c + Vector2(0, -r - _fs * 0.8), range_text(radar_range_m), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 # --- テープ -----------------------------------------------------------------

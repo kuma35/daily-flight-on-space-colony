@@ -4,9 +4,9 @@ extends SceneTree
 ##   godot4 --headless --path . --script res://tools/checks/versus_check.gd
 ##
 ## 確かめること:
-##  1. 対戦モードで、陸のセクタごとに敵機が 1 機。HUD に ENEMY 3/3。通常飛行では敵機は無い
+##  1. 対戦モードで、陸のセクタごとに敵機が 1 機。HUD に ENEMY 0/3。通常飛行では敵機は無い
 ##  2. 外観: ファイルが無ければ仮の形(読めなかったことが分かる)。ファイルがあれば読み、全長 15.06 m に合う
-##  3. 敵機は標的(自機のガンで当たる)で、動いていて、壊れた敵機は消えて ENEMY が減る
+##  3. 敵機は標的(自機のガンで当たる)で、動いていて、壊れた敵機は消えて ENEMY(撃墜数)が増える
 ##  4. 敵機の弾で、自機のダメージが増える
 ##  5. 差し替え: 別のファイルを指定すると、そのモデルが使われる(コードは変えない)
 
@@ -81,7 +81,7 @@ func _test_scene() -> void:
 	_expect("標的にも 3 つ", scene.weapons.targets.size(), 3)
 	_expect("外観は仮の形(ファイルを指定していないため)", scene.enemy_model_loaded, false)
 	scene._update_view()
-	_expect("HUD: ENEMY 3/3", scene.hud.extra_lines[1], "ENEMY 3/3")
+	_expect("HUD: ENEMY 0/3", scene.hud.extra_lines[1], "ENEMY 0/3")
 	scene._physics_process(DT)
 	scene._update_view()
 	_expect("対戦では、一番近い敵機を自動で選ぶ(TD ボックス)", [scene.weapons.selected >= 0, scene.hud.td_on], [true, true])
@@ -105,7 +105,7 @@ func _test_scene() -> void:
 	scene._physics_process(DT)
 	_expect("壊れた敵機は消える", [scene._enemies[1].alive, scene._enemies[1].visual.visible], [false, false])
 	scene._update_view()
-	_expect("HUD: ENEMY 2/3", scene.hud.extra_lines[1], "ENEMY 2/3")
+	_expect("HUD: ENEMY 1/3", scene.hud.extra_lines[1], "ENEMY 1/3")
 	# 敵機の弾: 自機を敵機 0 の前方 600 m に置いて、数秒飛ぶ。ダメージが増える
 	scene.reset_to_start()
 	var e = scene._enemies[0]

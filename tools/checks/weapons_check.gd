@@ -243,7 +243,7 @@ func _test_scene() -> void:
 	_expect("バルーンは 12 個", scene.weapons.targets.size(), 12)
 	scene._update_view()
 	var lines: PackedStringArray = scene.hud.extra_lines
-	_expect("HUD: GUN 511 DMG 0% / BALLOON 0/12", lines, PackedStringArray(["GUN 511 DMG 0%", "BALLOON 0/12"]))
+	_expect("HUD: GUN 511 MSL 6 DMG 0% / BALLOON 0/12", lines, PackedStringArray(["GUN 511 MSL 6 DMG 0%", "BALLOON 0/12"]))
 	# 先頭のバルーンを壊す
 	scene.weapons.targets[0]["alive"] = false
 	scene._refresh_balloons()

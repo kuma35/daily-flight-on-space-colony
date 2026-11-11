@@ -36,7 +36,7 @@ const BINDINGS := {
 	&"fire_missile": [KEY_SHIFT],
 	# 標的を近い順に 1 つずつ送って選ぶ(F-16 のターゲット選択。TD ボックスが移る)
 	&"target_next": [KEY_R],
-	# 開発用: 被弾のダメージ表示を試す(F9 = 銃弾 10 発ぶん = 10 %、F10 = ミサイル 1 発ぶん = 30 %)。敵機が入るまでの代わり
+	# 開発用: 被弾のダメージ表示を試す(F9 = 敵機のガン 1 発ぶん(設定 enemy_gun_damage。既定 3 %)、F10 = 敵機のミサイル 1 発ぶん(enemy_missile_damage。既定 30 %))。敵機が入るまでの代わり
 	&"debug_hit_gun": [KEY_F9],
 	&"debug_hit_missile": [KEY_F10],
 	# エアブレーキ: 押している間だけ ON(開度は固定)(ジョイスティックのボタンは既定 JOY_BUTTON_AIRBRAKE、メニューで変更)
@@ -142,6 +142,7 @@ func register() -> void:
 		hat.button_index = JOY_LOOK_BUTTONS[action]
 		InputMap.action_add_event(action, hat)
 	set_airbrake_button(airbrake_button)
+	set_target_button(target_button)
 	for action in JOY_BINDINGS:
 		if InputMap.has_action(action):
 			InputMap.erase_action(action)
@@ -155,12 +156,29 @@ func register() -> void:
 
 ## 今のエアブレーキのボタン番号。
 var airbrake_button := JOY_BUTTON_AIRBRAKE
+## 今の標的選択(target_next)のボタン番号。既定は JOY_BUTTONS の値(Cyborg V.1 では 2 = 刻印3)。
+var target_button: int = JOY_BUTTONS[&"target_next"]
 
 
 ## エアブレーキ(押している間だけ ON)のジョイスティックのボタンを付け替える(キーの割り当ては変えない)。
 func set_airbrake_button(index: int) -> void:
 	airbrake_button = index
 	var action := &"airbrake"
+	if not InputMap.has_action(action):
+		return
+	for event in InputMap.action_get_events(action):
+		if event is InputEventJoypadButton:
+			InputMap.action_erase_event(action, event)
+	var button := InputEventJoypadButton.new()
+	button.device = JOY_DEVICE
+	button.button_index = index as JoyButton
+	InputMap.action_add_event(action, button)
+
+
+## 標的選択(target_next)のジョイスティックのボタンを付け替える(キー R の割り当ては変えない)。
+func set_target_button(index: int) -> void:
+	target_button = index
+	var action := &"target_next"
 	if not InputMap.has_action(action):
 		return
 	for event in InputMap.action_get_events(action):

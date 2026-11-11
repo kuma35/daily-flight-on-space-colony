@@ -124,6 +124,19 @@ min_value = 0.0
 max_value = 6.0
 value = 4.0
 
+[node name="TargetRow" type="HBoxContainer" parent="Panel/Margin/Items"]
+
+[node name="TargetLabel" type="Label" parent="Panel/Margin/Items/TargetRow"]
+layout_mode = 2
+text = "標的選択のボタン"
+
+[node name="TargetSpin" type="SpinBox" parent="Panel/Margin/Items/TargetRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+min_value = 0.0
+max_value = 6.0
+value = 2.0
+
 [node name="Separator" type="HSeparator" parent="Panel/Margin/Items"]
 
 [node name="ResetButton" type="Button" parent="Panel/Margin/Items"]

@@ -18,6 +18,7 @@ extends CanvasLayer
 @onready var hud_color_option: OptionButton = $Panel/Margin/Items/HudColorRow/HudColorOption
 @onready var hud_units_option: OptionButton = $Panel/Margin/Items/HudUnitsRow/HudUnitsOption
 @onready var airbrake_spin: SpinBox = $Panel/Margin/Items/AirbrakeRow/AirbrakeSpin
+@onready var target_spin: SpinBox = $Panel/Margin/Items/TargetRow/TargetSpin
 @onready var reset_button: Button = $Panel/Margin/Items/ResetButton
 @onready var quit_button: Button = $Panel/Margin/Items/QuitButton
 
@@ -38,6 +39,8 @@ func _ready() -> void:
 	hud_units_option.item_selected.connect(UiState.set_hud_units)
 	airbrake_spin.tooltip_text = "0 はガン、1 はミサイル、2 は標的の選択のボタン。0〜2 にすると、同時にエアブレーキも開く"
 	airbrake_spin.value_changed.connect(func(v: float) -> void: UiState.set_airbrake_button(int(v)))
+	target_spin.tooltip_text = "標的を次へ送るボタン(キー R と同じ)。Cyborg V.1 の既定は 2(刻印3)。0 はガン、1 はミサイルのボタンと重なる(重なると、撃つたびに標的も変わる)"
+	target_spin.value_changed.connect(func(v: float) -> void: UiState.set_target_button(int(v)))
 	reset_button.pressed.connect(_on_reset)
 	quit_button.pressed.connect(_on_quit)
 	UiState.changed.connect(_apply)
@@ -51,6 +54,7 @@ func _ready() -> void:
 	hud_color_option.select(UiState.hud_color_preset)
 	hud_units_option.select(UiState.hud_units)
 	airbrake_spin.set_value_no_signal(UiState.airbrake_button)
+	target_spin.set_value_no_signal(UiState.target_button)
 	_apply()
 	_set_open(false)
 
