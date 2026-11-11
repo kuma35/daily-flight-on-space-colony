@@ -11,7 +11,7 @@ Artifact などへ載せない(`lod2_map.py` と同じ)。
     python3 -I tools/plateau/slope_map.py <建物 GML のフォルダ> <bldg_to_strip の出力> <出力の HTML> --land toyohashi --center-deg 240 [--min-spread 2]
         [--strip <帯のフォルダ> --region <地域格子のフォルダ>]
   --strip と --region を付けると、地図に**3 つの切り出し片の範囲を、枠(片 0・片 1・片 2)で書き込む**(2026-11-10。ユーザー要望)。
-  片 = 幅 3 km × 南北 10 km(帯の meta.json の `pieces`。床は、中心線から弧 ±1571 m = 幅 3.14 km まで使うので、枠より少し広く写る)。
+  片 = 幅 `piece_width_m`(新しい帯は 3.14 km、古い帯は 3 km)× 南北 10 km(帯の meta.json の `pieces`)。床は、中心線から弧 ±1571 m = 幅 3.14 km まで使う。
 """
 import glob
 import json
@@ -61,7 +61,7 @@ const polys = {};
 // 切り出し片の範囲(枠)。片 0 = 軸方向の始め(北側)
 (DATA.pieces || []).forEach((p, i) => {
   const r = L.rectangle(p.bounds, {color: ["#08f", "#0c6", "#c0c"][i % 3], weight: 3, fill: false, dashArray: "8 6"}).addTo(map);
-  r.bindTooltip("片 " + i + "(幅 3 km × 南北 10 km。軸方向 " + (i * 10 - 15) + "〜" + (i * 10 - 5) + " km)", {sticky: true});
+  r.bindTooltip("片 " + i + "(幅 " + (DATA.piece_width / 1000).toFixed(2) + " km × 南北 10 km。軸方向 " + (i * 10 - 15) + "〜" + (i * 10 - 5) + " km)", {sticky: true});
   L.marker([p.bounds[1][0], (p.bounds[0][1] + p.bounds[1][1]) / 2], {interactive: false, icon: L.divIcon({className: "", html: '<span class="lab" style="border-color:' + ["#08f", "#0c6", "#c0c"][i % 3] + '">片 ' + i + "</span>", iconSize: [0, 0]})}).addTo(map);
 });
 DATA.items.forEach(b => {
@@ -148,7 +148,7 @@ def main():
             pieces.append({"bounds": [sw, ne]})
             lats += [sw[0], ne[0]]
             lons += [sw[1], ne[1]]
-    data = {"items": items, "center": center, "pieces": pieces, "bounds": [[min(lats), min(lons)], [max(lats), max(lons)]]}
+    data = {"items": items, "center": center, "pieces": pieces, "piece_width": (sm["piece_width_m"] if opts["--strip"] and opts["--region"] else 3000.0), "bounds": [[min(lats), min(lons)], [max(lats), max(lons)]]}
     page = (PAGE.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/"))
             .replace("__LAND__", land).replace("__MIN__", "%g" % min_spread))
     with open(out, "w", encoding="utf-8") as f:

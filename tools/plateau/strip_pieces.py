@@ -1,13 +1,15 @@
-"""Cut three 3 km x 10 km pieces from the east of a regional height grid and join them into one strip.
+"""Cut three 3.14 km x 10 km pieces from the east of a regional height grid and join them into one strip.
 
-JP: 地域格子(`dem_mosaic.py` の出力)から、東の端から幅 3 km の片を 3 つ(東 → 西の順)切り出し、
-片ごとにコロニーの内壁へ写して、軸方向に 30 km(片 1 つ = 10 km)つなぐ(都市部の倉敷・田園の豊橋用。
+JP: 地域格子(`dem_mosaic.py` の出力)から、東の端から幅 3.14 km の片を 3 つ(東 → 西の順)切り出し、
+片ごとにコロニーの内壁へ写して、軸方向に 30 km(片 1 つ = 10 km)つなぐ(都市部の倉敷・豊橋用。
 決定は `SPECS/terrain-design.md` の「D1」の★3)。奥多摩のような 1 本の帯は `strip_cut.py`。
 
-  片: 幅 3 km(帯の幅の弧 60° ≒ 3.14 km に収まる)x 南北 10 km。引き伸ばさない(縮尺 1:1)。
-      **実効の幅は 3 km より広い**: 地形が床より低い所(平野)では、床の端(θ = ±30°)が、中心から約 ±(R − z)·tan30° ≒ ±1732 m の
+  片: 幅 3.14 km(= 帯の幅の弧 60° = R·π/3 = 3141.6 m。**2026-11-11 に 3 km から変更**。ユーザー指示。**それ以前に作ったデータは 3 km のまま**で、
+      meta.json の `piece_width_m` を読むので、そのまま使える。作り直すときから 3.14 km)x 南北 10 km。引き伸ばさない(縮尺 1:1)。
+      円筒(cylinder)の写像では、床は中心線から弧 ±1571 m まで使うので、幅 3.14 km でちょうど収まる。
+      平面(plane)の写像の**実効の幅は、より広い**: 地形が床より低い所(平野)では、床の端(θ = ±30°)が、中心から約 ±(R − z)·tan30° ≒ ±1732 m の
       地形に当たる。隣の片と約 230 m ずつ重なって写る(害は無い。同じ地面が 2 つの片に出る)。
-      片 p(0 = 最も東)の東の縁 = 東端 − 3 km x p。南北 10 km の窓は、片ごとに、被覆(地形のある範囲)が最も多い所を探す。
+      片 p(0 = 最も東)の東の縁 = 東端 − 片の幅 x p。南北 10 km の窓は、片ごとに、被覆(地形のある範囲)が最も多い所を探す。
   向き: 軸方向 = 南向き(bearing 180°)。帯の進行方向の右 = スピンワード = 西。鏡像にならない(回転だけ)。
       片 0(最も東)が軸方向の始め(x = −15 km。北側の端)、片 2 が終わり(x = +15 km)。「東から西への順を北から南へ並べる」。
   接続: 片のつなぎ目は、整合させない(高さが飛ぶ所は、メッシュで急な面になる。決定済み)。
@@ -45,7 +47,7 @@ from strip_cut import (FLAG_COVERED, FLAG_CUT, LENGTH, MIN_ISLAND_CELLS, R, SECT
                        drop_small_islands, preview_image)
 
 PIECES = 3
-PIECE_WIDTH = 3000.0                  # 片の幅(m)
+PIECE_WIDTH = math.pi * R / 3         # 片の幅(m)= 床の幅(弧 60°)= 3141.59 m。2026-11-11 に 3000 m から変更(ユーザー指示)
 PIECE_LENGTH = LENGTH / PIECES        # 片の長さ(南北、m)
 BEARING = 180.0                       # 軸方向 = 南
 
@@ -91,7 +93,7 @@ def choose_pieces(cover, cell, east_km=None, y_top_km=None):
             continue
         best.append((float(np.mean([r[1] for r in res])), xe, res))
     if not best:
-        raise SystemExit("3 つの片(幅 3 km x 3)を切り出せる範囲が、格子に無い")
+        raise SystemExit("3 つの片(幅 3.14 km x 3)を切り出せる範囲が、格子に無い")
     top_score = max(b[0] for b in best)
     pick = next(b for b in best if b[0] >= top_score - 0.03)            # cands は東から西の順なので、最も東
     score, xe, res = pick
@@ -108,15 +110,16 @@ def choose_pieces(cover, cell, east_km=None, y_top_km=None):
     return pieces, float(score)
 
 
-def build(hrel, cover, pieces, cell, k_shift, na_piece, nt, return_hits=False, terrain_mapping="plane"):
+def build(hrel, cover, pieces, cell, k_shift, na_piece, nt, return_hits=False, terrain_mapping="plane", piece_width=None):
     """Cut every piece and join them along the axis. Return (height, flags).
 
     JP: 片ごとに `cut_strip`(bearing 180°、1 片 = 10 km)で切り出し、軸方向につなぐ(片 0 が x = −15 km から)。
     """
     heights, flagss, hxs, hys = [], [], [], []
+    piece_width = PIECE_WIDTH if piece_width is None else piece_width      # 古い帯(3 km)を作り直す・写真を焼き直すときは、meta の piece_width_m を渡す
     wc = np.zeros(hrel.shape, np.uint8)                                 # 水部モデルは無い
     for pc in pieces:
-        lx = pc["piece_east"] - PIECE_WIDTH / 2                         # 片の中心(東、m)
+        lx = pc["piece_east"] - piece_width / 2                         # 片の中心(東、m)
         ly = pc["y_top"] - PIECE_LENGTH / 2                             # 片の中心(北、m)
         res = cut_strip(hrel, cover, wc, lx, ly, BEARING, cell, na_piece, nt, k_shift=k_shift, length=PIECE_LENGTH, return_hits=return_hits,
                         terrain_mapping=terrain_mapping)
@@ -147,11 +150,11 @@ def self_test():
     cover[:300, :] = False                         # 南の 3 km は地形なし
     pcs, score = choose_pieces(cover, cell)
     check("東の縁は、被覆のある所(約 11 km)で、3 片とも北側の窓(被覆 100%)", abs(pcs[0]["piece_east"] - 11000.0) <= 200.0 and all(p["coverage"] > 0.99 for p in pcs))
-    check("片 1・2 の東の縁は、3 km ずつ西", abs(pcs[1]["piece_east"] - (pcs[0]["piece_east"] - 3000.0)) < 1e-6 and abs(pcs[2]["piece_east"] - (pcs[0]["piece_east"] - 6000.0)) < 1e-6)
+    check("片 1・2 の東の縁は、片の幅(3.14 km)ずつ西", abs(pcs[1]["piece_east"] - (pcs[0]["piece_east"] - PIECE_WIDTH)) < 1e-6 and abs(pcs[2]["piece_east"] - (pcs[0]["piece_east"] - 2 * PIECE_WIDTH)) < 1e-6)
     check("北端は、格子の北端(15 km)", all(abs(p["y_top"] - 15000.0) < 1e-6 for p in pcs))
     hrel = np.zeros((rows, cols), np.float32)
     # 片 0 の中心の真西に、高さ 600 m の丘(軸の真下)を置く: 片 0 の中心 = (東 pe - 1.5 km, 北 y_top - 5 km)
-    cx0 = pcs[0]["piece_east"] - 1500.0
+    cx0 = pcs[0]["piece_east"] - PIECE_WIDTH / 2                    # 片 0 の中心線(幅 3.14 km)
     cy0 = pcs[0]["y_top"] - 5000.0
     yy, xx = np.mgrid[0:rows, 0:cols]
     hill = 600.0 * np.exp(-(((xx + 0.5) * cell - cx0) ** 2 + ((yy + 0.5) * cell - cy0) ** 2) / (2 * 150.0 ** 2))
@@ -167,7 +170,7 @@ def self_test():
     check("平らな所は、床に切り抜かれて被覆(covered + cut)", bool(((flags[100, 100] & FLAG_COVERED) > 0) and ((flags[100, 100] & FLAG_CUT) > 0)))
     # 向き(鏡像・南北反転の検出): 片 1 の中心から、北へ 1 km・西へ 800 m に丘を置く。軸方向 = 南なので a = −1000 m(北は軸方向の手前)、
     # 右 = 西 = スピンワード(θ > 0)なので θ > 0。片 1 の中心の軸方向 = 0
-    cx1 = pcs[1]["piece_east"] - 1500.0
+    cx1 = pcs[1]["piece_east"] - PIECE_WIDTH / 2
     cy1 = pcs[1]["y_top"] - 5000.0
     hill2 = 500.0 * np.exp(-(((xx + 0.5) * cell - (cx1 - 800.0)) ** 2 + ((yy + 0.5) * cell - (cy1 + 1000.0)) ** 2) / (2 * 100.0 ** 2))
     height2, _ = build(hill2.astype(np.float32), cover, pcs, cell, 0.0, na_piece, nt)
@@ -292,7 +295,7 @@ def main():
         "bearing_deg": BEARING, "k_m": k_shift, "zero_elevation_m": zero,
         "terrain_mapping": terrain_mapping,
         "pieces": pieces, "piece_width_m": PIECE_WIDTH, "piece_length_m": PIECE_LENGTH,
-        "mapping": "3 km x 10 km の片を 3 つ(東の端から、東 → 西)、片ごとに strip_cut.py と同じ写像(軸方向 = 南、右 = 西 = スピンワード)で内壁へ写し、"
+        "mapping": "3.14 km x 10 km の片を 3 つ(東の端から、東 → 西)、片ごとに strip_cut.py と同じ写像(軸方向 = 南、右 = 西 = スピンワード)で内壁へ写し、"
                    "軸方向(x = -15 km から)へつなぐ。つなぎ目は整合させない。地形がある範囲の外は、h' = 0、covered = 0(今の床のまま)",
         "stats": stats, "source_grid": os.path.abspath(grid_dir),
         "retrieved": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),

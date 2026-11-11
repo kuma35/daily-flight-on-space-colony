@@ -34,6 +34,7 @@ const RAILING_HEIGHT := 1.2
 const RAILING_THICKNESS := 0.35
 
 const Collision = preload("res://scripts/colony_collision.gd")
+const LoadTimer = preload("res://scripts/load_timer.gd")
 const TerrainBuildingsScript = preload("res://scripts/terrain_buildings.gd")
 const BuildingGroundScript = preload("res://scripts/building_ground.gd")
 const TerrainLod2Script = preload("res://scripts/terrain_lod2.gd")
@@ -52,6 +53,10 @@ var skip_index := -1
 var _terrain_building_material: StandardMaterial3D
 ## LOD2 の建物(`terrain_lod2.gd`)。_lod2_nodes = 詳細版のメッシュの親ノード、_lod2_box_nodes = その建物を箱で描くノード(切り替えで、どちらか一方だけ見せる)、
 ## _lod2_materials = 詳細版の材質(夜の発光を掛ける)。
+var _lod2_sizes := {}                  # LOD2 の進捗の割り当て用(地形ごとの lod2.json の大きさ)
+var _lod2_sizes_known := false
+var _lod2_total := 0.0
+var _lod2_done := 0.0
 var _lod2_nodes: Array = []
 var _lod2_box_nodes: Array = []
 var _lod2_materials: Array = []
@@ -71,13 +76,18 @@ var _ground = null                      # 建物の屋根(building_ground.gd)。
 
 
 func _ready() -> void:
+	LoadTimer.mark("(ColonyProps の前まで)")
+	LoadTimer.progress("建物・道を作成中…", 0.34)
 	_make_materials()
 	_build_roads()
 	_build_bridges()
 	if not _is_terrain_sector(0):         # JP: 部屋のあるセクタ 0 が地形(倉敷)のときは、家・住宅地を作らない(地形の建物に置き換わる)
 		_build_home()
 		_build_district()
+	LoadTimer.mark("ColonyProps: 道・橋・家")
 	_build_terrain_buildings()
+	LoadTimer.mark("ColonyProps: 地形の建物(箱・LOD2)")
+	LoadTimer.progress("描画の準備中…", 0.94)
 
 
 func _exit_tree() -> void:
@@ -239,8 +249,15 @@ func _build_field_buildings(root: Node3D, field) -> void:
 	var center_deg: float = field.center_deg()
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3.ONE
+	LoadTimer.mark("  地形の建物(%s): 表の読み込み" % field.dir.get_file())
 	var lod2 = TerrainLod2Script.new()
-	lod2.load(field.dir.path_join("lod2"), table)
+	# JP: 進捗(読み込み中の表示)。LOD2 の読み込みの全体を、地形ごとの lod2.json の大きさで按分して、進捗バーの 0.35〜0.93 に割り当てる
+	var lod2_file: String = field.dir.path_join("lod2/lod2.json")
+	var share: Vector2 = _lod2_progress_range(lod2_file)
+	var land: String = field.dir.get_file()
+	lod2.load(field.dir.path_join("lod2"), table, func(text: String, f: float) -> void:
+		LoadTimer.progress("地形の建物(%s): %s" % [land, text], share.x + (share.y - share.x) * f))
+	LoadTimer.mark("  地形の建物(%s): LOD2 の読み込み(%d 棟。画像・メッシュ)" % [field.dir.get_file(), lod2.count()])
 	var chunks := {}                                # 塊の番号 → 建物の番号の配列
 	for i in table.count():
 		if skip_terrain != "" and field.dir.get_file() == skip_terrain and i == skip_index:
@@ -278,7 +295,9 @@ func _build_field_buildings(root: Node3D, field) -> void:
 		root.add_child(node)
 		if key < 0:
 			_lod2_box_nodes.append(node)
+	LoadTimer.mark("  地形の建物(%s): 箱の MultiMesh・判定" % field.dir.get_file())
 	_build_lod2_meshes(root, field, table, lod2, center_deg)
+	LoadTimer.mark("  地形の建物(%s): LOD2 のノード・材質" % field.dir.get_file())
 
 
 ## LOD2 に差し替える建物の、詳細版のメッシュ(箱と同じ座標系。衝突は箱のまま)。
@@ -328,6 +347,26 @@ func _apply_building_detail() -> void:
 		n.visible = on
 	for n in _lod2_box_nodes:
 		n.visible = not on
+
+
+## LOD2 の進捗の割り当て(進捗バーの 0.35〜0.93 を、地形ごとの lod2.json の大きさで按分)。返す: Vector2(この地形の始め, 終わり)。
+func _lod2_progress_range(lod2_file: String) -> Vector2:
+	if not _lod2_sizes_known:
+		_lod2_sizes_known = true
+		var set = _terrain_set()
+		if set != null:
+			for fld in set.fields:
+				var p: String = fld.dir.path_join("lod2/lod2.json")
+				if FileAccess.file_exists(p):
+					var f := FileAccess.open(p, FileAccess.READ)
+					if f == null:
+						continue
+					_lod2_sizes[p] = float(f.get_length())
+					_lod2_total += float(f.get_length())
+	var start := 0.35 + 0.58 * _lod2_done / maxf(_lod2_total, 1.0)
+	var size: float = _lod2_sizes.get(lod2_file, 0.0)
+	_lod2_done += size
+	return Vector2(start, 0.35 + 0.58 * _lod2_done / maxf(_lod2_total, 1.0))
 
 
 ## 夜の建物の明るさ(0〜1)。夜は、地形の建物を自己発光させて、暗い風景を少し明るくする(昼は 0 = 発光なし)。

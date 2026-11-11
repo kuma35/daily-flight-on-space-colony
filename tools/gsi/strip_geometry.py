@@ -52,10 +52,15 @@ def texel_geometry(strip_dir, region_dir, cell_tex):
         na_piece = int(round(strip_pieces.PIECE_LENGTH / cell_tex))
         hrel = _fill_outside(hh, cover) - zero
         _, flags, X, Y = strip_pieces.build(hrel.astype(np.float32), cover, smeta["pieces"], cell, k_shift, na_piece, nt, return_hits=True,
-                                                  terrain_mapping=smeta.get("terrain_mapping", "plane"))
+                                                  terrain_mapping=smeta.get("terrain_mapping", "plane"),
+                                                  piece_width=smeta.get("piece_width_m", strip_pieces.PIECE_WIDTH))   # 古い帯は 3 km のまま
     else:                                                     # 1 本の帯(奥多摩)
-        wc = np.load(os.path.join(region_dir, "water_class.npy"))
-        ws = np.load(os.path.join(region_dir, "water_surface_m.npy"))
+        if os.path.exists(os.path.join(region_dir, "water_class.npy")):
+            wc = np.load(os.path.join(region_dir, "water_class.npy"))
+            ws = np.load(os.path.join(region_dir, "water_surface_m.npy"))
+        else:                                              # 水部モデルが無い地域(`strip_cut.py --plan` の帯): 水なし
+            wc = np.zeros(h.shape, np.uint8)
+            ws = np.full(h.shape, np.nan, np.float32)
         lx, ly = smeta["strip_center_grid_m"]
         cover = ndimage.binary_fill_holes(mk | (wc == 2))
         hh = h.copy()

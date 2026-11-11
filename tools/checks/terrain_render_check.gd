@@ -31,6 +31,14 @@ func _initialize() -> void:
 		print("地形のデータが無いので、飛ばす")
 		quit()
 		return
+	# JP: 環境変数 TERRAIN_SHOTS(JSON の配列 [[ラベル, 角度, 軸方向, 高度, 向き], ...])があれば、その視点だけを撮る(場所を指定した確認用)
+	var env_shots := OS.get_environment("TERRAIN_SHOTS")
+	if env_shots != "":
+		var parsed = JSON.parse_string(env_shots)
+		if parsed is Array and not parsed.is_empty():
+			SHOTS = parsed
+			_start_shot()
+			return
 	_add_building_shot()
 	# 倉敷(セクタ 0)・豊橋(セクタ 4)があれば、片ごとに視点を足す(軸方向 −10 km / 0 / +10 km が片の中心)
 	for city in [["kurashiki", 0.0, "倉敷"], ["toyohashi", 240.0, "豊橋"]]:

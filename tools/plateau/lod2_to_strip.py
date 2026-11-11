@@ -12,7 +12,8 @@ JP: PLATEAU の建築物(LOD2)のうち、ユーザーが指定した建物だ�
 
 使い方:
     python3 -I tools/plateau/lod2_to_strip.py <地域格子> <帯> <建物 GML のフォルダ> <bldg_to_strip の出力> <出力フォルダ> \\
-        --zip-url <配布 ZIP の URL> [--name 名前]... [--id ID]... [--picks picks.json] [--adjust adjust.json] [--raw] [--skip-missing] [--force]
+        --zip-url <配布 ZIP の URL> [--name 名前]... [--id ID]... [--picks picks.json] [--adjust adjust.json] [--max-texture 1024] [--raw] [--skip-missing] [--force]
+    --max-texture: テクスチャの長辺の上限(px。既定 1024。0 で縮小しない)。豊橋の LOD2 は、画像が大きい(最大 8192 px。全 203 棟で、縮小しないと GPU のメモリ 約 4.9 GB)ので、縮小する
     --adjust: 個別調整(`<地形名>_lod2_adjust.json`。`terrain_pads.py` の説明)。sink_m = LOD2 の底を床から下げる量(m)を、lod2.json に書く
     --skip-missing: 足切りを通っていない建物(地形を作り直して、表から外れたもの)は、警告して飛ばす(既定は、止まる)
     --raw: テクスチャの明るさを補正しない(既定は、箱のクリーム色=昼光色へ寄せる)
@@ -52,10 +53,11 @@ TINT = 0.4
 BUILDING_ID = re.compile(r'<bldg:Building [^>]*gml:id="([^"]*)"')
 NAME = re.compile(r"<gml:name>([^<]*)")
 SURFACES = (("RoofSurface", "roof"), ("WallSurface", "wall"), ("GroundSurface", "ground"))
-RING = re.compile(r'<gml:(exterior|interior)>\s*<gml:LinearRing gml:id="([^"]*)">\s*<gml:posList>([^<]*)</gml:posList>', re.S)
+# JP: リングの gml:id は、無いデータもある(豊橋。2026-11-11)。無いリングは、UV を引けないので、テクスチャなしの面(箱と同じ色)になる
+RING = re.compile(r'<gml:(exterior|interior)>\s*<gml:LinearRing(?: gml:id="([^"]*)")?>\s*<gml:posList>([^<]*)</gml:posList>', re.S)
 
 
-def daylight(data):
+def daylight(data, max_side=0):
     """Return jpg bytes of the image brightened toward the daylight cream colour.
 
     JP: 画像の明るさを昼光色(箱のクリーム色)へ寄せた jpg のバイト列を返す。使われていない画素(真っ白・真っ黒の余白)は
@@ -64,6 +66,9 @@ def daylight(data):
     import io
     from PIL import Image
     img = Image.open(io.BytesIO(data)).convert("RGB")
+    if max_side and max(img.size) > max_side:             # 長辺を max_side px までに縮小(UV は 0〜1 なので、そのまま使える)
+        k = max_side / max(img.size)
+        img = img.resize((max(1, round(img.size[0] * k)), max(1, round(img.size[1] * k))), Image.LANCZOS)
     a = np.asarray(img, dtype=np.float32) / 255.0
     lum = a @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
     used = (lum > 0.02) & (lum < 0.995)
@@ -208,12 +213,12 @@ def find_picks(files, names, ids):
 def main():
     """Command line entry point."""
     argv = sys.argv[1:]
-    names, ids, picks, zip_url, force, raw, skip_missing, adjust_path = set(), set(), None, None, False, False, False, None
+    names, ids, picks, zip_url, force, raw, skip_missing, adjust_path, max_tex = set(), set(), None, None, False, False, False, None, 1024
     pos = []
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a in ("--name", "--id", "--picks", "--zip-url", "--adjust"):
+        if a in ("--name", "--id", "--picks", "--zip-url", "--adjust", "--max-texture"):
             if i + 1 >= len(argv):
                 sys.exit("%s の値が無い" % a)
             v = argv[i + 1]
@@ -225,6 +230,8 @@ def main():
                 picks = v
             elif a == "--adjust":
                 adjust_path = v
+            elif a == "--max-texture":
+                max_tex = int(v)
             else:
                 zip_url = v
             i += 2
@@ -320,7 +327,7 @@ def main():
         faces = []        # (kind, [rings]) ring = [(lat, lon, h)], 先頭が外周
         ring_ids = {}
         for tag, kind in SURFACES:
-            for s in re.findall(r"<bldg:%s .*?</bldg:%s>" % (tag, tag), b, re.S):
+            for s in re.findall(r"<bldg:%s[ >].*?</bldg:%s>" % (tag, tag), b, re.S):      # 面の要素に属性が無い(`<bldg:WallSurface>`)データもある
                 rings = []
                 for typ, rid, pl in RING.findall(s):
                     v = [float(x) for x in pl.split()]
@@ -425,7 +432,7 @@ def main():
             data = z.read(inner)
             if not raw:
                 print("画像:", fname)
-                data = daylight(data)
+                data = daylight(data, max_tex)
             with open(os.path.join(out_dir, fname), "wb") as f:
                 f.write(data)
             print("画像:", fname, len(data), "バイト")

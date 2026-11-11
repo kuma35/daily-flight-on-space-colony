@@ -3,9 +3,14 @@
 JP: PLATEAU の CityGML ZIP から、帯(`strip_pieces.py` の出力。片 3 つ)に重なる範囲の建築物の GML(`udx/bldg/*.gml`)だけを取る。
 ファイル名の 3 次メッシュコード(約 1 km)から範囲を決める。奥多摩のように帯が 1 本のときは、`remote_zip.py` で全部取ればよい。
 
+1 本の帯(`strip_cut.py --plan` の出力。`strip_center_grid_m` と `bearing_deg`)にも対応する(2026-11-11)。帯の長方形(回転)に重なるメッシュを取る。
+
+計画モード(2026-11-11): `--plan <計画 JSON> <ZIP の URL> <出力フォルダ> [--prefix <市の名前>]`。計画の帯(中心・方位・長さ)に重なるメッシュを取る(地域格子・帯は要らない)。
+ファイル名の頭に `<市の名前>__` を付ける(複数の市で、同じメッシュ番号のファイルがぶつからない)。取得済みのファイルは、再取得しない(キャッシュ)。
+
 使い方:
     python3 -I tools/plateau/bldg_fetch.py <CityGML ZIP の URL> <地域格子のフォルダ> <帯のフォルダ> <出力フォルダ> [--margin-m 300] [--force]
-地域格子の `meta.json`(原点・換算)と、帯の `meta.json` の `pieces`(片の東の縁・北端)から、各片の長方形(3 km x 10 km)に、
+地域格子の `meta.json`(原点・換算)と、帯の `meta.json` の `pieces`(片の東の縁・北端)から、各片の長方形(幅 `piece_width_m`(新しい帯は 3.14 km。古い帯は 3 km)x 10 km)に、
 margin だけ広げた範囲と重なる 3 次メッシュのファイルを取る。**出力先は git の外**(`check_outside_git`)。
 """
 import json
@@ -17,6 +22,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from dem_to_grid import check_outside_git  # noqa: E402
 from remote_zip import open_zip  # noqa: E402
+
+HALF_WIDTH_M = math.pi * 3000.0 / 3 / 2          # JP: 帯の半幅(R=3000 m、60° の弧の半分)
 
 NAME = re.compile(r"(?:^|/)(\d{8})_bldg_\d+_op\.gml$")
 
@@ -34,7 +41,7 @@ def mesh3_bounds(code):
 def piece_rects(strip_meta, margin):
     """Return the piece rectangles in grid metres (x_min, y_min, x_max, y_max), widened by margin.
 
-    JP: 片の長方形(格子の m。東の縁・北端から、幅 3 km・南北 10 km)を、margin だけ広げて返す。
+    JP: 片の長方形(格子の m。東の縁・北端から、幅 `piece_width_m`・南北 10 km)を、margin だけ広げて返す。
     """
     w, l = strip_meta["piece_width_m"], strip_meta["piece_length_m"]
     return [(p["piece_east"] - w - margin, p["y_top"] - l - margin, p["piece_east"] + margin, p["y_top"] + margin) for p in strip_meta["pieces"]]
@@ -50,9 +57,80 @@ def overlaps(code, gmeta, rects):
     return any(x0 < r[2] and x1 > r[0] and y0 < r[3] and y1 > r[1] for r in rects)
 
 
+def strip_overlaps(code, gmeta, smeta, margin):
+    """Whether the 3rd mesh overlaps a single (rotated) strip made by strip_cut.py (JP: 1 本の帯(回転した長方形)と重なるか).
+
+    メッシュの中心が、帯(軸方向 ±15 km、横 ±1571 m)を margin + メッシュの半対角(約 650 m)だけ広げた長方形に入るかで見る(少し多めに取る)。
+    """
+    la0, lo0, la1, lo1 = mesh3_bounds(code)
+    x = ((lo0 + lo1) / 2 - gmeta["origin_lon_deg"]) * gmeta["m_per_deg_lon"]
+    y = ((la0 + la1) / 2 - gmeta["origin_lat_deg"]) * gmeta["m_per_deg_lat"]
+    lx, ly = smeta["strip_center_grid_m"]
+    b = math.radians(smeta["bearing_deg"])
+    a_ = (x - lx) * math.sin(b) + (y - ly) * math.cos(b)
+    xr = (x - lx) * math.cos(b) - (y - ly) * math.sin(b)
+    pad = margin + 650.0
+    return abs(a_) <= 15000.0 + pad and abs(xr) <= HALF_WIDTH_M + pad
+
+
+def plan_overlaps(code, plan, margin):
+    """Whether the 3rd mesh overlaps the strip of a cut plan (JP: 切り出し計画の帯と重なるか。計画 JSON の中心・方位・長さを、緯度経度のまま使う)."""
+    la0, lo0, la1, lo1 = mesh3_bounds(code)
+    lat0, lon0, b = plan["center"]["lat"], plan["center"]["lon"], math.radians(plan["bearing_deg"])
+    mlat, mlon = 111000.0, 111320.0 * math.cos(math.radians(lat0))
+    dx, dy = ((lo0 + lo1) / 2 - lon0) * mlon, ((la0 + la1) / 2 - lat0) * mlat
+    a_ = dx * math.sin(b) + dy * math.cos(b)
+    xr = dx * math.cos(b) - dy * math.sin(b)
+    pad = margin + 650.0
+    return abs(a_) <= plan.get("length_m", 30000.0) / 2 + pad and abs(xr) <= HALF_WIDTH_M + pad
+
+
+def main_plan(argv):
+    """Plan mode: fetch the bldg GML files overlapping a cut plan from one ZIP (JP: 計画 JSON の帯に重なる建物の GML を、1 つの ZIP から取る)."""
+    margin = 300.0
+    prefix = ""
+    force = "--force" in argv
+    argv = [a for a in argv if a != "--force"]
+    for opt in ("--margin-m", "--prefix"):
+        if opt in argv:
+            i = argv.index(opt)
+            if i + 1 >= len(argv):
+                sys.exit("%s に値が必要" % opt)
+            if opt == "--margin-m":
+                margin = float(argv[i + 1])
+            else:
+                prefix = argv[i + 1]
+            del argv[i:i + 2]
+    i = argv.index("--plan")
+    plan_path = os.path.expanduser(argv[i + 1])
+    del argv[i:i + 2]
+    if len(argv) != 2:
+        sys.exit(__doc__)
+    url, out_dir = argv[0], os.path.expanduser(argv[1]).rstrip("/")
+    check_outside_git(out_dir)
+    plan = json.load(open(plan_path, encoding="utf-8"))
+    zf = open_zip(url)
+    names = [n for n in zf.namelist() if "/bldg/" in n and n.endswith(".gml") and NAME.search(n) and plan_overlaps(NAME.search(n).group(1), plan, margin)]
+    if not names:
+        sys.exit("計画の帯に重なる建物のファイルが無い")
+    os.makedirs(out_dir, exist_ok=True)
+    total = 0
+    for n in names:
+        dst = os.path.join(out_dir, (prefix + "__" if prefix else "") + os.path.basename(n))
+        if os.path.exists(dst) and not force:
+            continue                                      # 取得済み(キャッシュ。再取得しない)
+        data = zf.read(n)
+        with open(dst, "wb") as f:
+            f.write(data)
+        total += len(data)
+    print("建物の GML %d ファイル(新しく取得 %.0f MB)を保存: %s(接頭辞 %r)" % (len(names), total / 1e6, out_dir, prefix))
+
+
 def main():
     """Command line entry point (see the module docstring for usage)."""
     argv = sys.argv[1:]
+    if "--plan" in argv:
+        return main_plan(argv)
     margin = 300.0
     force = "--force" in argv
     argv = [a for a in argv if a != "--force"]
@@ -76,15 +154,16 @@ def main():
         gmeta = json.load(f)
     with open(os.path.join(strip_dir, "meta.json"), encoding="utf-8") as f:
         smeta = json.load(f)
-    if "pieces" not in smeta:
-        sys.exit("帯の meta.json に pieces が無い(strip_pieces.py の出力ではない)")
-    rects = piece_rects(smeta, margin)
+    single = "pieces" not in smeta
+    if single and "strip_center_grid_m" not in smeta:
+        sys.exit("帯の meta.json に pieces も strip_center_grid_m も無い(strip_pieces.py / strip_cut.py の出力ではない)")
+    rects = [] if single else piece_rects(smeta, margin)
     zf = open_zip(url)
     all_bldg = [n for n in zf.namelist() if "/bldg/" in n and n.endswith(".gml")]
     unmatched = [n for n in all_bldg if not NAME.search(n)]
     if unmatched:
         print("警告: 名前がメッシュコードの形でない建物のファイルが %d 個ある(読まない。例: %s)" % (len(unmatched), unmatched[0]), flush=True)
-    names = [n for n in all_bldg if NAME.search(n) and overlaps(NAME.search(n).group(1), gmeta, rects)]
+    names = [n for n in all_bldg if NAME.search(n) and (strip_overlaps(NAME.search(n).group(1), gmeta, smeta, margin) if single else overlaps(NAME.search(n).group(1), gmeta, rects))]
     if not names:
         sys.exit("片に重なる建物のファイルが無い(帯・地域格子の組み合わせを確かめる)")
     os.makedirs(out_dir, exist_ok=True)

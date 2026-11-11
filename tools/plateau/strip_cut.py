@@ -13,7 +13,8 @@ JP: 地域格子(`dem_mosaic.py` + `wtr_to_grid.py` の出力)から、コロニ
   高度 0 = 帯の中の最も下流の川の水面(1% 点。`--zero auto`)。地形がある範囲の外は、今の床のまま(h' = 0、covered = 0)。
 
 使い方:
-    python3 -I tools/plateau/strip_cut.py <地域格子のフォルダ> <出力フォルダ> [--bearing 69.5] [--k 0] [--sector 2] [--zero auto|<標高 m>] [--force]
+    python3 -I tools/plateau/strip_cut.py <地域格子のフォルダ> <出力フォルダ> [--bearing 69.5] [--k 0] [--sector 2] [--zero auto|auto:<パーセント>|<標高 m>] [--mapping plane|cylinder] [--plan <計画 JSON>] [--force]
+    --plan: 切り出し計画(`cut_planner.py` の JSON。中心・方位・sector)。水部モデルが無い地域用(水なし)。--zero auto:60 = 帯の範囲の標高の 60% 点
     python3 -I tools/plateau/strip_cut.py --self-test
 
 出力フォルダ:
@@ -346,11 +347,12 @@ def self_test():
 def main():
     """Command line entry point (see the module docstring for usage)."""
     argv = sys.argv[1:]
+    argv_raw = list(argv)
     if argv and argv[0] == "--self-test":
         sys.exit(1 if self_test() else 0)
     force = "--force" in argv
     argv = [a for a in argv if a != "--force"]
-    opts = {"--bearing": "69.5", "--k": "0", "--sector": "2", "--zero": "auto", "--cell": "10"}
+    opts = {"--bearing": "69.5", "--k": "0", "--sector": "2", "--zero": "auto", "--cell": "10", "--plan": "", "--mapping": "plane"}
     pos = []
     i = 0
     while i < len(argv):
@@ -371,6 +373,18 @@ def main():
         bearing, k_shift, sector, cell_out = float(opts["--bearing"]), float(opts["--k"]), int(opts["--sector"]), float(opts["--cell"])
     except ValueError as e:
         sys.exit("オプションの値が数値でない: %s" % e)
+    terrain_mapping = opts["--mapping"]
+    if terrain_mapping not in ("plane", "cylinder"):
+        sys.exit("--mapping は plane か cylinder: %s" % terrain_mapping)
+    plan = None
+    if opts["--plan"]:                                      # 切り出し計画(`cut_planner.py` の JSON): 中心・方位。--sector は、計画の sector を使う
+        with open(os.path.expanduser(opts["--plan"]), encoding="utf-8") as f:
+            plan = json.load(f)
+        bearing = float(plan["bearing_deg"])
+        if "--sector" not in argv_raw:
+            sector = int(plan.get("sector", sector))
+        if abs(float(plan.get("length_m", LENGTH)) - LENGTH) > 1.0:
+            print("注意: 計画の長さ %.0f m は 30 km ではない。帯は 30 km 全体を切り出す(計画の外は、地形がなければ、床のまま)" % plan["length_m"])
     if not (0 <= sector <= 5 and sector % 2 == 0):
         sys.exit("--sector は、陸のセクタ(0, 2, 4)のどれか: %d" % sector)
     check_outside_git(out_dir)
@@ -383,17 +397,34 @@ def main():
     cell = gmeta["cell_m"]
     h = np.load(grid_dir + "height.npy")
     mk = np.load(grid_dir + "mask.npy")
-    wc = np.load(grid_dir + "water_class.npy")
-    ws = np.load(grid_dir + "water_surface_m.npy")
-    with open(os.path.join(os.path.dirname(os.path.abspath(grid_dir)), "review", "strips.json"), encoding="utf-8") as f:
-        lx, ly = json.load(f)["lake_center_m"]
+    if plan is not None:                                    # 水部モデルが無い地域(倉敷・豊橋・計画の切り出し): 水なし
+        if opts["--zero"] == "auto":                        # 水が無いので、auto は使えない(既定の auto:60 にする)
+            opts["--zero"] = "auto:60"
+            print("注意: --plan では水面が無いので、--zero は auto:60 にした")
+        wc = np.zeros(h.shape, np.uint8)
+        ws = np.full(h.shape, np.nan, np.float32)
+        lx = (plan["center"]["lon"] - gmeta["origin_lon_deg"]) * gmeta["m_per_deg_lon"]
+        ly = (plan["center"]["lat"] - gmeta["origin_lat_deg"]) * gmeta["m_per_deg_lat"]
+    else:
+        wc = np.load(grid_dir + "water_class.npy")
+        ws = np.load(grid_dir + "water_surface_m.npy")
+        with open(os.path.join(os.path.dirname(os.path.abspath(grid_dir)), "review", "strips.json"), encoding="utf-8") as f:
+            lx, ly = json.load(f)["lake_center_m"]
     cover = ndimage.binary_fill_holes(mk | (wc == 2))
     half = math.pi * R / 3 / 2
     hh = h.copy()
     hh[wc > 0] = ws[wc > 0]
     # 非有限の値(水面の高さの欠測など)は、高度 0 の標高に置き換える(NaN が全体に広がるのを防ぐ)
     # 被覆の外の値は、最も近い被覆の値で埋める(補間で、被覆の縁の高さに、外の無意味な値が混ざらないように)
-    zero = zero_level(ws, wc, cover, lx, ly, bearing, cell, half) if opts["--zero"] == "auto" else float(opts["--zero"])
+    if opts["--zero"].startswith("auto:"):                  # 帯の範囲(被覆のある升)の標高の分位点(平野を床に載せる。strip_pieces.py の auto:60 と同じ)
+        rr, cc = np.mgrid[0:h.shape[0], 0:h.shape[1]]
+        ux_, uy_ = math.sin(math.radians(bearing)), math.cos(math.radians(bearing))
+        dx_, dy_ = (cc + 0.5) * cell - lx, (rr + 0.5) * cell - ly
+        a_, xr_ = dx_ * ux_ + dy_ * uy_, dx_ * uy_ - dy_ * ux_
+        foot = (np.abs(a_) < LENGTH / 2) & (np.abs(xr_) < half) & mk
+        zero = float(np.percentile(h[foot & np.isfinite(h)], float(opts["--zero"].split(":")[1])))
+    else:
+        zero = zero_level(ws, wc, cover, lx, ly, bearing, cell, half) if opts["--zero"] == "auto" else float(opts["--zero"])
     zero_fill = zero if np.isfinite(zero) else 0.0
     hh = np.where(np.isfinite(hh), hh, zero_fill)
     if not cover.all() and cover.any():
@@ -403,7 +434,7 @@ def main():
     na = int(round(LENGTH / cell_out))
     nt = int(round(math.pi * R / 3 / cell_out))
     print("帯: 中心 (東 %.1f km, 北 %.1f km)、向き %.1f°、高度 0 = 標高 %.1f m、k = %.0f m、格子 %d x %d(軸方向 x 角度)" % (lx / 1000, ly / 1000, bearing, zero, k_shift, na, nt), flush=True)
-    height, flags = cut_strip(hrel, cover, wc, lx, ly, bearing, cell, na, nt, k_shift=k_shift)
+    height, flags = cut_strip(hrel, cover, wc, lx, ly, bearing, cell, na, nt, k_shift=k_shift, terrain_mapping=terrain_mapping)
     height, flags, n_dropped = drop_small_islands(height, flags, MIN_ISLAND_CELLS)
     print("小さな孤島(%d セル未満)を %d 個取り除いた" % (MIN_ISLAND_CELLS, n_dropped), flush=True)
     covered = (flags & FLAG_COVERED) > 0
@@ -435,7 +466,8 @@ def main():
         "axes": "height.npy / flags.npy は (軸方向, 角度)。軸方向 0 = -15 km(コロニーの x)、角度 0 = -30°(セクタの中心から。スピンワードが正)。"
                 "高さ = 床からの高さ(内壁から中心軸へ向かう向きが正。surface_position の altitude)",
         "flags": {"1": "地形がある(covered)", "2": "床より下で切り抜いた(cut)", "4": "湖", "8": "川"},
-        "bearing_deg": bearing, "k_m": k_shift, "zero_elevation_m": zero, "strip_center_grid_m": [lx, ly],
+        "bearing_deg": bearing, "k_m": k_shift, "zero_elevation_m": zero, "strip_center_grid_m": [lx, ly], "terrain_mapping": terrain_mapping,
+        **({"plan": os.path.abspath(os.path.expanduser(opts["--plan"]))} if plan is not None else {}),
         "mapping": "平面の地形の点(横 x、高さ z = 標高 - 高度 0 + k)を、そのまま円筒の内側に置く。床の各点(角度 θ、軸方向 a)について、"
                    "中心軸から θ の方向の光線が、地形の表面に最初に当たる距離 ρ を求め、h' = R - ρ(ρ >= R は、床に切り抜く)。"
                    "帯の進行方向の右(南寄り)= スピンワード(θ が正)。地形がある範囲の外は、h' = 0、covered = 0(今の床のまま)",

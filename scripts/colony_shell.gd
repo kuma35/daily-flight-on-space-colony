@@ -20,6 +20,7 @@ const LAND_SECTORS := [0, 2, 4]
 const WINDOW_SECTORS := [1, 3, 5]
 
 ## 地形(高さの表の読み込みと、メッシュ作り)。`class_name` でなく preload で参照する(`--script` の検査で認識されないため)。
+const LoadTimer = preload("res://scripts/load_timer.gd")
 const TerrainSetScript = preload("res://scripts/terrain_set.gd")
 const TerrainMeshScript = preload("res://scripts/terrain_mesh.gd")
 
@@ -74,9 +75,13 @@ var _light_material: StandardMaterial3D
 
 
 func _ready() -> void:
+	LoadTimer.mark("(ColonyShell の前まで)")
+	LoadTimer.progress("地形を読み込み中…", 0.05)
 	if use_terrain:
 		var set = TerrainSetScript.new()
 		terrain = set if set.load_base(terrain_dir, terrain_names) else null
+		LoadTimer.mark("地形の読み込み(高さ・flags・写真の画像のファイル読み)")
+		LoadTimer.progress("地形のメッシュ・航空写真を作成中…", 0.10)
 		if terrain != null:
 			for f in terrain.fields:
 				var nodes: Array = TerrainMeshScript.nodes_for(f, terrain_step)
@@ -84,9 +89,12 @@ func _ready() -> void:
 			if register_physics:
 				ColonyPhysics.terrain = terrain
 	_build_sectors()
+	LoadTimer.mark("セクタ(地形のメッシュ・写真のテクスチャ・内壁)の構築")
+	LoadTimer.progress("端の壁・街灯を作成中…", 0.33)
 	_build_end_caps()
 	_scatter_patches()
 	_scatter_lights()
+	LoadTimer.mark("端の壁・畑・街灯")
 
 
 func _exit_tree() -> void:

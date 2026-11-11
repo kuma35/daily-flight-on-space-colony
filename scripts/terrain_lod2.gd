@@ -28,7 +28,8 @@ func count() -> int:
 
 
 ## dir/lod2.json を読む。table は `terrain_buildings.gd`(行の位置が合っているかを確かめる)。無い・壊れているときは false。
-func load(dir: String, table) -> bool:
+## progress = 進捗を知らせる Callable(text: String, fraction: float。fraction は、この地形の LOD2 の中での 0〜1)。画像の読み込みは、複数のスレッドで並列に行う。
+func load(dir: String, table, progress := Callable()) -> bool:
 	var jp := dir.path_join("lod2.json")
 	if not FileAccess.file_exists(jp):
 		return false
@@ -36,17 +37,33 @@ func load(dir: String, table) -> bool:
 	if not (parsed is Dictionary) or not (parsed.get("buildings") is Array):
 		push_warning("LOD2 の lod2.json が読めない: %s" % jp)
 		return false
-	var cache := {}                                     # 画像のファイル名 → Texture2D(同じ画像を共有)
+	# JP: 先に、行が合う建物を選び、使う画像のファイル名を集める(同じ画像は 1 回だけ読む)
+	var valid: Array = []
+	var seen := {}
+	var files: Array = []
 	for b in parsed["buildings"]:
-		if not (b is Dictionary) or not _row_matches(b, table) or rows.has(int(b["row"])):
+		if not (b is Dictionary) or not _row_matches(b, table) or seen.has(int(b["row"])):
 			push_warning("LOD2 の建物が、buildings.f32 の行と合わない(作り直しが要る): %s" % str(b.get("name", "?") if b is Dictionary else "?"))
 			continue
+		seen[int(b["row"])] = true
+		valid.append(b)
+		for p in b.get("parts", []):
+			var f := str(p.get("image", ""))
+			if f != "" and not files.has(f):
+				files.append(f)
+	# JP: 画像の読み込み(jpg の復号・明暗だけの画像・ミップマップ)は、重いので、複数のスレッドで並列に行う。GPU への登録(ImageTexture)は、主スレッド
+	var cache := _load_textures(dir, files, progress)            # 画像のファイル名 → {color, glow}(同じ画像を共有)
+	var made := 0
+	for b in valid:
+		if progress.is_valid():
+			progress.call("LOD2 の建物を作成中 %d/%d" % [made, valid.size()], 0.5 + 0.5 * float(made + 1) / maxf(float(valid.size()), 1.0))
+		made += 1
 		var parts := []
 		for p in b.get("parts", []):
 			var mesh := _make_mesh(p)
 			if mesh == null:
 				continue
-			var tex: Dictionary = _textures(dir, str(p.get("image", "")), cache)
+			var tex: Dictionary = cache.get(str(p.get("image", "")), {"color": null, "glow": null})
 			parts.append({"mesh": mesh, "texture": tex["color"], "glow": tex["glow"]})
 		if parts.is_empty():
 			continue
@@ -126,23 +143,59 @@ func _normals(verts: PackedVector3Array, indices: PackedInt32Array) -> PackedVec
 	return normals
 
 
-## 画像のテクスチャ({color: 色、glow: 明暗だけ})。同じ画像は共有する。画像が無い・読めないときは、どちらも null。
-func _textures(dir: String, file: String, cache: Dictionary) -> Dictionary:
-	if file == "":
-		return {"color": null, "glow": null}
-	if cache.has(file):
-		return cache[file]
-	var result := {"color": null, "glow": null}
-	var img := Image.load_from_file(dir.path_join(file.get_file()))
-	if img != null:
-		var gray: Image = img.duplicate()
-		gray.convert(Image.FORMAT_L8)
-		gray.generate_mipmaps()
-		img.generate_mipmaps()
-		result = {"color": ImageTexture.create_from_image(img), "glow": ImageTexture.create_from_image(gray)}
-	else:
-		push_warning("LOD2 のテクスチャが読めない: %s" % dir.path_join(file))
-	cache[file] = result
+## 画像のテクスチャ(ファイル名 → {color: 色、glow: 明暗だけ})を、並列に読む。画像が無い・読めないときは、どちらも null。
+## ワーカースレッドで、jpg の復号・明暗だけの画像(L8)・ミップマップまで(Image の処理。スレッドごとに別の Image なので安全)。
+## 主スレッドで、ImageTexture にする(GPU への登録)。進捗は 0〜0.5 を画像、0.5〜 を建物に割り当てる(`load` と合わせる)。
+func _load_textures(dir: String, files: Array, progress: Callable) -> Dictionary:
+	var result := {}
+	if files.is_empty():
+		return result
+	var prepared: Array = []
+	prepared.resize(files.size())
+	var ready: Array = []                                # 画像ごとの完了フラグ(ミューテックスで守る)
+	ready.resize(files.size())
+	ready.fill(false)
+	var mutex := Mutex.new()
+	var work := func(i: int) -> void:
+		var img := Image.load_from_file(dir.path_join(str(files[i]).get_file()))
+		var item = null
+		if img != null:
+			var gray: Image = img.duplicate()
+			gray.convert(Image.FORMAT_L8)
+			gray.generate_mipmaps()
+			img.generate_mipmaps()
+			item = [img, gray]
+		mutex.lock()
+		prepared[i] = item
+		ready[i] = true
+		mutex.unlock()
+	var gid := WorkerThreadPool.add_group_task(work, files.size(), -1, true, "LOD2 の画像の読み込み")
+	# JP: 出来た画像から順に主スレッドで ImageTexture にして、CPU 側の Image はすぐ手放す(全部を同時に持たない)
+	var registered := 0
+	var taken := {}
+	while registered < files.size():
+		var batch: Array = []
+		mutex.lock()
+		for i in files.size():
+			if ready[i] and not taken.has(i):
+				taken[i] = true
+				batch.append([i, prepared[i]])
+				prepared[i] = null
+		mutex.unlock()
+		for e in batch:
+			var item = e[1]
+			var f = files[e[0]]
+			if item != null:
+				result[f] = {"color": ImageTexture.create_from_image(item[0]), "glow": ImageTexture.create_from_image(item[1])}
+			else:
+				push_warning("LOD2 のテクスチャが読めない: %s" % dir.path_join(str(f).get_file()))
+				result[f] = {"color": null, "glow": null}
+			registered += 1
+		if progress.is_valid():
+			progress.call("LOD2 の画像を読み込み中 %d/%d" % [registered, files.size()], 0.5 * float(registered) / float(files.size()))
+		if batch.is_empty():
+			OS.delay_msec(15)
+	WorkerThreadPool.wait_for_group_task_completion(gid)
 	return result
 
 

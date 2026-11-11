@@ -29,6 +29,14 @@ const OUTDOOR_SPAWN_ALTITUDE := 120.0
 const INDOOR_SPAWN := Vector3(0.0, 0.0, 3.0)
 
 var _fade: ColorRect
+## 読み込み中の表示(暗転の上。進捗の文字と進捗バー)。`loading_begin` / `loading_progress` / `loading_end`(`load_timer.gd` の `progress` が呼ぶ)。
+var _loading_panel: Control
+var _loading_label: Label
+var _loading_bar: ProgressBar
+var _loading_shown_ms := 0
+var _loading_last_draw_ms := 0
+## 進捗の描き直しの最小の間隔(ms)。描き直しは、その場で 1 フレームを描くので、頻繁にやると、読み込みが遅くなる。
+const LOADING_REDRAW_MS := 100
 var busy := false
 var _home := {}
 var _home_loaded := false
@@ -52,6 +60,96 @@ func _ready() -> void:
 	_fade.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_fade.visible = false
 	layer.add_child(_fade)
+	_make_loading_panel(layer)
+	# JP: 起動時も、読み込み(最初の場面。地形・LOD2 など数秒)の間、進捗を出す。最初の描画の数フレーム後に消す
+	loading_begin("起動中")
+	_end_startup_loading()
+
+
+## 読み込み中の表示を作る(中央の文字と、進捗バー。暗転(_fade)の上)。
+func _make_loading_panel(layer: CanvasLayer) -> void:
+	_loading_panel = Control.new()
+	_loading_panel.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_loading_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_loading_panel.visible = false
+	var back := ColorRect.new()                         # 暗転を使わない起動時でも、背景が黒になるように
+	back.color = Color(0, 0, 0, 1)
+	back.set_anchors_preset(Control.PRESET_FULL_RECT)
+	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_loading_panel.add_child(back)
+	# JP: ダイアログ風のパネル(枠つき)。見出し + 進捗の文字 + 進捗バー
+	var dialog := PanelContainer.new()
+	dialog.set_anchors_preset(Control.PRESET_CENTER)
+	dialog.custom_minimum_size = Vector2(640, 0)
+	dialog.position = Vector2(-320, -60)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.09, 0.10, 0.12, 1.0)
+	style.border_color = Color(0.45, 0.50, 0.58, 1.0)
+	style.set_border_width_all(2)
+	style.set_corner_radius_all(6)
+	style.set_content_margin_all(18)
+	dialog.add_theme_stylebox_override("panel", style)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	var title := Label.new()
+	title.text = "読み込み中"
+	title.add_theme_font_size_override("font_size", 20)
+	box.add_child(title)
+	_loading_label = Label.new()
+	_loading_label.text = "…"
+	_loading_label.add_theme_color_override("font_color", Color(0.78, 0.82, 0.88))
+	box.add_child(_loading_label)
+	_loading_bar = ProgressBar.new()
+	_loading_bar.min_value = 0.0
+	_loading_bar.max_value = 1.0
+	_loading_bar.show_percentage = false
+	_loading_bar.custom_minimum_size = Vector2(600, 14)
+	box.add_child(_loading_bar)
+	dialog.add_child(box)
+	_loading_panel.add_child(dialog)
+	layer.add_child(_loading_panel)
+
+
+## 読み込み中の表示を出す(title = 最初の文字)。
+func loading_begin(title: String) -> void:
+	_loading_shown_ms = Time.get_ticks_msec()
+	_loading_last_draw_ms = _loading_shown_ms
+	_loading_label.text = title
+	_loading_bar.value = 0.0
+	_loading_panel.visible = true
+	# JP: 読み込み中は、3D の描画を止める(表示パネルだけを描く。描き直しが速くなる。途中の場面を描く無駄も省ける)
+	get_tree().root.disable_3d = true
+	RenderingServer.force_draw(true)
+
+
+## 進捗(文字と 0〜1)を更新し、その場で描き直す(重い処理の途中でも、画面が更新される)。表示中でなければ何もしない。
+func loading_progress(text: String, fraction: float) -> void:
+	if _loading_panel == null or not _loading_panel.visible:
+		return
+	_loading_label.text = "%s  (%d%%)" % [text, int(clampf(fraction, 0.0, 1.0) * 100.0)]
+	_loading_bar.value = clampf(fraction, 0.0, 1.0)
+	var now := Time.get_ticks_msec()
+	if now - _loading_last_draw_ms < LOADING_REDRAW_MS:
+		return
+	_loading_last_draw_ms = now
+	RenderingServer.force_draw(true)
+
+
+## 読み込み中の表示を消す。
+func loading_end() -> void:
+	if _loading_panel != null:
+		_loading_panel.visible = false
+	get_tree().root.disable_3d = false
+
+
+## 起動時の表示を、最初の場面が描かれてから消す(`_ready` の最後に呼ばれ、場面の読み込みが終わったあと、数フレーム待つ)。
+func _end_startup_loading() -> void:
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	# JP: 起動直後に _travel が始まっていたら、表示の持ち主は _travel(そちらが消す)。ここでは消さない
+	if not busy:
+		loading_end()
 
 
 ## 屋内の建物(`home_location.gd`。`user://home.cfg`)。無ければ空(今までの部屋)。最初に読んだものを保つ。
@@ -179,11 +277,23 @@ func _travel(path: String, on_ready: Callable) -> void:
 	busy = true
 	await _fade_to(1.0)
 
-	get_tree().change_scene_to_file(path)
+	# JP: 暗転したら、読み込み中の表示を出し、1 フレーム描いてから、場面を差し替える(差し替えは同期で、数秒かかることがある。その間、画面は更新できない
+	#     が、読み込みの途中で `loading_progress`(`LoadTimer.progress`)が、その場で描き直す)
+	loading_begin("読み込み中…")
+	await get_tree().process_frame
+	var err := get_tree().change_scene_to_file(path)
+	if err != OK:
+		push_error("場面を読み込めない: %s (%d)" % [path, err])
+		loading_end()
+		await _fade_to(0.0)
+		busy = false
+		return
 	# JP: change_scene_to_file は遅延実行なので、current_scene が入れ替わるまで待つ。
 	await get_tree().process_frame
 	await get_tree().process_frame
 
+	# JP: on_ready で実行時エラーが出ても、黒画面で固まらないよう、読み込み中の表示は先に消す(暗転はまだ残っている)
+	loading_end()
 	var scene := get_tree().current_scene
 	if scene != null:
 		on_ready.call(scene)

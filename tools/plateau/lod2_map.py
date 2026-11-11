@@ -70,10 +70,10 @@ PAGE = """<!doctype html>
 <div id="side">
  <h1>LOD2 の建物を選ぶ(倉敷)</h1>
  <div class="note">橙 = 名前のない LOD2 の建物、水色 = 名前つき。どちらも、クリック(または一覧のチェック)で選択する。
- 名前のない建物は、一覧の欄に名前を入力できる(入力すると選択になる)。名前つきの名前は変えない。
+ 名前のない建物は、一覧の欄に名前を入力できる(入力すると選択になる。**名前は入れなくてもよい**)。名前つきの名前は変えない。「全選択」「全解除」ボタンもある。
  灰色 = LOD2 のない建物(参考)。選んだら「保存」。</div>
  <div id="count"></div>
- <button id="save">picks.json を保存</button><button id="load">読み込み</button><button id="copy">コピー</button><button id="clear">全解除</button>
+ <button id="save">picks.json を保存</button><button id="load">読み込み</button><button id="copy">コピー</button><button id="all">全選択</button><button id="clear">全解除</button>
  <input id="file" type="file" accept=".json,application/json" hidden>
  <textarea id="out" readonly></textarea>
  <div id="list"></div>
@@ -166,6 +166,10 @@ document.getElementById("file").onchange = e => {          // 保存した picks
     refresh();
   }).catch(() => alert("picks.json を読めない"));
   e.target.value = "";
+};
+document.getElementById("all").onclick = () => {           // 候補(名前つき・名前なし)を全部選ぶ。名前は、空のままでよい(名前なしは、名前を付けなくても詳細化できる)
+  DATA.buildings.forEach(b => { if (b.kind !== "other") picked.add(b.id); });
+  refresh();
 };
 document.getElementById("clear").onclick = () => { picked.clear(); names = {}; document.querySelectorAll("input.nm").forEach(i => i.value = ""); refresh(); };
 refresh();
