@@ -135,21 +135,33 @@ func loading_progress(text: String, fraction: float) -> void:
 	RenderingServer.force_draw(true)
 
 
-## 読み込み中の表示を消す。
+## 場面が重い構築を「表示を描いてから」行うために、読み込み中の表示を消さないでおく数(`loading_holds += 1` → 構築 → `-= 1`)。
+var loading_holds := 0
+
+
+## 読み込み中の表示を消す。3D の描画を戻したあと、数フレームは表示を残す(戻した最初の描画は、GPU へのアップロードで 1 秒以上止まる。
+## その間、表示が消えて黒い画面のまま待たされないよう、止まっている間も前のフレームの表示が見えるようにする)。呼び出し側は await してよい。
 func loading_end() -> void:
+	while loading_holds > 0:                      # 場面が、自分の重い構築を数フレーム遅らせている間は、表示を保つ(`indoor_scene.gd`)
+		await get_tree().process_frame
+	if _loading_panel != null and _loading_panel.visible:
+		_loading_label.text = "描画の準備中…  (100%)"
+		_loading_bar.value = 1.0
+	get_tree().root.disable_3d = false
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
 	if _loading_panel != null:
 		_loading_panel.visible = false
-	get_tree().root.disable_3d = false
 
 
 ## 起動時の表示を、最初の場面が描かれてから消す(`_ready` の最後に呼ばれ、場面の読み込みが終わったあと、数フレーム待つ)。
 func _end_startup_loading() -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
-	await get_tree().process_frame
 	# JP: 起動直後に _travel が始まっていたら、表示の持ち主は _travel(そちらが消す)。ここでは消さない
 	if not busy:
-		loading_end()
+		await loading_end()
 
 
 ## 屋内の建物(`home_location.gd`。`user://home.cfg`)。無ければ空(今までの部屋)。最初に読んだものを保つ。
@@ -284,7 +296,7 @@ func _travel(path: String, on_ready: Callable) -> void:
 	var err := get_tree().change_scene_to_file(path)
 	if err != OK:
 		push_error("場面を読み込めない: %s (%d)" % [path, err])
-		loading_end()
+		await loading_end()
 		await _fade_to(0.0)
 		busy = false
 		return
@@ -292,13 +304,12 @@ func _travel(path: String, on_ready: Callable) -> void:
 	await get_tree().process_frame
 	await get_tree().process_frame
 
-	# JP: on_ready で実行時エラーが出ても、黒画面で固まらないよう、読み込み中の表示は先に消す(暗転はまだ残っている)
-	loading_end()
 	var scene := get_tree().current_scene
 	if scene != null:
 		on_ready.call(scene)
 
 	travelled.emit(path)
+	await loading_end()
 	await _fade_to(0.0)
 	busy = false
 

@@ -26,7 +26,12 @@ func _ready() -> void:
 		return
 	home = SceneRouter.home()
 	if not home.is_empty():
+		# JP: 窓の外のコロニーの構築は重い(数秒)。先に「読み込み中」の表示を 2 フレーム描いて(起動時は、最初の描画の前に止まって、暗いまま待たされる)から行う
+		SceneRouter.loading_holds += 1
+		await get_tree().process_frame
+		await get_tree().process_frame
 		_build_world()
+		SceneRouter.loading_holds -= 1
 
 
 ## 窓の外に、本物のコロニー(地形つき)を置く。部屋の座標系(床の上面が高さ 0、窓は +Z)が、建物の場所の地面に合うよう、
