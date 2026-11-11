@@ -1,7 +1,7 @@
 """Cut a land strip made of up to 3 segments (any place, any angle) from a regional grid.
 
 JP: 切り出し計画(区間つき。`segments`)から、陸 1 枚ぶん(幅 3.14 km・全長 30 km 以内)の「床からの高さの表」を作る(汎用切り出しツールの第 2 段。2026-11-11)。
-区間(segment)は最大 3 つ。各区間は、**別の場所・任意の方位・任意の長さ**で、軸方向(x = −15 km から)へ順に並べる。合計の長さは 30 km 以内(足りない分は今の床のまま)。
+区間(segment)は最大 3 つ。各区間は、**別の場所・任意の方位・任意の長さ**で、軸方向へ、**北(x = −15 km 側)から区間 1・2・3 の順に、隙間なく**並べる。合計の長さは 30 km 以内で、**30 km 未満なら南北の中央に寄せる**(両端は今の床のまま)。南北を反転してつなぎたい区間は、方位を +180° にする。
 `strip_cut.py`(1 本の帯)と `strip_pieces.py`(片 3 つ、南向き固定)の一般化。
 
 計画 JSON(`cut_planner.py` の「計画を保存」の形に `segments` を足したもの。`segments` が無い旧い形 = center / bearing_deg / length_m は区間 1 つ):
@@ -66,13 +66,17 @@ def parse_plan(plan):
         a += length
     if a > LENGTH + 1e-6:
         raise ValueError("区間の長さの合計 %.0f m が 30 km を超える" % a)
+    offset = (LENGTH - a) / 2                      # 合計が 30 km 未満なら、南北(軸方向)の中央に寄せる(両端が今の床のまま)
+    for s in out:
+        s["a_start_m"] += offset
     return out
 
 
 def segment_rows(segs, cell_out):
     """Return [(row_start, row_count)] of the segments in the output table (JP: 区間ごとの、出力表の行の範囲)."""
     na = int(round(LENGTH / cell_out))
-    rows, start = [], 0
+    # JP: 最初の区間の始めは a_start_m から(合計が 30 km 未満のとき、中央寄せの分だけ後ろから始まる)。次の区間は、前の終わりから続ける
+    rows, start = [], (int(round(segs[0]["a_start_m"] / cell_out)) if segs else 0)
     for s in segs:
         end = min(int(round((s["a_start_m"] + s["length_m"]) / cell_out)), na)
         rows.append((start, max(end - start, 1)))
@@ -137,9 +141,13 @@ def self_test():
 
     one = parse_plan({"center": {"lat": 1, "lon": 2}, "bearing_deg": 90, "length_m": 30000})
     check("旧い形は区間 1 つ", len(one) == 1 and one[0]["length_m"] == 30000 and one[0]["a_start_m"] == 0)
+    seg0_ = {"center": {"lat": 1, "lon": 2}, "bearing_deg": 0}
     two = parse_plan({"segments": [{"center": {"lat": 1, "lon": 2}, "bearing_deg": 0, "length_m": 12000},
                                    {"center": {"lat": 3, "lon": 4}, "bearing_deg": 90}]})
     check("最後の区間は残り全部(18 km)", abs(two[1]["length_m"] - 18000) < 1e-6 and two[1]["a_start_m"] == 12000)
+    mid = parse_plan({"segments": [dict(seg0_, length_m=8000), dict(seg0_, length_m=6000)]})
+    check("合計 14 km は南北の中央へ(始め = 8 km。区間 1 は 8〜16 km、区間 2 は 16〜22 km)",
+          mid[0]["a_start_m"] == 8000 and mid[1]["a_start_m"] == 16000)
     seg0 = {"center": {"lat": 0, "lon": 0}, "bearing_deg": 0}
     for name, plan in (("4 区間", {"segments": [dict(seg0, length_m=1)] * 4}),
                        ("合計が 30 km 超", {"segments": [dict(seg0, length_m=20000)] * 2}),
@@ -151,6 +159,10 @@ def self_test():
         except ValueError:
             check("不正な計画を拒否: " + name, True)
     check("行の範囲: 1200 + 1800 = 3000", segment_rows(two, 10.0) == [(0, 1200), (1200, 1800)])
+    # 中央寄せ(合計 14 km)の経路: parse_plan → snap_segments。区間 1 が伸びない(8〜16 km、16〜22 km)
+    check("中央寄せの行の範囲: (800, 800)、(1600, 600)", segment_rows(mid, 10.0) == [(800, 800), (1600, 600)])
+    snapped = snap_segments(mid, 10.0)
+    check("丸めた後も、始め・長さが元のまま", [(x["a_start_m"], x["length_m"]) for x in snapped] == [(8000.0, 8000.0), (16000.0, 6000.0)])
     # 合成の格子: 平らな高さ 5 m。別の位置・向きの区間 2 つ(6 km ずつ)だけ被覆がある
     cell = 10.0
     shape = (4000, 4000)
@@ -303,7 +315,7 @@ def main():
                       "center_lat_lon": [s["lat"], s["lon"]]} for fr, s in zip(frames, segs)],
         "plan": [os.path.abspath(pp) for pp in plan_paths],
         "mapping": "区間(最大 3)ごとに strip_cut.py と同じ写像(区間の中心・方位・長さ)で内壁へ写し、軸方向(x = -15 km から)へつなぐ。"
-                   "つなぎ目は整合させない。合計が 30 km 未満の残りと、地形がある範囲の外は、h' = 0、covered = 0(今の床のまま)",
+                   "つなぎ目は整合させない。合計が 30 km 未満のときの両端(南北の中央に寄せる)と、地形がある範囲の外は、h' = 0、covered = 0(今の床のまま)",
         "stats": stats, "source_grid": os.path.abspath(grid_dir),
         "retrieved": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
         "tool": "tools/plateau/strip_segments.py (git %s)" % _tool_version(), "license_note": LICENSE_NOTE,

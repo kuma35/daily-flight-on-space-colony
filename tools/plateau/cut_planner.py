@@ -4,10 +4,11 @@ JP: 陸(帯。幅 3.14 km × 長さ 30 km)を、航空写真の地図の上で�
 ローカルの HTML を作る(地形の切り出し計画ツール。2026-11-11。ユーザーのメモ: 豊橋の切り直し・汎用ツール・複数エリアの連結)。
 地図には、次を重ねて出す:
   - いまの切り出し(帯のフォルダの `pieces`。片の枠)
-  - 目印(駅・町など。`--landmarks` の JSON)と、**目印ごとの帯の中の位置**(軸方向・横。帯の中に入るか)
+  - 目印(駅・町など。画面で足す・消す。`--landmarks` で JSON か組み込み(toyohashi)を初期値にもできる。計画の JSON に保存される)と、**目印ごとの帯の中の位置**(軸方向・横。帯の中に入るか)
   - PLATEAU のデータがある範囲: 建物(LOD0/1)の 3 次メッシュ、LOD2(テクスチャの `appearance` があるメッシュ)、地形(DEM)。複数の市(ZIP)を重ねる
   - LOD2 の建物の位置(`--lod2-dots` の GML のフォルダから)
-  - **提案の帯**(ドラッグ・入力で動かす): 中心・方位・長さ。幅は 3.14 km(R·π/3)。「軸を反転」で始め ↔ 終わり。
+  - **提案の帯**(中心のドラッグ・**終わりの赤い丸のドラッグで方位**・入力で動かす): **最大 3 区間**(各区間は別の場所・任意の方位・長さ。軸方向へ順に並べる。合計 30 km 以内)。
+    幅は 3.14 km(R·π/3)。「軸を反転」で始め ↔ 終わり。「区間を足す」「この区間を消す」。保存すると `segments` つきの JSON(`strip_segments.py` が読む)。
     帯の中の建物メッシュ・LOD2・地形のメッシュの数(取得するデータの量の目安)。
 計画は「計画を保存」で `<land>_cut_plan.json`(ダウンロード)になる。その後、計画から、データの取得・切り出しをする(別のツール)。
 
@@ -16,7 +17,7 @@ claude.ai の Artifact などへ載せない。HTML は、開いたブラウザ�
 
 使い方:
     python3 -I tools/plateau/cut_planner.py <出力の HTML> --land toyohashi --sector 4 --coverage <coverage.json> [--strip <帯のフォルダ> --region <地域格子のフォルダ>]
-        [--lod2-dots <建物 GML のフォルダ>] [--landmarks <JSON>] [--plan <計画 JSON>]
+        [--lod2-dots <建物 GML のフォルダ>] [--landmarks <JSON または toyohashi>] [--plan <計画 JSON>]
   coverage.json: {"<市の名前>": {"bldg": [3 次メッシュ(8 桁)], "lod2": [...], "dem": [2 次(6 桁)または 3 次(8・9 桁)メッシュ]}}(`cut_planner_coverage` で作る)
 """
 import glob
@@ -64,6 +65,10 @@ PAGE = """<!doctype html>
  #side{width:420px;overflow:auto;padding:8px 12px;border-left:1px solid #8884;box-sizing:border-box}
  h1{font-size:16px;margin:0 0 4px}
  label{display:block;margin:2px 0}
+ .seg{margin:6px 0;padding:4px 8px;border-radius:6px;border:3px solid #8884;cursor:pointer}
+ .seg.act{background:#8881;box-shadow:0 0 0 2px #fff8 inset}
+ .seg input[type=number]{width:96px}
+ .seg .row{margin:2px 0}
  input[type=number]{width:110px}
  button{margin:4px 4px 4px 0;padding:3px 9px}
  table{border-collapse:collapse;width:100%;font-size:13px}
@@ -77,16 +82,18 @@ PAGE = """<!doctype html>
 <div id="map"></div>
 <div id="side">
  <h1>切り出し計画(__LAND__ / セクタ __SECTOR__)</h1>
- <div class="note">提案の帯(橙の太線): 幅 3.14 km。<b>赤い矢印 = 軸の向き(始め → 終わり)</b>。始め(x = −15 km)がコロニーの北側。ドラッグで中心を動かす。</div>
- <fieldset><legend>提案の帯</legend>
-  <label>中心の緯度 <input id="lat" type="number" step="0.0001"> 経度 <input id="lon" type="number" step="0.0001"></label>
-  <label>方位(軸の向き。北 0°・東 90°) <input id="brg" type="number" step="1"> ° <button id="flip">軸を反転(+180°)</button></label>
-  <label>長さ <input id="len" type="number" step="1" min="1" max="30"> km(コロニーは 30 km)</label>
+ <div class="note">提案の帯: 幅 3.14 km。<b>赤い線 = 軸の向き(始め → 終わり)。終わりの赤い丸をドラッグすると方位を変えられる</b>。始め(x = −15 km)がコロニーの北側。
+  <b>区間は最大 3 つ</b>(別の場所・任意の方位。北から区間 1・2・3 の順に、隙間なくつなぐ。合計 30 km 以内で、未満なら南北の中央に寄せる。南北を反転してつなぐ区間は、方位を +180°)。ドラッグで、区間の中心を動かす。</div>
+ <fieldset><legend>区間</legend>
+  <div id="segs"></div>
+  <div id="total"></div>
+  <button id="addseg">区間を足す</button>
   <button id="reset">提案に戻す</button><button id="save">計画を保存(JSON)</button><button id="load">読み込み</button>
   <input id="file" type="file" accept=".json,application/json" hidden>
  </fieldset>
  <div id="stats"></div>
- <fieldset><legend>目印の、帯の中の位置(軸方向は始めから。横は右 = スピンワード側が +)</legend><table id="lm"></table></fieldset>
+ <fieldset><legend>目印の、帯の中の位置(軸方向は始めから。横は右 = スピンワード側が +)</legend><table id="lm"></table>
+  <button id="addlm">目印を足す(地図をクリック)</button><span id="lmhint" class="note"></span></fieldset>
  <fieldset><legend>表示</legend>
   <label><input type="checkbox" id="vCur" checked> いまの切り出し(片の枠)</label>
   <label><input type="checkbox" id="vB" checked> 建物(LOD1)のメッシュ</label>
@@ -100,7 +107,7 @@ PAGE = """<!doctype html>
 const D = __DATA__;
 const MLAT = 111000.0, MLON = 111320.0 * Math.cos(D.start.lat * Math.PI / 180);
 const W = D.width, HALF_W = W / 2;
-const KEY = "cut_plan_v1_" + D.land;
+const KEY = "cut_plan_v2_" + D.land;
 const rad = d => d * Math.PI / 180;
 const map = L.map("map", {maxZoom: 19}).fitBounds(D.bounds);
 L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", {attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>', maxZoom: 19, maxNativeZoom: 18}).addTo(map);
@@ -115,60 +122,191 @@ for (const city in D.coverage) {
   (c.dem_rects || []).forEach(r => { L.rectangle([[r[0], r[1]], [r[2], r[3]]], {color: col, weight: 1, fill: false, dashArray: "2 4"}).addTo(layers.vD); meshes.push({kind: "dem", city, c: [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2]}); });
 }
 (D.lod2_dots || []).forEach(p => L.circleMarker(p, {radius: 2, color: "#f0f", weight: 1, fillOpacity: .8}).addTo(layers.vL2));
+(D.current_polys || []).forEach((q, i) => { L.polygon(q, {color: "#fff", weight: 2, fill: false, dashArray: "8 5"}).addTo(layers.vCur).bindTooltip("いまの切り出し 区間 " + (i + 1)); });
 (D.current || []).forEach((b, i) => { L.rectangle(b, {color: "#fff", weight: 2, fill: false, dashArray: "8 5"}).addTo(layers.vCur).bindTooltip("いまの切り出し 片 " + i); });
-// ---- 目印 ----
-D.landmarks.forEach(m => { m.mk = L.marker([m.lat, m.lon], {icon: L.divIcon({className: "", html: '<span class="lab">★ ' + m.name + "</span>", iconSize: [0, 0]})}).addTo(map); });
-// ---- 提案の帯 ----
-let plan = Object.assign({}, D.start);
-try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s && s.base === D.base) plan = s.plan; } catch (e) {}
-const strip = L.polygon([[0, 0]], {color: "#f80", weight: 4, fillOpacity: .12}).addTo(map);
-const axis = L.polyline([[0, 0]], {color: "#e00", weight: 4}).addTo(map);
-const head = L.marker([0, 0], {icon: L.divIcon({className: "", html: '<span class="lab" style="background:#fc8">始め(x=−15 km。北側)</span>', iconSize: [0, 0]})}).addTo(map);
-const tail = L.marker([0, 0], {icon: L.divIcon({className: "", html: '<span class="lab" style="background:#fc8">終わり(x=+15 km)</span>', iconSize: [0, 0]})}).addTo(map);
-const ticks = L.layerGroup().addTo(map);
-const centre = L.marker([plan.lat, plan.lon], {draggable: true, title: "ドラッグで中心を動かす"}).addTo(map);
-const ll = (p, a, l) => { // 中心から、軸方向 a(m)・右へ l(m)の点の [lat, lon]
-  const b = rad(plan.bearing), ux = Math.sin(b), uy = Math.cos(b), rx = Math.cos(b), ry = -Math.sin(b);
-  return [plan.lat + (a * uy + l * ry) / MLAT, plan.lon + (a * ux + l * rx) / MLON];
+// ---- 目印(画面で足す・消す。このブラウザに覚える。計画の JSON にも入る) ----
+const LMKEY = "cut_lm_v1_" + D.land;
+let LM = D.landmarks.map(m => ({name: m.name, lat: m.lat, lon: m.lon}));
+try { const s = JSON.parse(localStorage.getItem(LMKEY) || "null"); if (Array.isArray(s)) LM = s; } catch (e) {}
+const lmLayer = L.layerGroup().addTo(map);
+function drawLandmarks() {
+  lmLayer.clearLayers();
+  LM.forEach(m => L.marker([m.lat, m.lon], {icon: L.divIcon({className: "", html: '<span class="lab">★ ' + esc(m.name) + "</span>", iconSize: [0, 0]})}).addTo(lmLayer));
+  try { localStorage.setItem(LMKEY, JSON.stringify(LM)); } catch (e) {}
+}
+let addingLm = false;
+document.getElementById("addlm").onclick = () => { addingLm = !addingLm; document.getElementById("lmhint").textContent = addingLm ? "  地図をクリックすると、その位置に目印を置く" : ""; map.getContainer().style.cursor = addingLm ? "crosshair" : ""; };
+map.on("click", e => {
+  if (!addingLm) return;
+  const name = prompt("目印の名前", ""); addingLm = false; document.getElementById("lmhint").textContent = ""; map.getContainer().style.cursor = "";
+  if (name) { LM.push({name, lat: e.latlng.lat, lon: e.latlng.lng}); drawLandmarks(); refresh(); }
+});
+// ---- 提案の帯(区間は最大 3 つ。軸方向へ順に並べる) ----
+const MAXSEG = 3, SEGC = ["#f80", "#0bf", "#c0f"];
+const newSeg = () => Object.assign({}, D.start);
+let plan = {segs: [newSeg()], active: 0};
+try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s && s.base === D.base && s.plan && Array.isArray(s.plan.segs) && s.plan.segs.length) plan = s.plan; } catch (e) {}
+const segLayer = L.layerGroup().addTo(map);
+const markers = [0, 1, 2].map(i => {
+  const m = L.marker([plan.segs[0].lat, plan.segs[0].lon], {draggable: true, title: "ドラッグで区間 " + (i + 1) + " の中心を動かす", zIndexOffset: 500,
+    icon: L.divIcon({className: "", html: '<div style="width:28px;height:28px;margin:-14px 0 0 -14px;border-radius:50%;background:' + SEGC[i] + ';border:3px solid #fff;box-shadow:0 0 4px #000;color:#000;font:bold 15px/22px sans-serif;text-align:center;cursor:grab">' + (i + 1) + "</div>", iconSize: [0, 0]})});
+  m.on("dragstart", () => { plan.active = i; refresh(); });
+  m.on("drag", e => { const p = e.target.getLatLng(); plan.segs[i].lat = p.lat; plan.segs[i].lon = p.lng; plan.active = i; refresh(); });
+  return m;
+});
+// 方位の操作: 各区間の終わりの赤い丸をドラッグすると、中心からその丸への向きが方位になる(長さは変えない。0.5° 刻み)
+let dragRot = -1;
+const handles = [0, 1, 2].map(i => {
+  const m = L.marker([plan.segs[0].lat, plan.segs[0].lon], {draggable: true, zIndexOffset: 1000, title: "ドラッグで区間 " + (i + 1) + " の方位を変える",
+    icon: L.divIcon({className: "", html: '<div style="width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#e00;border:2px solid #fff;box-shadow:0 0 3px #000;cursor:grab"></div>', iconSize: [0, 0]})});
+  m.on("dragstart", () => { dragRot = i; plan.active = i; });
+  m.on("drag", e => {
+    const s = plan.segs[i], p = e.target.getLatLng();
+    const dx = (p.lng - s.lon) * MLON, dy = (p.lat - s.lat) * MLAT;
+    if (Math.hypot(dx, dy) < 50) return;
+    s.bearing = (Math.round(Math.atan2(dx, dy) * 180 / Math.PI * 2) / 2 + 360) % 360; refresh();
+  });
+  m.on("dragend", () => { dragRot = -1; refresh(); });
+  return m;
+});
+const ll = (s, a, l) => { // 区間 s の中心から、軸方向 a(m)・右へ l(m)の点の [lat, lon]
+  const b = rad(s.bearing), ux = Math.sin(b), uy = Math.cos(b), rx = Math.cos(b), ry = -Math.sin(b);
+  return [s.lat + (a * uy + l * ry) / MLAT, s.lon + (a * ux + l * rx) / MLON];
 };
-function toStrip(lat, lon) { // 点の、軸方向(中心から)・横(右が +)(m)
-  const dx = (lon - plan.lon) * MLON, dy = (lat - plan.lat) * MLAT, b = rad(plan.bearing);
+function toStrip(s, lat, lon) { // 点の、区間 s の中心からの軸方向・横(右が +)(m)
+  const dx = (lon - s.lon) * MLON, dy = (lat - s.lat) * MLAT, b = rad(s.bearing);
   return [dx * Math.sin(b) + dy * Math.cos(b), dx * Math.cos(b) - dy * Math.sin(b)];
 }
+// 区間の軸方向の始め(m。帯の x = −15 km から測る)。北から区間 1・2・3 の順に隙間なくつなぎ、合計が 30 km 未満なら南北の中央に寄せる
+const starts = () => { let a = (30000 - plan.segs.reduce((t, s) => t + s.length, 0)) / 2; return plan.segs.map(s => { const r = a; a += s.length; return r; }); };
+// 区間どうしが重ならないようにする: 重なったら、番号の大きい方を、2 つの中心を結ぶ線の反対側(番号の小さい方から離れる向き)へ、重ならなくなるまで動かす
+let shiftNote = "";
+function rectsOverlap(a, b) { // a, b = 区間。幅方向 HALF_W、軸方向 length/2 の長方形が重なるか(分離軸の判定。1 m までの接触は重ならないとみなす)
+  const dx = (b.lon - a.lon) * MLON, dy = (b.lat - a.lat) * MLAT;
+  const ax = [rad(a.bearing), rad(b.bearing)].flatMap(t => [[Math.sin(t), Math.cos(t)], [Math.cos(t), -Math.sin(t)]]);
+  const rad1 = (s, v) => (s.length / 2) * Math.abs(Math.sin(rad(s.bearing)) * v[0] + Math.cos(rad(s.bearing)) * v[1]) + HALF_W * Math.abs(Math.cos(rad(s.bearing)) * v[0] - Math.sin(rad(s.bearing)) * v[1]);
+  return ax.every(v => Math.abs(dx * v[0] + dy * v[1]) < rad1(a, v) + rad1(b, v) - 1);
+}
+function fixOverlaps() {
+  shiftNote = "";
+  for (let j = 1; j < plan.segs.length; j++) for (let pass = 0; pass < 4; pass++) {
+    let moved = false;
+    for (let i = 0; i < j; i++) {
+      const a = plan.segs[i], b = plan.segs[j];
+      if (!rectsOverlap(a, b)) continue;
+      let dx = (b.lon - a.lon) * MLON, dy = (b.lat - a.lat) * MLAT, d = Math.hypot(dx, dy);
+      if (d < 1) { dx = Math.sin(rad(a.bearing)); dy = Math.cos(rad(a.bearing)); d = 1; }   // 中心が一致していたら、番号の小さい方の軸の向き
+      const ux = dx / d, uy = dy / d, orig = {lat: b.lat, lon: b.lon};
+      const at = t => Object.assign({}, b, {lat: orig.lat + t * uy / MLAT, lon: orig.lon + t * ux / MLON});
+      let lo = 0, hi = 20;
+      while (rectsOverlap(a, at(hi)) && hi < 100000) { lo = hi; hi *= 2; }
+      for (let k = 0; k < 14; k++) { const mid = (lo + hi) / 2; if (rectsOverlap(a, at(mid))) lo = mid; else hi = mid; }
+      b.lat = at(hi + 1).lat; b.lon = at(hi + 1).lon; moved = true;
+      shiftNote += "区間 " + (j + 1) + " を、区間 " + (i + 1) + " と重ならないよう " + Math.round(hi + 1) + " m ずらした。 ";
+    }
+    if (!moved) break;
+  }
+}
 function refresh() {
-  const L2 = plan.length / 2;
-  strip.setLatLngs([ll(0, -L2, -HALF_W), ll(0, -L2, HALF_W), ll(0, L2, HALF_W), ll(0, L2, -HALF_W)]);
-  axis.setLatLngs([ll(0, -L2, 0), ll(0, L2, 0)]);
-  head.setLatLng(ll(0, -L2, 0)); tail.setLatLng(ll(0, L2, 0)); centre.setLatLng([plan.lat, plan.lon]);
-  ticks.clearLayers();
-  for (let k = -15000; k <= 15000; k += 5000) if (Math.abs(k) <= L2) L.polyline([ll(0, k, -HALF_W), ll(0, k, HALF_W)], {color: "#f80", weight: 2, dashArray: "4 4"}).addTo(ticks).bindTooltip("軸方向 " + k / 1000 + " km");
-  document.getElementById("lat").value = plan.lat.toFixed(5); document.getElementById("lon").value = plan.lon.toFixed(5);
-  document.getElementById("brg").value = Math.round(plan.bearing * 10) / 10; document.getElementById("len").value = (plan.length / 1000).toFixed(1);
-  // 目印
-  const t = document.getElementById("lm"); t.innerHTML = "<tr><th>目印</th><th>軸方向</th><th>横</th><th></th></tr>";
-  D.landmarks.forEach(m => { const [a, l] = toStrip(m.lat, m.lon); const x = a + L2 - 15000 + 15000 - L2; const ax = a + 0; const inside = Math.abs(l) <= HALF_W && Math.abs(a) <= L2;
-    t.innerHTML += "<tr><td>" + esc(m.name) + "</td><td>" + ((a + L2) / 1000 - 15).toFixed(2) + " km</td><td>" + (l / 1000).toFixed(2) + " km</td><td class='" + (inside ? "ok" : "ng") + "'>" + (inside ? "中" : "外") + "</td></tr>"; });
-  // 帯の中のメッシュ
-  const cnt = {}; meshes.forEach(m => { const [a, l] = toStrip(m.c[0], m.c[1]); if (Math.abs(a) <= L2 + 700 && Math.abs(l) <= HALF_W + 700) { const k = m.kind + ":" + m.city; cnt[k] = (cnt[k] || 0) + 1; } });
+  fixOverlaps();
+  const st = starts(), tot = plan.segs.reduce((t, s) => t + s.length, 0);
+  segLayer.clearLayers();
+  plan.segs.forEach((s, i) => {
+    const L2 = s.length / 2, col = SEGC[i], act = i === plan.active;
+    L.polygon([ll(s, -L2, -HALF_W), ll(s, -L2, HALF_W), ll(s, L2, HALF_W), ll(s, L2, -HALF_W)], {color: col, weight: act ? 5 : 3, fillOpacity: act ? .16 : .06}).addTo(segLayer).on("click", () => { plan.active = i; refresh(); })
+      .bindTooltip("区間 " + (i + 1) + "(軸方向 " + (st[i] / 1000 - 15).toFixed(1) + "〜" + ((st[i] + s.length) / 1000 - 15).toFixed(1) + " km)");
+    L.polyline([ll(s, -L2, 0), ll(s, L2, 0)], {color: "#e00", weight: 4}).addTo(segLayer);
+    L.marker(ll(s, -L2, 0), {icon: L.divIcon({className: "", html: '<span class="lab" style="background:' + col + '55">区間 ' + (i + 1) + " 始め(コロニーの x=" + (st[i] / 1000 - 15).toFixed(1) + " km)</span>", iconSize: [0, 0]})}).addTo(segLayer);
+    L.marker(ll(s, L2, 0), {icon: L.divIcon({className: "", html: '<span class="lab" style="background:' + col + '55">区間 ' + (i + 1) + " 終わり(コロニーの x=" + ((st[i] + s.length) / 1000 - 15).toFixed(1) + " km。長さ " + (s.length / 1000).toFixed(1) + " km)</span>", iconSize: [0, 0]})}).addTo(segLayer);
+    for (let k = -15000; k <= 15000; k += 5000) if (Math.abs(k) < L2) L.polyline([ll(s, k, -HALF_W), ll(s, k, HALF_W)], {color: col, weight: 2, dashArray: "4 4"}).addTo(segLayer);
+  });
+  markers.forEach((m, i) => { if (i < plan.segs.length) { if (!map.hasLayer(m)) m.addTo(map); m.setLatLng([plan.segs[i].lat, plan.segs[i].lon]); } else if (map.hasLayer(m)) map.removeLayer(m); });
+  handles.forEach((h, i) => { if (i < plan.segs.length) { if (!map.hasLayer(h)) h.addTo(map); if (dragRot !== i) h.setLatLng(ll(plan.segs[i], plan.segs[i].length / 2, 0)); } else if (map.hasLayer(h)) map.removeLayer(h); });
+  updateCards(st);
+  document.getElementById("total").innerHTML = (shiftNote ? "<div class='ng'>" + shiftNote + "</div>" : "") + "合計 " + (tot / 1000).toFixed(1) + " km / 30 km" + (tot > 30000 ? " <span class='ng'>(30 km を超える。保存できない)</span>" : (tot < 29999.5 ? "(南北の中央に寄せる。両端 " + ((30000 - tot) / 2000).toFixed(1) + " km は今の床のまま)" : ""));
+  document.getElementById("addseg").disabled = plan.segs.length >= MAXSEG || tot > 30000 - 100;     // 残りが 100 m 未満の区間は作れない(strip_segments.py が拒否する)
+  // 目印: どの区間の、どの位置か
+  const t = document.getElementById("lm"); t.innerHTML = "<tr><th>目印</th><th>区間</th><th>軸方向(帯の始めから)</th><th>横</th><th></th></tr>";
+  LM.forEach((m, mi) => {
+    let hit = null;
+    plan.segs.forEach((s, i) => { if (hit) return; const [a, l] = toStrip(s, m.lat, m.lon); if (Math.abs(l) <= HALF_W && Math.abs(a) <= s.length / 2) hit = [i, (st[i] + a + s.length / 2) / 1000 - 15, l]; });
+    t.innerHTML += "<tr><td>" + esc(m.name) + "</td>" + (hit ? "<td class='ok'>" + (hit[0] + 1) + "</td><td>" + hit[1].toFixed(2) + " km</td><td>" + (hit[2] / 1000).toFixed(2) + " km</td>" : "<td class='ng'>外</td><td></td><td></td>") + "<td><button data-lm='" + mi + "'>消す</button></td></tr>"; });
+  t.querySelectorAll("button[data-lm]").forEach(b => b.onclick = () => { LM.splice(+b.dataset.lm, 1); drawLandmarks(); refresh(); });
+  // 帯の中のメッシュ(どれかの区間に入ればよい)
+  const cnt = {}; meshes.forEach(m => { if (plan.segs.some(s => { const [a, l] = toStrip(s, m.c[0], m.c[1]); return Math.abs(a) <= s.length / 2 + 700 && Math.abs(l) <= HALF_W + 700; })) { const k = m.kind + ":" + m.city; cnt[k] = (cnt[k] || 0) + 1; } });
   const names = {bldg: "建物(LOD1)メッシュ", lod2: "LOD2 メッシュ", dem: "地形(DEM)メッシュ"};
-  document.getElementById("stats").innerHTML = "<div class='note'>帯(+ 余白 0.7 km)にかかるデータのメッシュ数(取得する量の目安):</div>" + Object.keys(cnt).sort().map(k => names[k.split(":")[0]] + "(" + k.split(":")[1] + "): " + cnt[k]).join("<br>");
+  document.getElementById("stats").innerHTML = "<div class='note'>区間(+ 余白 0.7 km)にかかるデータのメッシュ数(取得する量の目安):</div>" + Object.keys(cnt).sort().map(k => names[k.split(":")[0]] + "(" + k.split(":")[1] + "): " + cnt[k]).join("<br>");
   try { localStorage.setItem(KEY, JSON.stringify({base: D.base, plan})); } catch (e) {}
 }
 const esc = t => String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-centre.on("drag", e => { const p = e.target.getLatLng(); plan.lat = p.lat; plan.lon = p.lng; refresh(); });
-["lat", "lon", "brg", "len"].forEach(id => document.getElementById(id).addEventListener("change", () => {
-  plan.lat = +document.getElementById("lat").value; plan.lon = +document.getElementById("lon").value;
-  plan.bearing = ((+document.getElementById("brg").value) % 360 + 360) % 360; plan.length = Math.max(1000, Math.min(30000, +document.getElementById("len").value * 1000)); refresh(); }));
-document.getElementById("flip").onclick = () => { plan.bearing = (plan.bearing + 180) % 360; refresh(); };
-document.getElementById("reset").onclick = () => { plan = Object.assign({}, D.start); refresh(); };
+// ---- 区間ごとの入力欄(3 つとも常に見える。選択中の区間は、太い枠・番号つきの丸・「選択中」で示す) ----
+const segsEl = document.getElementById("segs");
+let cardCount = -1;
+function buildCards() {
+  segsEl.innerHTML = plan.segs.map((s, i) => '<div class="seg" data-i="' + i + '" style="border-color:' + SEGC[i] + '">'
+    + '<div class="row"><b style="color:' + SEGC[i] + ';font-size:16px">● 区間 ' + (i + 1) + '</b> <span class="sel"></span> <span class="info note"></span>'
+    + '</div>'
+    + '<div class="row">中心の緯度 <input type="number" step="0.0001" data-f="lat"> 経度 <input type="number" step="0.0001" data-f="lon"></div>'
+    + '<div class="row">方位(北 0°・東 90°) <input type="number" step="1" data-f="brg"> ° <button data-a="flip">軸を反転(+180°)</button></div>'
+    + '<div class="row">長さ <input type="number" step="0.1" min="0.1" max="30" data-f="len"> km</div>'
+    + '<div class="row" style="text-align:right"><button data-a="del"' + (plan.segs.length <= 1 ? " disabled" : "") + '>この区間を消す</button></div></div>').join("");
+  cardCount = plan.segs.length;
+}
+function updateCards(st) {
+  if (cardCount !== plan.segs.length) buildCards();
+  segsEl.querySelectorAll(".seg").forEach(card => {
+    const i = +card.dataset.i, s = plan.segs[i];
+    card.classList.toggle("act", i === plan.active);
+    card.querySelector(".sel").textContent = i === plan.active ? "◀ 選択中(地図の太い枠)" : "";
+    card.querySelector(".info").textContent = "コロニーの x = " + (st[i] / 1000 - 15).toFixed(1) + " → " + ((st[i] + s.length) / 1000 - 15).toFixed(1) + " km";
+    const val = {lat: s.lat.toFixed(5), lon: s.lon.toFixed(5), brg: String(Math.round(s.bearing * 10) / 10), len: (s.length / 1000).toFixed(1)};
+    card.querySelectorAll("input").forEach(inp => { if (document.activeElement !== inp) inp.value = val[inp.dataset.f]; });
+  });
+}
+segsEl.addEventListener("click", e => {
+  const card = e.target.closest(".seg"); if (!card) return;
+  const i = +card.dataset.i, a = e.target.dataset.a;
+  if (a === "flip") plan.segs[i].bearing = (plan.segs[i].bearing + 180) % 360;
+  else if (a === "del") {
+    if (plan.segs.length > 1 && confirm("区間 " + (i + 1) + " を消しますか？(消した区間は、元に戻せません)")) { plan.segs.splice(i, 1); plan.active = Math.min(i, plan.segs.length - 1); refresh(); }
+    return;
+  }
+  plan.active = i; refresh();
+});
+segsEl.addEventListener("change", e => {
+  const card = e.target.closest(".seg"), f = e.target.dataset.f; if (!card || !f) return;
+  const i = +card.dataset.i, s = plan.segs[i], v = +e.target.value;
+  if (f === "lat") s.lat = v; else if (f === "lon") s.lon = v;
+  else if (f === "brg") s.bearing = (v % 360 + 360) % 360;
+  else s.length = Math.max(100, Math.min(30000, Math.round(v * 10000) / 10));
+  plan.active = i; refresh();
+});
+document.getElementById("reset").onclick = () => { plan = {segs: [newSeg()], active: 0}; refresh(); };
+document.getElementById("addseg").onclick = () => { // 新しい区間: 残りの長さ。中心は、いまの区間の終わりの先(重ならない場所から始める)
+  const tot = plan.segs.reduce((t, s) => t + s.length, 0), last = plan.segs[plan.segs.length - 1];
+  const [la, lo] = ll(last, last.length / 2 + 3000, 0);
+  plan.segs.push({lat: la, lon: lo, bearing: last.bearing, length: Math.min(10000, 30000 - tot)}); plan.active = plan.segs.length - 1; refresh(); };
 document.getElementById("save").onclick = () => {
-  const out = {land: D.land, sector: D.sector, center: {lat: plan.lat, lon: plan.lon}, bearing_deg: plan.bearing, length_m: plan.length, width_m: W,
-    note: "bearing_deg = 軸の向き(始め → 終わり。北 0°・東 90°)。始め = x −15 km(コロニーの北側)。右(+)= スピンワード側", landmarks: D.landmarks.map(m => { const [a, l] = toStrip(m.lat, m.lon); return {name: m.name, axial_m: a + plan.length / 2, lateral_m: l}; })};
+  const tot = plan.segs.reduce((t, s) => t + s.length, 0);
+  if (tot > 30000) { alert("区間の長さの合計が 30 km を超えている"); return; }
+  const st = starts(), s0 = plan.segs[0];
+  const out = {land: D.land, sector: D.sector, width_m: W,
+    segments: plan.segs.map(s => ({center: {lat: s.lat, lon: s.lon}, bearing_deg: s.bearing, length_m: s.length})),
+    // 区間 1 つの旧い読み手のための項目(最初の区間)
+    center: {lat: s0.lat, lon: s0.lon}, bearing_deg: s0.bearing, length_m: s0.length,
+    note: "segments = 区間(軸方向 x −15 km から順に並べる)。bearing_deg = 軸の向き(始め → 終わり。北 0°・東 90°)。始め = x −15 km(コロニーの北側)。右(+)= スピンワード側。center / bearing_deg / length_m は最初の区間(旧い形)",
+    landmarks: LM.map(m => { const base = {name: m.name, lat: m.lat, lon: m.lon}; for (let i = 0; i < plan.segs.length; i++) { const s = plan.segs[i], [a, l] = toStrip(s, m.lat, m.lon); if (Math.abs(l) <= HALF_W && Math.abs(a) <= s.length / 2) return Object.assign(base, {segment: i + 1, axial_m: st[i] + a + s.length / 2, lateral_m: l}); } return Object.assign(base, {segment: null}); })};
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], {type: "application/json"})); a.download = D.land + "_cut_plan.json"; a.click();
 };
 document.getElementById("load").onclick = () => document.getElementById("file").click();
-document.getElementById("file").onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(t => { const o = JSON.parse(t); plan = {lat: o.center.lat, lon: o.center.lon, bearing: o.bearing_deg, length: o.length_m}; refresh(); }).catch(() => alert("読めない")); e.target.value = ""; };
+document.getElementById("file").onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(t => { const o = JSON.parse(t);
+  const src = Array.isArray(o.segments) && o.segments.length ? o.segments : [{center: o.center, bearing_deg: o.bearing_deg, length_m: o.length_m}];
+  if (src.length > MAXSEG) throw new Error("区間は最大 " + MAXSEG);
+  let rest = 30000; plan = {segs: src.map(g => { const len = g.length_m != null ? +g.length_m : rest; rest -= len; return {lat: +g.center.lat, lon: +g.center.lon, bearing: +g.bearing_deg, length: len}; }), active: 0};
+  if (Array.isArray(o.landmarks) && o.landmarks.length && o.landmarks.every(m => m.lat != null && m.lon != null)) { LM = o.landmarks.map(m => ({name: m.name, lat: +m.lat, lon: +m.lon})); drawLandmarks(); }
+  refresh(); }).catch(() => alert("読めない")); e.target.value = ""; };
 ["vCur", "vB", "vL2", "vD"].forEach(id => document.getElementById(id).onchange = e => e.target.checked ? layers[id].addTo(map) : map.removeLayer(layers[id]));
+drawLandmarks();
 refresh();
 </script></body></html>
 """
@@ -200,10 +338,19 @@ def main():
             "lod2_rects": [list(mesh_rect(m)) for m in c.get("lod2", [])],
             "dem_rects": [list(mesh_rect(m)) for m in sorted({x[:8] if len(x) > 6 else x for x in c.get("dem", [])})],
         }
-    landmarks = json.load(open(os.path.expanduser(opts["--landmarks"]), encoding="utf-8")) if opts["--landmarks"] else DEFAULT_LANDMARKS.get(land, [])
+    # 目印は、指定したときだけ(既定は無し。画面で足せる)。--landmarks = JSON ファイル、または組み込みの名前(toyohashi)
+    lm_arg = opts["--landmarks"]
+    if not lm_arg:
+        landmarks = []
+    elif lm_arg in DEFAULT_LANDMARKS:
+        landmarks = DEFAULT_LANDMARKS[lm_arg]
+    else:
+        landmarks = json.load(open(os.path.expanduser(lm_arg), encoding="utf-8"))
     # 提案の帯の初期値: 目印がすべて幅に収まる最小の広がりになる方位を探し、最初の目印を軸の始めから 6 km の所に置く
     mlat, mlon = 111000.0, 111320.0 * math.cos(math.radians(landmarks[0]["lat"] if landmarks else 35.0))
-    start = {"lat": 35.0, "lon": 137.0, "bearing": 180.0, "length": 30000.0}
+    cc = [[(r[0] + r[2]) / 2, (r[1] + r[3]) / 2] for c in coverage.values() for r in c["bldg_rects"] + c["dem_rects"]]
+    ctr = (float(np.mean([c[0] for c in cc])), float(np.mean([c[1] for c in cc]))) if cc else (35.0, 137.0)    # 目印が無いときの初期位置: データの範囲の真ん中
+    start = {"lat": ctr[0], "lon": ctr[1], "bearing": 180.0, "length": 30000.0}
     if landmarks:
         p0 = landmarks[0]
         xy = np.array([[(m["lon"] - p0["lon"]) * mlon, (m["lat"] - p0["lat"]) * mlat] for m in landmarks])
@@ -226,9 +373,17 @@ def main():
         centre = u * 6000.0 + n * mid                                  # 最初の目印は、軸の始めから 9 km(中心から −6 km)
         start = {"lat": p0["lat"] + centre[1] / mlat, "lon": p0["lon"] + centre[0] / mlon, "bearing": float(b), "length": 30000.0}
     current = []
+    cur_polys = []
     if opts["--strip"] and opts["--region"]:
         sm = json.load(open(os.path.join(os.path.expanduser(opts["--strip"]), "meta.json"), encoding="utf-8"))
         gm = json.load(open(os.path.join(os.path.expanduser(opts["--region"]), "meta.json"), encoding="utf-8"))
+        for g in sm.get("segments", []):                        # 区間つきの帯: 回転した長方形(4 隅)
+            lx, ly = g["center_grid_m"]
+            bb = math.radians(g["bearing_deg"])
+            hl, hw = g["length_m"] / 2, WIDTH / 2
+            cur_polys.append([[gm["origin_lat_deg"] + (ly + sa * hl * math.cos(bb) - sw * hw * math.sin(bb)) / gm["m_per_deg_lat"],
+                               gm["origin_lon_deg"] + (lx + sa * hl * math.sin(bb) + sw * hw * math.cos(bb)) / gm["m_per_deg_lon"]]
+                              for sa, sw in ((-1, -1), (-1, 1), (1, 1), (1, -1))])
         for pc in sm.get("pieces", []):
             x1, y1 = pc["piece_east"], pc["y_top"]
             x0, y0 = x1 - sm["piece_width_m"], y1 - sm["piece_length_m"]
@@ -242,10 +397,10 @@ def main():
                 if "lod2Solid" in m.group(0) and fp is not None:
                     c = fp.mean(axis=0)
                     dots.append([round(float(c[0]), 6), round(float(c[1]), 6)])
-    lats = [m["lat"] for m in landmarks] + [p[0] for r in current for p in r]
-    lons = [m["lon"] for m in landmarks] + [p[1] for r in current for p in r]
+    lats = [m["lat"] for m in landmarks] + [c[0] for c in cc] + [p[0] for r in current for p in r] + [p[0] for q in cur_polys for p in q]
+    lons = [m["lon"] for m in landmarks] + [c[1] for c in cc] + [p[1] for r in current for p in r] + [p[1] for q in cur_polys for p in q]
     pad = 0.03
-    data = {"land": land, "sector": int(opts["--sector"]), "width": WIDTH, "start": start, "coverage": coverage, "landmarks": landmarks, "current": current,
+    data = {"land": land, "sector": int(opts["--sector"]), "width": WIDTH, "start": start, "coverage": coverage, "landmarks": landmarks, "current": current, "current_polys": cur_polys,
             "lod2_dots": dots, "base": "v1", "bounds": [[min(lats) - pad, min(lons) - pad], [max(lats) + pad, max(lons) + pad]] if lats else [[34, 137], [35, 138]]}
     page = PAGE.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/")).replace("__LAND__", land).replace("__SECTOR__", opts["--sector"])
     with open(out, "w", encoding="utf-8") as f:
