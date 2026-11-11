@@ -65,24 +65,37 @@ def strip_overlaps(code, gmeta, smeta, margin):
     la0, lo0, la1, lo1 = mesh3_bounds(code)
     x = ((lo0 + lo1) / 2 - gmeta["origin_lon_deg"]) * gmeta["m_per_deg_lon"]
     y = ((la0 + la1) / 2 - gmeta["origin_lat_deg"]) * gmeta["m_per_deg_lat"]
+    pad = margin + 650.0
+    if "segments" in smeta:                               # 区間つきの帯(strip_segments.py): どれかの区間に重なるか
+        for g in smeta["segments"]:
+            lx, ly = g["center_grid_m"]
+            b = math.radians(g["bearing_deg"])
+            a_ = (x - lx) * math.sin(b) + (y - ly) * math.cos(b)
+            xr = (x - lx) * math.cos(b) - (y - ly) * math.sin(b)
+            if abs(a_) <= g["length_m"] / 2 + pad and abs(xr) <= HALF_WIDTH_M + pad:
+                return True
+        return False
     lx, ly = smeta["strip_center_grid_m"]
     b = math.radians(smeta["bearing_deg"])
     a_ = (x - lx) * math.sin(b) + (y - ly) * math.cos(b)
     xr = (x - lx) * math.cos(b) - (y - ly) * math.sin(b)
-    pad = margin + 650.0
     return abs(a_) <= 15000.0 + pad and abs(xr) <= HALF_WIDTH_M + pad
 
 
 def plan_overlaps(code, plan, margin):
     """Whether the 3rd mesh overlaps the strip of a cut plan (JP: 切り出し計画の帯と重なるか。計画 JSON の中心・方位・長さを、緯度経度のまま使う)."""
     la0, lo0, la1, lo1 = mesh3_bounds(code)
-    lat0, lon0, b = plan["center"]["lat"], plan["center"]["lon"], math.radians(plan["bearing_deg"])
-    mlat, mlon = 111000.0, 111320.0 * math.cos(math.radians(lat0))
-    dx, dy = ((lo0 + lo1) / 2 - lon0) * mlon, ((la0 + la1) / 2 - lat0) * mlat
-    a_ = dx * math.sin(b) + dy * math.cos(b)
-    xr = dx * math.cos(b) - dy * math.sin(b)
     pad = margin + 650.0
-    return abs(a_) <= plan.get("length_m", 30000.0) / 2 + pad and abs(xr) <= HALF_WIDTH_M + pad
+    segs = plan.get("segments") or [{"center": plan["center"], "bearing_deg": plan["bearing_deg"], "length_m": plan.get("length_m", 30000.0)}]
+    for g in segs:                                        # 区間つきの計画: どれかの区間に重なるか(length_m 省略 = 残り全部 → 30 km で多めに見る)
+        lat0, lon0, b = g["center"]["lat"], g["center"]["lon"], math.radians(g["bearing_deg"])
+        mlat, mlon = 111000.0, 111320.0 * math.cos(math.radians(lat0))
+        dx, dy = ((lo0 + lo1) / 2 - lon0) * mlon, ((la0 + la1) / 2 - lat0) * mlat
+        a_ = dx * math.sin(b) + dy * math.cos(b)
+        xr = dx * math.cos(b) - dy * math.sin(b)
+        if abs(a_) <= g.get("length_m", 30000.0) / 2 + pad and abs(xr) <= HALF_WIDTH_M + pad:
+            return True
+    return False
 
 
 def main_plan(argv):
@@ -155,7 +168,7 @@ def main():
     with open(os.path.join(strip_dir, "meta.json"), encoding="utf-8") as f:
         smeta = json.load(f)
     single = "pieces" not in smeta
-    if single and "strip_center_grid_m" not in smeta:
+    if single and "strip_center_grid_m" not in smeta and "segments" not in smeta:
         sys.exit("帯の meta.json に pieces も strip_center_grid_m も無い(strip_pieces.py / strip_cut.py の出力ではない)")
     rects = [] if single else piece_rects(smeta, margin)
     zf = open_zip(url)

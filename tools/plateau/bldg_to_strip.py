@@ -180,6 +180,11 @@ def piece_frames(strip_meta):
     JP: `strip_pieces.py` の帯(片 3 つ)の、片ごとの座標系。片の中心(東の縁 − 1.5 km、北端 − 5 km)、向き = 南向き(bearing)、
     a_off = 片の中心の軸方向の位置(片 p は −15 km + 10 km x p + 5 km)、a_half = 片の長さの半分。
     """
+    if "segments" in strip_meta:                           # 区間つきの帯(`strip_segments.py`): 区間ごとの中心・向き・長さ
+        w = math.pi * 3000.0 / 3
+        return [{"lx": g["center_grid_m"][0], "ly": g["center_grid_m"][1], "bearing": g["bearing_deg"],
+                 "a_off": -LENGTH / 2 + g["a_start_m"] + g["length_m"] / 2, "a_half": g["length_m"] / 2, "half_w": w / 2}
+                for g in strip_meta["segments"]]
     if "pieces" not in strip_meta:
         return None
     w, l = strip_meta["piece_width_m"], strip_meta["piece_length_m"]
@@ -472,7 +477,9 @@ def main():
         sm = strip["strip_meta"]
         side = {"bearing_deg": sm["bearing_deg"], "k_m": sm["k_m"], "zero_elevation_m": sm["zero_elevation_m"], "count": int(len(recs)),
                 "terrain_mapping": sm.get("terrain_mapping", "plane")}
-        if "pieces" in sm:                                      # 片ごとの帯: 中心の代わりに、片の位置
+        if "segments" in sm:                                    # 区間つきの帯(strip_segments.py): 区間の中心・向き・長さ
+            side["segments"] = sm["segments"]
+        elif "pieces" in sm:                                    # 片ごとの帯: 中心の代わりに、片の位置
             side["pieces"] = sm["pieces"]
         else:
             side["strip_center_grid_m"] = sm["strip_center_grid_m"]

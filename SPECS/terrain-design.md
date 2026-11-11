@@ -471,3 +471,16 @@ LOD2 は、手元の範囲で 482 棟あり、ほぼ全部が、駅の東 0.4〜
 - 負荷(`lod2_perf.gd`): 豊橋 ON 33.8 ms・OFF 33.1 ms(連結前と同じ)。テクスチャのメモリは同じ(1265 MB)。
 - 豊川市(2022 年度)にも LOD2.0 の建物がある(今回の帯の中の LOD2 の候補は、`toyohashi_lod2_map.html` を作り直すと出る。番号は続きから)。
 
+
+
+## 区間つきの切り出し(`strip_segments.py`。2026-11-11。実機確認前)
+
+汎用切り出しツールの第 2 段。1 つの陸(幅 3.14 km・長さ 30 km 以内)を、**最大 3 区間**から作る。各区間は、別の場所・任意の方位・任意の長さ。
+軸方向(x = −15 km)から順に並べ、合計が 30 km に足りない分は今の床のまま。区間のつなぎ目は整合させない(`strip_pieces.py` と同じ)。
+
+- 計画 JSON: `segments: [{center: {lat, lon}, bearing_deg, length_m}, ...]`(最後の区間は length_m 省略 = 残り全部)。`segments` が無い旧い形は区間 1 つ。
+- `python3 -I tools/plateau/strip_segments.py <地域格子> <出力> --plan <計画> [--plan <計画> ...] --mapping cylinder`。高度 0 は、全区間の範囲の標高の 60% 点(既定)。
+- `meta.json` の `segments`(中心の格子 m・方位・長さ・軸方向の始め)が、区間ごとの座標系。`bldg_to_strip.piece_frames` がこれを読み、建物・LOD2・斜面・
+  `outside_report` は片ごとの帯と同じ経路で動く。Godot は、`terrain_buildings.gd` が buildings.json の `segments` と地形 meta の `segments` を照合する。
+- 未: 計画の地図で 3 区間を動かす UI、ゲームでの確認、写真の焼き直しの実地確認。
+- 既知(critic 2026-11-11): 複数の `--plan` を並べて使えるのは `strip_segments.py` だけ。`bldg_fetch.py --plan` と `dem_mosaic_multi.py` は計画 1 つ(区間つき 1 ファイルなら可)。区間が地理的に重なると、建物は横が最も近い側にだけ置かれる。`cut_planner.py` の現在の枠・`lod2_map.py`・`slope_map.py` のツールチップは区間に未対応。

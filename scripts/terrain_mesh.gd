@@ -56,6 +56,18 @@ static func _nodes(cells: int, span: float, step: int, extra := PackedInt32Array
 ## 片のつなぎ目(strip_pieces.py の帯: meta の pieces)の両側のセルの番号。片の数 n で、軸方向を n 等分した境(高さが飛ぶ所)。
 static func _seam_cells(field) -> PackedInt32Array:
 	var out := PackedInt32Array()
+	var segments = field.meta.get("segments", [])
+	if segments is Array and segments.size() > 1:        # 区間つきの帯(strip_segments.py): 区間の終わりの行が境(長さは不揃い)
+		for k in range(0, segments.size() - 1):
+			var g = segments[k]
+			if not (g is Dictionary):
+				continue
+			var end_m: float = float(g.get("a_start_m", 0.0)) + float(g.get("length_m", 0.0))
+			var b2: int = int(round(end_m / field.length_m * field.axial_cells))
+			if b2 > 0 and b2 < field.axial_cells:
+				out.append(b2 - 1)
+				out.append(b2)
+		return out
 	var pieces = field.meta.get("pieces", [])
 	if pieces is Array and pieces.size() > 1:
 		for k in range(1, pieces.size()):

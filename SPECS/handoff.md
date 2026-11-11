@@ -15,6 +15,7 @@
 - [x] (2026-11-11 Claude 対応。ユーザーの確認待ち)**複数 LOD1 エリアの連結**: 豊橋市 + 湖西市 + 豊川市を、1 つの地域格子へ(`tools/plateau/dem_mosaic_multi.py`。キャッシュ・並列)。`toyohashi_multi` に切り替え済み。`terrain-design.md` の「豊橋の複数エリア連結版 `multi`」。
 - [ ] **複数エリア連結のうえで、片の切り出し**(ユーザーのメモ): 角度は任意、1 つの陸は**最大 30 km × 3.14 km**、1 つの陸を**複数の場所から(3 区間程度)**持ってこられるようにする。
   LOD2 の指定・斜面の指定(`lod2_map.py`・`slope_map.py`・`--force-include`)も、複数エリアに対応させる。計画の地図(`cut_planner.py`)を、帯 1 本から、最大 3 区間(各区間の中心・方位・長さ)に拡張する。
+  - 進捗(2026-11-11): バックエンド実装済み = `tools/plateau/strip_segments.py`(計画 JSON の `segments`、最大 3 区間・各区間の中心/方位/長さ。`--plan` の複数指定も可)。`meta.json` に `segments` を書き、`bldg_fetch.py`・`bldg_to_strip.py`(`piece_frames`)・`strip_geometry.py`・`dem_mosaic_multi.py`・`slope_map.py`・`terrain_buildings.gd` が読む。豊橋の実データ 2 区間で帯と建物の変換まで確認(`--self-test` と `terrain_buildings_check.gd` も追加)。**未**: `cut_planner.py` の 3 区間の UI、ゲームでの表示確認、写真の焼き直し、`lod2_map.py` の区間対応(帯 1 本の前提が残っていないか確認)。
 - 詳細・位置関係は `terrain-design.md` の「切り出し計画ツール」。
 
 ## 2026-11-09 追記: 建物の詳細化の調査・決定と、次の作業(次のセッションは、まずここ)

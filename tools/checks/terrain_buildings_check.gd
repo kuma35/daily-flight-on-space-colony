@@ -100,6 +100,20 @@ func _test_strip_match() -> void:
 	f3.store_string(JSON.stringify({"bearing_deg": 180.0, "k_m": 0.0, "zero_elevation_m": 4.0, "pieces": [1, 2, 3]}))
 	f3.close()
 	_expect("pieces の中身が壊れている → false(実行時エラーにならない)", Buildings.new().load(DIR, pm), false)
+	# 区間つきの帯(strip_segments.py): segments で照合する
+	var sg := {"bearing_deg": 122.0, "k_m": 0.0, "zero_elevation_m": 9.0,
+		"segments": [{"center_grid_m": [12609.7, 10671.9], "bearing_deg": 122.0, "length_m": 15000.0}, {"center_grid_m": [4579.4, 14798.7], "bearing_deg": 90.0, "length_m": 10000.0}]}
+	var f4 := FileAccess.open(jp, FileAccess.WRITE)
+	f4.store_string(JSON.stringify(sg))
+	f4.close()
+	_expect("区間つきの帯: 同じ区間 → true", Buildings.new().load(DIR, sg), true)
+	var sg2 := sg.duplicate(true)
+	sg2["segments"][1]["bearing_deg"] = 91.0
+	_expect("区間つきの帯: 区間の向きが違う → false(警告が出る)", Buildings.new().load(DIR, sg2), false)
+	sg2 = sg.duplicate(true)
+	sg2["segments"][0]["length_m"] = 12000.0
+	_expect("区間つきの帯: 区間の長さが違う → false", Buildings.new().load(DIR, sg2), false)
+	_expect("区間つきの帯と、1 本の帯の地形 meta → false", Buildings.new().load(DIR, meta), false)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(jp))
 	_expect("buildings.json が無ければ確かめない → true", Buildings.new().load(DIR, other), true)
 

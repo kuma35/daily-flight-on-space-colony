@@ -15,6 +15,7 @@ Artifact などへ載せない(`lod2_map.py` と同じ)。
 """
 import glob
 import json
+import math
 import os
 import re
 import sys
@@ -140,7 +141,19 @@ def main():
     if opts["--strip"] and opts["--region"]:
         sm = json.load(open(os.path.join(os.path.expanduser(opts["--strip"]), "meta.json"), encoding="utf-8"))
         gm = json.load(open(os.path.join(os.path.expanduser(opts["--region"]), "meta.json"), encoding="utf-8"))
-        for pc in sm["pieces"]:
+        for g in sm.get("segments", []):                       # 区間つきの帯: 回転した長方形の外接枠で示す(回転は図示しない)
+            lx, ly = g["center_grid_m"]
+            b = math.radians(g["bearing_deg"])
+            hl, hw = g["length_m"] / 2, math.pi * 3000.0 / 3 / 2
+            cs = [(lx + sa * hl * math.sin(b) + sw_ * hw * math.cos(b), ly + sa * hl * math.cos(b) - sw_ * hw * math.sin(b)) for sa in (-1, 1) for sw_ in (-1, 1)]
+            x0, x1 = min(c[0] for c in cs), max(c[0] for c in cs)
+            y0, y1 = min(c[1] for c in cs), max(c[1] for c in cs)
+            sw = [gm["origin_lat_deg"] + y0 / gm["m_per_deg_lat"], gm["origin_lon_deg"] + x0 / gm["m_per_deg_lon"]]
+            ne = [gm["origin_lat_deg"] + y1 / gm["m_per_deg_lat"], gm["origin_lon_deg"] + x1 / gm["m_per_deg_lon"]]
+            pieces.append({"bounds": [sw, ne]})
+            lats += [sw[0], ne[0]]
+            lons += [sw[1], ne[1]]
+        for pc in sm.get("pieces", []):
             x1, y1 = pc["piece_east"], pc["y_top"]
             x0, y0 = x1 - sm["piece_width_m"], y1 - sm["piece_length_m"]
             sw = [gm["origin_lat_deg"] + y0 / gm["m_per_deg_lat"], gm["origin_lon_deg"] + x0 / gm["m_per_deg_lon"]]
@@ -148,7 +161,7 @@ def main():
             pieces.append({"bounds": [sw, ne]})
             lats += [sw[0], ne[0]]
             lons += [sw[1], ne[1]]
-    data = {"items": items, "center": center, "pieces": pieces, "piece_width": (sm["piece_width_m"] if opts["--strip"] and opts["--region"] else 3000.0), "bounds": [[min(lats), min(lons)], [max(lats), max(lons)]]}
+    data = {"items": items, "center": center, "pieces": pieces, "piece_width": (sm.get("piece_width_m", 3141.6) if opts["--strip"] and opts["--region"] else 3000.0), "bounds": [[min(lats), min(lons)], [max(lats), max(lons)]]}
     page = (PAGE.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/"))
             .replace("__LAND__", land).replace("__MIN__", "%g" % min_spread))
     with open(out, "w", encoding="utf-8") as f:

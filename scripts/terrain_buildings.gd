@@ -59,7 +59,22 @@ func _matches_strip(dir: String, terrain_meta: Dictionary) -> bool:
 		push_warning("建物の buildings.json が読めない: %s" % jp)
 		return false
 	var ok := false
-	if b.has("pieces") or terrain_meta.has("pieces"):      # 片ごとの帯(strip_pieces.py): 片の東の縁・北端が同じか
+	if b.has("segments") or terrain_meta.has("segments"):   # 区間つきの帯(strip_segments.py): 区間の中心・向き・長さが同じか
+		var bs = b.get("segments", [])
+		var ts = terrain_meta.get("segments", [])
+		ok = bs is Array and ts is Array and bs.size() == ts.size() and bs.size() > 0
+		if ok:
+			for i in bs.size():
+				ok = ok and bs[i] is Dictionary and ts[i] is Dictionary
+				if not ok:
+					break
+				var bc2 = bs[i].get("center_grid_m", [])
+				var tc2 = ts[i].get("center_grid_m", [])
+				ok = bc2 is Array and tc2 is Array and bc2.size() == 2 and tc2.size() == 2 \
+					and absf(float(bc2[0]) - float(tc2[0])) < 1.0 and absf(float(bc2[1]) - float(tc2[1])) < 1.0 \
+					and absf(float(bs[i].get("bearing_deg", -1.0)) - float(ts[i].get("bearing_deg", -2.0))) < 1e-3 \
+					and absf(float(bs[i].get("length_m", -1.0)) - float(ts[i].get("length_m", -2.0))) < 1.0
+	elif b.has("pieces") or terrain_meta.has("pieces"):      # 片ごとの帯(strip_pieces.py): 片の東の縁・北端が同じか
 		var bp = b.get("pieces", [])
 		var tp = terrain_meta.get("pieces", [])
 		ok = bp is Array and tp is Array and bp.size() == tp.size() and bp.size() > 0

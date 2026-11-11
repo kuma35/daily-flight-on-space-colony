@@ -68,13 +68,17 @@ def file_bounds(name):
 
 
 def in_strip(plan, lat, lon, pad):
-    """Whether a point is inside the strip of the plan, widened by pad metres (JP: 計画の帯の中か)."""
-    lat0, lon0, b = plan["center"]["lat"], plan["center"]["lon"], math.radians(plan["bearing_deg"])
-    mlat, mlon = 111000.0, 111320.0 * math.cos(math.radians(lat0))
-    dx, dy = (lon - lon0) * mlon, (lat - lat0) * mlat
-    a = dx * math.sin(b) + dy * math.cos(b)
-    xr = dx * math.cos(b) - dy * math.sin(b)
-    return abs(a) <= plan.get("length_m", 30000.0) / 2 + pad and abs(xr) <= HALF_W + pad
+    """Whether a point is inside the strip of the plan (or any of its segments), widened by pad metres (JP: 計画の帯(区間つきなら、どれかの区間)の中か)."""
+    segs = plan.get("segments") or [{"center": plan["center"], "bearing_deg": plan["bearing_deg"], "length_m": plan.get("length_m", 30000.0)}]
+    for g in segs:
+        lat0, lon0, b = g["center"]["lat"], g["center"]["lon"], math.radians(g["bearing_deg"])
+        mlat, mlon = 111000.0, 111320.0 * math.cos(math.radians(lat0))
+        dx, dy = (lon - lon0) * mlon, (lat - lat0) * mlat
+        a = dx * math.sin(b) + dy * math.cos(b)
+        xr = dx * math.cos(b) - dy * math.sin(b)
+        if abs(a) <= g.get("length_m", 30000.0) / 2 + pad and abs(xr) <= HALF_W + pad:
+            return True
+    return False
 
 
 def cache_path(cache_dir, city, member):

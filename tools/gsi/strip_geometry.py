@@ -22,6 +22,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "plateau"))
 import strip_cut  # noqa: E402
 import strip_pieces  # noqa: E402
+import strip_segments  # noqa: E402
 
 FLAG_COVERED = strip_cut.FLAG_COVERED
 
@@ -46,7 +47,15 @@ def texel_geometry(strip_dir, region_dir, cell_tex):
     zero, k_shift = smeta["zero_elevation_m"], smeta["k_m"]
     zero_fill = zero if np.isfinite(zero) else 0.0
     nt = int(round(math.pi * strip_cut.R / 3 / cell_tex))
-    if "pieces" in smeta:                                     # 片 3 つ(倉敷・豊橋)
+    if "segments" in smeta:                                   # 区間つきの帯(strip_segments.py)
+        cover = ndimage.binary_fill_holes(mk)
+        hh = np.where(np.isfinite(h), h, zero_fill)
+        hrel = _fill_outside(hh, cover) - zero
+        frames = [{"lx": g["center_grid_m"][0], "ly": g["center_grid_m"][1], "bearing": g["bearing_deg"],
+                   "length_m": g["length_m"], "a_start_m": g["a_start_m"]} for g in smeta["segments"]]
+        _, flags, X, Y = strip_segments.build(hrel.astype(np.float32), cover, frames, cell, k_shift, cell_tex, nt, return_hits=True,
+                                              terrain_mapping=smeta.get("terrain_mapping", "plane"))
+    elif "pieces" in smeta:                                     # 片 3 つ(倉敷・豊橋)
         cover = ndimage.binary_fill_holes(mk)
         hh = np.where(np.isfinite(h), h, zero_fill)
         na_piece = int(round(strip_pieces.PIECE_LENGTH / cell_tex))
