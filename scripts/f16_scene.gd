@@ -112,12 +112,12 @@ var _missile_held := false            # 発射のボタンを押し続けてい�
 var _missile_trail: MeshInstance3D
 var _smoke_texture: ImageTexture
 var _missile_body: MeshInstance3D
-var enemy_model_path := Visual.DEFAULT_MODEL      # 敵機の外観のファイル。差し替えるときは、ここか user://models/ のファイルを変える(AircraftVisual)
+var enemy_model_path := Visual.DEFAULT_MODEL      # 敵機の外観のファイル(無ければ自作のジェット機)。差し替えるときは、ここか user://models/enemy.glb(AircraftVisual)
 var _enemies: Array = []                           # EnemyF16(対戦モードのとき)
 var _enemies_root: Node3D
 var _enemy_tick := 0
 var _enemy_template: Node3D                        # 読み込んだ外観(複製して使う)
-var enemy_model_loaded := false                    # 外観のモデルを読めたか(読めなければ仮の形)
+var enemy_model_loaded := false                    # ファイルのモデルを読めたか(false = 自作のジェット機)
 var _aim_body := Vector3.ZERO         # 着弾予想点を調べたときの、機体の座標での向き(x = 右、y = 上、z = 後ろ)
 var _aim_serial_seen := -1
 var _balloon_sel_shown := -2         # 色を付けた(選択中の)バルーンの番号。変わったら塗り直す
@@ -890,7 +890,7 @@ func _update_missile_hud(look: Vector2) -> void:
 
 # --- 敵機(対戦モード) ------------------------------------------------------
 
-## 陸のセクタごとに、敵機を 1 機置く(SPECS/weapons.md)。外観は AircraftVisual(モデルが無ければ仮の形)。
+## 陸のセクタごとに、敵機を 1 機置く(SPECS/weapons.md)。外観は AircraftVisual(既定は自作のジェット機)。
 func _spawn_enemies() -> void:
 	if _enemies_root == null:
 		_enemies_root = Node3D.new()

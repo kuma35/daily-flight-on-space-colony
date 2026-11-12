@@ -212,9 +212,14 @@ https://maps.gsi.go.jp/development/ichiran.html
 むたびに台帳とここを更新)
 
 ```text
-F-16 の外観モデル: "F16-C Falcon" by Carlos.Maciel (Sketchfab), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). 改変あり(操縦士・射出座席を除去、全長を 15.06 m に変更、glTF へ変換)。
-https://sketchfab.com/3d-models/f16-c-falcon-4bc2ff75dc584af2afd0aa6bd8b79015
+機体(航空機)の外観は、本作で作成したモデルです。機体には、他者の素材を使っていません(建物の 3D モデルは、上の「建物と地形」のとおりです)。
 ```
+
+- **2026-11-13 変更(ユーザー決定)**: Carlos.Maciel の「F16-C Falcon」は、出所を
+  確認できず(流用の疑い。`AIRCRAFT.md`)、**使うのをやめた**。敵機の外観は、
+  自作の粗いジェット機(`scripts/aircraft_model.gd` の JET)にした。自機の外観
+  は、必要になったときに再考する。他者のモデルを取り込んだら、ここに
+  「"題名" by 作者 (配布元), ライセンス (URL). 改変の内容。ページの URL」の形で書く。
 
 **(e) 空力データ**(`data/f16_aero/README.md`)
 
@@ -254,8 +259,7 @@ F-16 の空力係数は NASA TP-1538 (Nguyen et al., 1979, "Simulator Study of S
 
 - `credits_check.gd`(headless 可): `res://CREDITS.md` が読めて、(a)
   (b)(c)(d) の必須語(「地理院タイル」「ichiran.html」「Project
-  PLATEAU」「site-policy」「公共測量」「CC BY 4.0」「F16-C
-  Falcon」「架空」)を含む。`user://terrain/*/meta.json` の都市名
+  PLATEAU」「site-policy」「公共測量」「CC BY 4.0」「本作で作成したモデル」「架空」)を含む。`user://terrain/*/meta.json` の都市名
   が `CREDITS.md` に全部ある。
 - GRUS 判定(python。`tools/gsi/` に): `provenance.sqlite` の採用
   タイルに GRUS の範囲のものが無いことを確認(あれば併記を要求)。
@@ -320,10 +324,7 @@ F-16 の空力係数は NASA TP-1538 (Nguyen et al., 1979, "Simulator Study of S
   もの)を配るときは、`meta_dev.json` を**入れない**。
 - **NTRS の利用条件(1(e))**: 確認した(2026-11-12)。`Copyright: Work of
   the US Gov. Public Use Permitted.`。条件なし。`data/f16_aero/README.md` に記録。
-- **気づいたこと(ユーザー判断の材料)**: F-16 の外観モデル
-  (CC BY 4.0 の Carlos.Maciel)は、`AIRCRAFT.md` の出所の調査で
-  「ゲーム素材の流用の疑いが消えない」とされている(2026-11-06)。
-  公開前に、このモデルを使い続けるかを決めること。
+- **F-16 の外観モデル**: 出所の疑いがあったため、2026-11-13 に使うのをやめ、自作のモデルに差し替えた(1(d))。
 
 ### 経緯(旧版 2026-11-03 の項目の行方)
 

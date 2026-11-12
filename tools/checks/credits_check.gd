@@ -4,7 +4,7 @@ extends SceneTree
 ## meta.json に無いこと・LOD2 のテクスチャ名・画面の開閉。
 ## godot4 --headless --path . --script res://tools/checks/credits_check.gd
 
-const REQUIRED := ["地理院タイル", "ichiran.html", "Project PLATEAU", "site-policy", "公共測量", "CC BY 4.0", "F16-C Falcon", "架空",
+const REQUIRED := ["地理院タイル", "ichiran.html", "Project PLATEAU", "site-policy", "公共測量", "CC BY 4.0", "本作で作成したモデル", "架空",
 		"NASA TP-1538", "Godot Engine"]
 
 var _fails := 0

@@ -1,27 +1,48 @@
 class_name AircraftVisual
 extends RefCounted
-## 機体の外観(3D モデル)を読み込む。ファイルが無い・読めないときは、仮の簡単な形に切り替える。
+## 機体の外観(3D モデル)。既定は、このプロジェクトで作った粗いジェット機(`aircraft_model.gd` の JET)。
 ##
-## JP: 外観モデルは**差し替えられる**ようにしてある(ユーザー要望 2026-11-06)。差し替えるには、次のどちらか:
-##   1. `user://models/` の同じ名前のファイル(`F16-C_Falcon.glb`)を、別のモデルの .glb に置き換える。
+## JP: **既定の外観は自作の粗いモデル**(箱・円柱・板の組み合わせ。他者の素材を使わないので、ライセンスの条件が無い)。
+## 2026-11-13 に、Sketchfab の「F16-C Falcon」(出所を確認できず、流用の疑いが残る)から差し替えた(AIRCRAFT.md)。
+## 外観は**差し替えられる**(ユーザー要望 2026-11-06)。差し替えるには、次のどちらか:
+##   1. `user://models/enemy.glb` に、使いたいモデルの .glb を置く(あれば、それを読む。無ければ自作のモデル)。
 ##   2. 呼び出し側(敵機)の `model_path` を、別のファイルへ変える。
 ## どちらも、コードは変えない。読み込んだモデルは、**全長を TARGET_LENGTH に自動で合わせる**(大きさの違うモデルも、そのまま使える)。
-## 守ってほしい向き(glTF の標準): 機首が -Z、上が +Y、右が +X。原点は機体の中心付近。違うモデルは、Blender で直す
-## (`tools/models/blend_to_glb_f16c.py` が例)。使ったモデルの出典は AIRCRAFT.md の「使用モデルの出典」に書く。
+## 守ってほしい向き(glTF の標準): 機首が -Z、上が +Y、右が +X。原点は機体の中心付近。
+## **他者のモデルを使うときは、出所とライセンスを確かめ、AIRCRAFT.md の「使用モデルの出典」と CREDITS.md に書く**。
 ## ゲームのファイルはリポジトリに入れない(user:// に置く)ので、実行時に GLTFDocument で読む(取り込み設定は要らない)。
 
 ## 機体の全長(m)。F-16C の実機の値。
 const TARGET_LENGTH := 15.06
-const DEFAULT_MODEL := "user://models/F16-C_Falcon.glb"
+const DEFAULT_MODEL := "user://models/enemy.glb"
+const AircraftModel := preload("res://scripts/aircraft_model.gd")
+## 自作のジェット機の脚を見分ける高さ(m。機体の座標)。上端がこれより下の部品は脚(インテークの上端は -0.48、主脚の支柱の上端は -0.75)。
+const GEAR_TOP_Y := -0.6
 
 
-## モデルを読み込んで、全長を TARGET_LENGTH に合わせた Node3D を返す。読めなければ、仮の形。
-## 戻り値の "loaded" は、実際にモデルを読めたか(検査用)。
+## モデルを読み込んで、全長を TARGET_LENGTH に合わせた Node3D を返す。ファイルが無い・読めないときは、自作のジェット機。
+## 戻り値の "loaded" は、ファイルのモデルを読めたか(false = 自作のモデル。検査用)。
 static func create(path := DEFAULT_MODEL) -> Dictionary:
 	var node := _load_glb(path)
 	if node != null:
 		return {"node": _fit(node), "loaded": true}
-	return {"node": placeholder(), "loaded": false}
+	return {"node": builtin_jet(), "loaded": false}
+
+
+## 自作の粗いジェット機(aircraft_model.gd の JET。F-16 程度の大きさ)。脚を外し、全長を TARGET_LENGTH に合わせる。
+static func builtin_jet() -> Node3D:
+	var jet := Node3D.new()
+	jet.set_script(AircraftModel)
+	jet.kind = AircraftModel.Kind.JET
+	jet._rebuild()                        # 木に入る前に組み立てる(_ready を待たない)
+	for c in jet.get_children():
+		# JP: 脚(支柱・車輪)は、胴体より下にだけある部品(上端が GEAR_TOP_Y より下)。名前では拾えない(左右 2 つ目は自動の名前になる)。
+		var b := _bounds(c, Transform3D.IDENTITY)
+		if c is Marker3D or (c is MeshInstance3D and b.position.y + b.size.y < GEAR_TOP_Y):
+			jet.remove_child(c)
+			c.free()
+	jet.set_script(null)                  # 複製(duplicate)のたびに作り直さないよう、スクリプトを外して形だけ残す
+	return _fit(jet)
 
 
 static func _load_glb(path: String) -> Node3D:
@@ -36,7 +57,7 @@ static func _load_glb(path: String) -> Node3D:
 	if scene is Node3D:
 		return scene as Node3D
 	if scene != null:
-		scene.free()                      # 根が Node3D でないモデルは使えない(解放して、仮の形へ)
+		scene.free()                      # 根が Node3D でないモデルは使えない(解放して、自作のジェット機へ)
 	return null
 
 
@@ -69,37 +90,3 @@ static func _bounds(node: Node, parent_xf: Transform3D) -> AABB:
 			box = cb if not have else box.merge(cb)
 			have = true
 	return box
-
-
-## 仮の簡単な形(円柱の胴体、箱の主翼・尾翼)。向きと大きさは、モデルと同じ(機首 -Z、全長 TARGET_LENGTH、翼幅 約 9.6 m)。
-static func placeholder() -> Node3D:
-	var root := Node3D.new()
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.55, 0.58, 0.62)
-	mat.metallic = 0.3
-	mat.roughness = 0.6
-	var body := MeshInstance3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.7
-	cyl.bottom_radius = 0.9
-	cyl.height = TARGET_LENGTH
-	body.mesh = cyl
-	body.rotation_degrees = Vector3(90.0, 0.0, 0.0)         # 円柱の軸(Y)を、機体の前後(Z)へ
-	root.add_child(body)
-	_box(root, Vector3(9.6, 0.15, 3.2), Vector3(0.0, 0.0, 1.5), mat)       # 主翼
-	_box(root, Vector3(4.0, 0.12, 1.8), Vector3(0.0, 0.0, 6.2), mat)       # 水平尾翼
-	_box(root, Vector3(0.12, 2.6, 2.4), Vector3(0.0, 1.5, 5.8), mat)       # 垂直尾翼
-	for n in root.get_children():
-		if n is MeshInstance3D:
-			(n as MeshInstance3D).material_override = mat
-	return root
-
-
-static func _box(parent: Node3D, size: Vector3, pos: Vector3, mat: Material) -> void:
-	var mi := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = size
-	mi.mesh = bm
-	mi.position = pos
-	mi.material_override = mat
-	parent.add_child(mi)

@@ -25,10 +25,9 @@ https://maps.gsi.go.jp/development/ichiran.html
 
 これらのデータは、円筒形の架空の空間(スペースコロニー)の内側に合わせて、縮尺・向き・形を大きく変えてあります。国土交通省・国土地理院・各地方公共団体が作成したものではなく、地図や測量の用途には使えません。
 
-## 3D モデル
+## 機体の 3D モデル
 
-F-16 の外観モデル: "F16-C Falcon" by Carlos.Maciel (Sketchfab), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). 改変あり(操縦士・射出座席を除去、全長を 15.06 m に変更、glTF へ変換)。
-https://sketchfab.com/3d-models/f16-c-falcon-4bc2ff75dc584af2afd0aa6bd8b79015
+機体(航空機)の外観は、本作で作成したモデルです。機体には、他者の素材を使っていません(建物の 3D モデルは、上の「建物と地形」のとおりです)。
 
 ## 空力データ
 
