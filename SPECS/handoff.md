@@ -18,6 +18,23 @@
 GitHub の noreply へ履歴ごと書き換える(`git filter-repo`。ハッシュが全部変わる
 ので、文書内の短いハッシュ(`49d7580` ほか)を置き換える)。
 手順: 精査(結果をユーザーに提示)→ OK → バックアップ → 書き換え → push。
+**2026-11-13 追記(push 済み)**: GitHub の**非公開**リポジトリ
+`kuma35/daily-flight-on-space-colony` へ `flight-in-colony` を push した
+(デフォルトブランチ。`master` は push していない)。push の前に、
+`git filter-repo` で、作者メールを noreply
+(`2225531+kuma35@users.noreply.github.com`)に、履歴内の `/home/hideo` を `~` に、
+`Claude-Session:` の行を削除した。**コミットのハッシュは全部変わった**
+(文書内のハッシュは置換済み。元プロジェクトの分岐点 `8602e48` は `49d7580`)。
+`life` リモートは外した(元プロジェクトのフォルダには触っていない)。
+書き換え前の全体は `~/work/daily-flight-on-space-colony-backup-pre-rewrite/`
+(`all.bundle` と `dot-git`。公開するまで残す)。ローカルの `user.email` は
+noreply にした。
+**公開(public)へ切り替えるとき**: 端末の機種(`FOR-ANDROID.md`)・手元のファイル名・
+内部の経緯の文書(`INQUIRY-LICENSE.md`・`handoff.md`・`pending-checks.md`)を
+見せてよいか判断する。同梱データには `meta_dev.json` を入れない。CREDITS.md の
+湖西市・豊川市の利用条件の確認記録が無い(5 つの URL は有効)。
+`tools/checks/aircraft_check.gd` は、履歴に無い `assets/` のモデルを指す
+(元プロジェクトの名残。clone では失敗する)。
 以下は、元の指示(そのまま残す)。
 
 **2026-11-13 追記(実機確認 OK・コミット済み)**: 敵機の外観を、Sketchfab の F-16 モデル
