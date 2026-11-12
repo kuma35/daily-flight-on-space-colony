@@ -5,7 +5,7 @@ JP: ユーザーが指定した建物のフットプリント(向きつきの長
 帯(`strip_pieces.py` の出力)の高さの表(height.npy / height.f32)と flags を書き換えた**新しい帯のフォルダ**を作る(元は変えない)。
 作ったあとは、その帯で `bldg_to_strip.py` → `lod2_to_strip.py` をやり直す(建物の床の高さが、整形後の高さになる)。
 
-設定ファイル `<地形名>_lod2_adjust.json`(plateau/ の下。git の外):
+設定ファイル `tools/plateau/plans/<地形名>_lod2_adjust.json`(リポジトリで管理。2026-11-12 に plateau/ の下から移した):
     {"<建物の gml:id>": {"name": "誓願寺", "terrain_pad": {"margin_m": 4.0}},
      "<建物の gml:id>": {"name": "国芳館", "sink_m": 3.3}}
   terrain_pad: 地形を整形する(margin_m = フットプリントの外へ広げる余白。既定 4 m。セルの半対角 約 7 m は、別に足す)。この建物の底の高さは、GML の lod1Solid の最小の高さ

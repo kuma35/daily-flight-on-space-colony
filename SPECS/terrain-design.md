@@ -363,7 +363,7 @@ LOD2 の `lod2_to_strip.py` は、表にない建物を警告して飛ばす `--
 - **誓願寺**(後ろが石垣): **地形を建物に合わせる**(ユーザー決定)。`tools/plateau/terrain_pads.py` が、フットプリント(40×33 m + 余白 4 m + セルの半対角)の
   地形を、建物の本来の底の高さ(0.47 m)に揃える(35 セル。建物の後ろの鶴形山側は、そこだけ急な斜面になる。許容)。揃えたあとの建物の段差は 0.00 m、床は 0.47 m。
   見える地面は 30 m おきのメッシュなので、整形は見た目では粗く出る(衝突は 10 m の表で正確)。
-- 設定ファイル: `~/work/daily-flight-on-space-colony-data/plateau/kurashiki_lod2_adjust.json`(建物の gml:id → `{"sink_m": …}` または `{"terrain_pad": {"margin_m": …}}`)。
+- 設定ファイル: `tools/plateau/plans/kurashiki_lod2_adjust.json`(2026-11-12 にリポジトリへ移した。建物の gml:id → `{"sink_m": …}` または `{"terrain_pad": {"margin_m": …}}`)。
   `lod2_to_strip.py --adjust`(sink_m を lod2.json へ)、`terrain_pads.py`(地形の整形。新しい帯のフォルダを作る)。Godot は、lod2.json の `sink_m` があればそれを使う(`terrain_lod2.gd`)。
 - 作り方の順: `terrain_pads.py`(帯 → `_adj` の帯)→ `bldg_to_strip.py`(`_adj` の帯。`--max-spread 15 --force-include`)→ `lod2_to_strip.py --adjust` → `terrain_variant.py add kurashiki cylinder_adj …` → `use`。
   版は `kurashiki_cylinder_adj`(切り替え済み)。元は `kurashiki_cylinder_sink`・`kurashiki_cylinder`。
@@ -396,7 +396,7 @@ LOD2 の `lod2_to_strip.py` は、表にない建物を警告して飛ばす `--
 - `cut_planner.py <出力 HTML> --land --sector --coverage … [--strip --region --lod2-dots --landmarks]`: 計画の地図。いまの切り出し(白い破線)・目印・データの範囲
   (建物 = 青/緑、LOD2 = 赤、地形 = 点線)・LOD2 の建物(赤紫の点)・**提案の帯**(橙。ドラッグ・入力で中心・方位・長さ。「軸を反転」)を出す。
   目印ごとの、帯の中の位置(軸方向 = コロニーの x(km)・横(右 = スピンワード側が +))と、中か外かを表で出す。帯にかかるデータのメッシュ数(取得量の目安)も出す。
-  「計画を保存」で `<land>_cut_plan.json`(中心・方位・長さ・幅・目印の位置)。
+  「計画を保存」で `<land>_cut_plan.json`(中心・方位・長さ・幅・目印の位置)。置き場所は `tools/plateau/plans/`(リポジトリで管理。2026-11-12)。
 - 豊橋用: `~/work/daily-flight-on-space-colony-data/plateau/toyohashi_cut_planner.html`(`xdg-open` で開く)、範囲は `toyohashi_coverage.json`(豊橋市 + 湖西市)。
 
 **豊橋の位置関係(国土地理院の住所検索で確認)**: 豊橋駅 34.7629, 137.3829 / 豊橋市瓦町 34.7605, 137.4092(駅の東 2.4 km)/ 豊橋市豊清町 34.7130, 137.4704(駅から方位 125°・9.7 km)/
@@ -407,7 +407,7 @@ LOD2 は、手元の範囲で 482 棟あり、ほぼ全部が、駅の東 0.4〜
 **今後(ユーザーのメモ → `handoff.md` の TODO)**: 計画(JSON)を決める → 複数の市(豊橋 + 湖西)の地形・建物を取得して、1 つの地域格子に連結(`dem_mosaic.py` の複数 ZIP 対応)→
 単独の帯(`strip_cut.py` に、中心・方位の指定)または片で切り出し → 建物・航空写真・LOD2。帯の位置・向きの指定は、今の `strip_pieces.py`(東の端から 3 片、南向き固定)では足りない。
 
-**豊橋の切り直し v1(2026-11-11。ユーザーの計画 `plateau/toyohashi_cut_plan.json` から)**
+**豊橋の切り直し v1(2026-11-11。ユーザーの計画 `tools/plateau/plans/toyohashi_cut_plan.json`(当時は `plateau/` の下)から)**
 計画: 中心 34.76277, 137.38772(ほぼ豊橋駅)、方位 122°、長さ 30 km、幅 3.14 km、セクタ 4。軸方向 x(km。中心から): 豊橋駅 −0.4、瓦町 +1.8(横 −0.83 km)、豊清町 +9.3(横 +0.68 km)、新所原駅 +9.8(横 −0.95 km)。
 - 帯: `strip_cut.py --plan … --mapping cylinder --zero auto:60`(高度 0 = 標高 25.9 m)。**地形は、豊橋市の地域格子(既存)だけ**。地形がある範囲は、軸方向 −8.2〜+13.1 km(帯の 61%)。**湖西市の部分(新所原駅の東)は、地形なし(床のまま)で、建物も置かない**。
 - 建物: `bldg_fetch.py`(1 本の帯に対応。豊橋市の ZIP から 88 ファイル・1.1 GB)→ `bldg_to_strip.py --max-spread 15 --min-side 10 --min-height 12 --allow-cut`: 1,282 棟(outside 417・nocover 2・small 115,016)。
@@ -415,7 +415,7 @@ LOD2 は、手元の範囲で 482 棟あり、ほぼ全部が、駅の東 0.4〜
 - 版: `terrain_variants/toyohashi_plan`(**切り替え済み**。元は `toyohashi_cylinder_sink`)。データ: `toyohashi_strip_plan`・`toyohashi_bldg_raw_plan`・`toyohashi_bldg_strip_plan`。
 - LOD2: 新しい帯の中の LOD2 建物 1,291 棟のうち、足切りを通る 203 棟(名前つき 8・名前なし 195)が地図の候補(`toyohashi_lod2_map.html`)。
 - **湖西市の地形**: PLATEAU 2023 年度。LOD3 形式(細かい)で、342 ファイル・圧縮 15.9 GB・解凍後 225 GB。帯にかかる 3 次メッシュ 25 個(約 100 ファイル)だけでも、約 5 GB のダウンロードと数十 GB の解析(`dem_mosaic.py` は、9 桁のメッシュ名・複数 ZIP に未対応)。
-  取り込むかは、ユーザーと相談(別の地形データ(地理院の DEM)は、問い合わせ A の回答待ち)。
+  取り込むかは、ユーザーと相談(別の地形データ(地理院の標高タイル)は、出典のみで使えると確認済み。2026-11-12。A は送らない)。
 - 追加したツールの機能: `strip_cut.py`(`--plan`・`--mapping`・`--zero auto:N`)、`bldg_fetch.py`(1 本の帯)、`strip_geometry.py`(水部なし)、`terrain_render_check.gd`(環境変数 `TERRAIN_SHOTS` で視点を指定)。
 
 **豊橋の LOD2 を全選択(203 棟)した場合の負荷(2026-11-11。ユーザーの質問。Intel HD 630、1280×720、`lod2_perf.gd`。メモリは、豊橋・倉敷・奥多摩の場面全体の値)**

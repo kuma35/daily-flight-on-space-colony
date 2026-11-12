@@ -9,9 +9,10 @@ JP: 足切りを通った建物(`bldg_to_strip.py` の出力)のうち、LOD2 �
 claude.ai の Artifact などへ載せない。HTML は、開いたブラウザが、Leaflet(cdnjs)と地理院タイルを読み込む
 (利用者が地図を見るのと同じ使い方。フットプリントのデータは HTML の中に埋め込む)。
 
-決定の置き場所と、開き直して変更する流れ(地形 = 陸ごと。今は倉敷だけ):
-    決定のファイル = `<出力の HTML と同じフォルダ>/<land>_lod2_picks.json`(例: `kurashiki_lod2_picks.json`。git の外)。
-    地図の「picks.json を保存」でダウンロードしたファイルを、この名前でそのフォルダへ置く。
+決定の置き場所と、開き直して変更する流れ(地形 = 陸ごと):
+    決定のファイル = `tools/plateau/plans/<land>_lod2_picks.json`(例: `kurashiki_lod2_picks.json`。リポジトリで管理。
+    2026-11-12 に `<出力の HTML と同じフォルダ>` から移した。そこにあるファイルは、plans/ に無いときだけ読む)。
+    地図の「picks.json を保存」でダウンロードしたファイルを、この名前で plans/ へ置く。
     HTML を作り直すと、このファイルを自動で読んで、決定済みの建物を選択した状態で開く(`--picked` で別のファイルも指定できる)。
     すでに開いている HTML には、「読み込み」ボタンで picks.json を読み込める。
     ファイルを置き直した(中身が変わった)ときは、ブラウザに残っていた編集の途中より、ファイルを優先する。
@@ -20,7 +21,7 @@ claude.ai の Artifact などへ載せない。HTML は、開いたブラウザ�
 足切りの例外にしたい建物は、先に `bldg_to_strip.py --force-include` で表に入れる(今は、picks.json へ gml:id を手で足す)。
 
 地図の番号(No.): 既存の番号は変えない。作り直しで候補が増えたら、新しい候補にだけ続きの番号を振る
-(`<出力の HTML と同じフォルダ>/<land>_lod2_numbers.json`。gml:id → 番号)。決定の picks.json は、gml:id で建物を指すので、
+(`tools/plateau/plans/<land>_lod2_numbers.json`。gml:id → 番号。リポジトリで管理)。決定の picks.json は、gml:id で建物を指すので、
 作り直した地図・新しい帯でも、そのまま対応づく(候補にない建物は警告する)。
 
 使い方:
@@ -38,6 +39,9 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bldg_to_strip as B  # noqa: E402
 from dem_to_grid import check_outside_git  # noqa: E402
+
+# ユーザーの決定(picks)と地図の番号(numbers)の置き場所(リポジトリの中。README 参照)
+PLANS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "plans")
 
 BUILDING_ID = re.compile(r'<bldg:Building [^>]*gml:id="([^"]*)"')
 NAME = re.compile(r"<gml:name>([^<]*)")
@@ -180,7 +184,7 @@ refresh();
 def main():
     """Command line entry point."""
     argv = sys.argv[1:]
-    picked_path, land = None, "kurashiki"
+    picked_path, land = None, None
     for opt in ("--picked", "--land"):
         if opt in argv:
             i = argv.index(opt)
@@ -195,10 +199,20 @@ def main():
         sys.exit(__doc__)
     gml_dir, bs_dir, out = [os.path.expanduser(a).rstrip("/") for a in argv]
     check_outside_git(os.path.dirname(os.path.abspath(out)))
-    # 決定済みの picks: --picked、無ければ <出力の HTML と同じフォルダ>/<land>_lod2_picks.json があれば、それ(開き直して変更できる)
+    if land is None:                                   # --land が無ければ、出力名 `<land>_lod2_map.html` から取る(2026-11-12。
+        m_land = re.match(r"([a-z0-9]+)_lod2", os.path.basename(out))   # 既定を kurashiki にしていると、豊橋の地図で倉敷の
+        if not m_land:                                 # picks を読み、plans/kurashiki_lod2_numbers.json を汚す)
+            sys.exit("--land <陸の名前> を指定してください(出力の HTML の名前が <陸>_lod2_… でないので、推定できない)")
+        land = m_land.group(1)
+        print("--land を出力名から推定: %s" % land)
+    # 決定済みの picks: --picked、無ければ plans/<land>_lod2_picks.json、それも無ければ <出力の HTML と同じフォルダ>(旧い置き場所)
     if picked_path is None:
-        cand = os.path.join(os.path.dirname(os.path.abspath(out)), "%s_lod2_picks.json" % land)
-        picked_path = cand if os.path.exists(cand) else None
+        cands = [os.path.join(PLANS_DIR, "%s_lod2_picks.json" % land),
+                 os.path.join(os.path.dirname(os.path.abspath(out)), "%s_lod2_picks.json" % land)]
+        found = [c for c in cands if os.path.exists(c)]
+        if len(found) == 2 and open(found[0], "rb").read() != open(found[1], "rb").read():
+            print("警告: picks が plans/ と旧い置き場所の両方にあり、中身が違う。plans/ を使う(新しい方を plans/ へ置き直してください): %s" % found[1])
+        picked_path = found[0] if found else None
     picked, base = [], ""
     if picked_path:
         raw = open(picked_path, encoding="utf-8").read()
@@ -232,12 +246,18 @@ def main():
                           "kind": ("named" if nm else "nameless") if lod2 else "other"})
     cand = sorted([x for x in items if x["kind"] != "other"], key=lambda x: (x["kind"] != "named", x["name"], -x["area"]))
     # 番号(地図の No.)は、**既存の番号を変えない**(再検討・作り直しで、候補が増減しても、同じ建物は同じ番号)。
-    # 新しい候補には、続きの番号を振る。番号は `<出力の HTML と同じフォルダ>/<land>_lod2_numbers.json`(gml:id → 番号)に残す。
-    # ファイルが無いときは、すでにある出力の HTML(前の版)の番号を引き継ぐ(2026-11-10。ユーザー要望)。
-    numbers_path = os.path.join(os.path.dirname(os.path.abspath(out)), "%s_lod2_numbers.json" % land)
+    # 新しい候補には、続きの番号を振る。番号は `plans/<land>_lod2_numbers.json`(gml:id → 番号。リポジトリの中)に残す。
+    # 無ければ旧い置き場所(<出力の HTML と同じフォルダ>)を読み、それも無ければ、すでにある出力の HTML(前の版)の番号を引き継ぐ
+    # (2026-11-10。ユーザー要望)。書くのは、いつも plans/。
+    os.makedirs(PLANS_DIR, exist_ok=True)
+    numbers_path = os.path.join(PLANS_DIR, "%s_lod2_numbers.json" % land)
+    old_numbers_path = os.path.join(os.path.dirname(os.path.abspath(out)), "%s_lod2_numbers.json" % land)
     numbers = {}
     if os.path.exists(numbers_path):
         numbers = json.load(open(numbers_path, encoding="utf-8"))
+    elif os.path.exists(old_numbers_path):
+        numbers = json.load(open(old_numbers_path, encoding="utf-8"))
+        print("旧い置き場所の番号を読む: %s(以後は %s に書く)" % (old_numbers_path, numbers_path))
     elif os.path.exists(out):
         try:
             prev = json.loads(re.search(r"const DATA = (.*?);\nconst KEY", open(out, encoding="utf-8").read(), re.S).group(1))

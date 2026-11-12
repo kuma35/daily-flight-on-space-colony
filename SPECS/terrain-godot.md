@@ -258,7 +258,7 @@ PLATEAU の建築物(奥多摩 2025 年度、122 ファイル、8515 棟)を、
   (入力すると選択になる。2026-11-09 ユーザー要望)。「picks.json を保存」(`[{"id": gml:id, "name": 付けた名前}, ...]`)。
   それを `lod2_to_strip.py --picks` に渡す(付けた名前が `lod2.json` の名前になる)。名前つきは水色(名前で指定できる)。
   **決定は、あとで開き直して変更できる**(2026-11-09 ユーザー要望): 保存した picks.json を、
-  `~/work/daily-flight-on-space-colony-data/plateau/kurashiki_lod2_picks.json`(陸ごとの名前 `<地形名>_lod2_picks.json`。
+  `tools/plateau/plans/kurashiki_lod2_picks.json`(2026-11-12 にリポジトリへ移した。陸ごとの名前 `<地形名>_lod2_picks.json`。
   地図の「picks.json を保存」は、この名前でダウンロードする)として置く。`lod2_map.py` で HTML を作り直すと、このファイルを
   自動で読み、決定済みの建物を選択した状態で開く。開いている HTML には、「読み込み」ボタンで picks.json を読み込める。
   ファイルを置き直したときは、ブラウザに残った編集の途中より、ファイルを優先する(保存キーはファイルの内容の版つき)。
@@ -294,7 +294,7 @@ PLATEAU の建築物(奥多摩 2025 年度、122 ファイル、8515 棟)を、
    `python3 -I tools/terrain_variant.py set-lod2 kurashiki cylinder <kurashiki_bldg_lod2_cyl>`、続けて
    `python3 -I tools/terrain_variant.py use kurashiki cylinder`(Godot は終了しておく)。表を作り直したとき(手順 2 の前半)は、
    版の `buildings.f32`・`buildings.json` も入れ替わるので、`add` で別名の版を作り直してから `use` する。
-- **2026-11-09 に、ユーザーが地図で選んだ 15 棟**(`plateau/kurashiki_lod2_picks.json`。名前つき 3 棟 + 名前を付けた 12 棟)を作って、
+- **2026-11-09 に、ユーザーが地図で選んだ 15 棟**(`tools/plateau/plans/kurashiki_lod2_picks.json`。名前つき 3 棟 + 名前を付けた 12 棟)を作って、
   `user://terrain/kurashiki/lod2/` へ置いた(古い試験用のデータは消してから)。表の行: 419 阿智神社・422 倉敷公民館・
   424 倉敷国際ホテル別館・425 児島虎次郎記念館・429 倉敷市立美術館・430 大原美術館・435 マンション・436 倉敷国際ホテル・
   444 あちてらす北館・446 マンション・447 倉敷市民交流施設あちてらす・576 くらしきシティプラザ西ビル1・
@@ -531,12 +531,13 @@ SHA-256・ETag・Last-Modified・取得日時・ファイルの場所)、
 のデータ(PLATEAU。2024・2025 年度)と年が違う。地形のない範囲(今
 の床)には貼らない。
 
-**ライセンス(未確認)**: 問い合わせ A(標高タイルと航空写真。文案
-は `INQUIRY-LICENSE.md` §3 A に差し替え済み)は未送信。回答が来る
-まで、`CLAUDE.md` の方針どおり push しない。写真を成果物へ同梱す
-るには、出典(「国土地理院ウェブサイト 地理院タイル」+一覧ページ
-へのリンク+加工した旨)と、A の回答に従った表記が要る。データベー
-スの `sources.credit` に出典の文言を持つ。
+**ライセンス(2026-11-12 解決)**: 標高タイル・航空写真は基本測量
+成果以外(区分 2)で、申請不要。出典(「地理院タイル」+一覧ページ
+へのリンク+加工した旨)だけで同梱できる(`INQUIRY-LICENSE.md` §8。
+問い合わせ A は送らない)。push しない理由は、PLATEAU の問い合わ
+せ B の回答待ちだけ。表記の文面と場所は `terrain-license.md` の
+「公開に必要なこと」。データベースの `sources.credit` に出典の文
+言を持つ。
 
 **データの置き場所**: 焼いた `photo.webp`(と `photo.json`
 `photo_preview.png`)は、帯のフォルダ(

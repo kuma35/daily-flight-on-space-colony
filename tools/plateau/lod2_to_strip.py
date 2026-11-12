@@ -14,7 +14,7 @@ JP: PLATEAU の建築物(LOD2)のうち、ユーザーが指定した建物だ�
     python3 -I tools/plateau/lod2_to_strip.py <地域格子> <帯> <建物 GML のフォルダ> <bldg_to_strip の出力> <出力フォルダ> \\
         --zip-url <配布 ZIP の URL> [--name 名前]... [--id ID]... [--picks picks.json] [--adjust adjust.json] [--max-texture 1024] [--raw] [--skip-missing] [--force]
     --max-texture: テクスチャの長辺の上限(px。既定 1024。0 で縮小しない)。豊橋の LOD2 は、画像が大きい(最大 8192 px。全 203 棟で、縮小しないと GPU のメモリ 約 4.9 GB)ので、縮小する
-    --adjust: 個別調整(`<地形名>_lod2_adjust.json`。`terrain_pads.py` の説明)。sink_m = LOD2 の底を床から下げる量(m)を、lod2.json に書く
+    --adjust: 個別調整(`tools/plateau/plans/<地形名>_lod2_adjust.json`。`terrain_pads.py` の説明)。sink_m = LOD2 の底を床から下げる量(m)を、lod2.json に書く
     --skip-missing: 足切りを通っていない建物(地形を作り直して、表から外れたもの)は、警告して飛ばす(既定は、止まる)
     --raw: テクスチャの明るさを補正しない(既定は、箱のクリーム色=昼光色へ寄せる)
 

@@ -418,7 +418,7 @@ F-16(CC BY 4.0。出典は `AIRCRAFT.md`。**出所の確認が未**)。
 
 ## 2026-11-11 豊橋の切り直し v1(計画の帯。未コミット)
 
-ユーザーの計画(`plateau/toyohashi_cut_plan.json`。中心 ≒ 豊橋駅、方位 122°、30 km、幅 3.14 km)で切り出した。**豊橋市の地形だけ**(軸方向 −8.2〜+13.1 km)。
+ユーザーの計画(`tools/plateau/plans/toyohashi_cut_plan.json`。中心 ≒ 豊橋駅、方位 122°、30 km、幅 3.14 km)で切り出した。**豊橋市の地形だけ**(軸方向 −8.2〜+13.1 km)。
 見る場所(`user://dev.cfg` の `[f16_start]`。`altitude_m=500`、手前から): 豊橋駅 `angle_deg=244.23` `axial_m=-1082`、瓦町 `angle_deg=224.24` `axial_m=1097`、
 豊清町 `angle_deg=252.96` `axial_m=8639`、新所原駅付近 `angle_deg=221.89` `axial_m=9144`(いずれも `heading=1`)。前の版に戻す: `! python3 -I tools/terrain_variant.py use toyohashi cylinder_sink`。
 
@@ -500,7 +500,7 @@ F-16(CC BY 4.0。出典は `AIRCRAFT.md`。**出所の確認が未**)。
 - [x] 地図の HTML(`kurashiki_lod2_map.html`)を開いて、地図にフットプリントが出る。橙(名前なし)も水色(名前つき)も、クリックで選べる。
   名前なしは、一覧の欄に名前を入力できる(入力すると選択になる。名前つきの名前は変えられない)。
   「picks.json を保存」で、`[{id, name}]` の形で保存できる(選んだ建物を、次の作業で詳細化する)
-- [ ] 決定を開き直して変更できる: 保存した `kurashiki_lod2_picks.json` を `~/work/daily-flight-on-space-colony-data/plateau/` へ置き、
+- [ ] 決定を開き直して変更できる: 保存した `kurashiki_lod2_picks.json` を `tools/plateau/plans/`(2026-11-12 から。以前は `~/work/daily-flight-on-space-colony-data/plateau/`)へ置き、
   Claude が地図を作り直すと、決定済みの建物が選択された状態で開く。開いている地図には、「読み込み」ボタンでも読み込める
 
 ## 2026-11-09 LOD2 の建物の試作(倉敷市立美術館。コミット 38579b1)
@@ -555,7 +555,7 @@ F-16(CC BY 4.0。出典は `AIRCRAFT.md`。**出所の確認が未**)。
    年)で、全国最新写真(`seamlessphoto`。撮影年は不明の合成)のほ
   うが新しいかを、見て比べるか(比べるなら、`seamlessphoto` で焼
   いたものを並べる)
-- [ ] **ユーザー判断**: 問い合わせ A(標高タイルと航空写真。
+- [x] (2026-11-12 ユーザー判断: 放置 = 送らない。標高タイル・航空写真は区分 2 で出典のみで同梱可。`INQUIRY-LICENSE.md` §8)**ユーザー判断**: 問い合わせ A(標高タイルと航空写真。
   `INQUIRY-LICENSE.md` §3 A に、差し替えた文案)を、確認して送る
   か。送るまで、写真を成果物へ同梱しない(push しない方針は変わら
   ない)
