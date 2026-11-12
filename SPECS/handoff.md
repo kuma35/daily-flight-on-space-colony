@@ -32,9 +32,23 @@ noreply にした。
 **公開(public)へ切り替えるとき**: 端末の機種(`FOR-ANDROID.md`)・手元のファイル名・
 内部の経緯の文書(`INQUIRY-LICENSE.md`・`handoff.md`・`pending-checks.md`)を
 見せてよいか判断する。同梱データには `meta_dev.json` を入れない。CREDITS.md の
-湖西市・豊川市の利用条件の確認記録が無い(5 つの URL は有効)。
-`tools/checks/aircraft_check.gd` は、履歴に無い `assets/` のモデルを指す
-(元プロジェクトの名残。clone では失敗する)。
+湖西市・豊川市の利用条件は確認した(2026-11-13。`INQUIRY-LICENSE.md` §2 の表。3 市と同じ文言)。
+`tools/checks/aircraft_check.gd`(履歴に無い `assets/` のモデルを指す、元プロジェクトの名残)は、2026-11-13 に削除した。
+**公開(public)への切り替えの条件と、事前の作業(2026-11-13 ユーザー決定)**:
+- **時期**: 配布できるバイナリ(エクスポートしたもの)ができるようになってから、ユーザーが希望する。
+  それまで非公開のまま。
+- 端末の機種・ジョイスティックの名前は、**残す**(リファレンスのハードとして)。
+- **公開しないもの**: 作業の中断・再開のためのメモ(`SPECS/handoff.md`・
+  `SPECS/pending-checks.md`。`scratch-pad.md` は元から追跡外)。公開の前に、
+  (1) リポジトリから外し、(2) `git filter-repo --invert-paths` で履歴からも消し、
+  (3) 他の文書のリンク(`SPEC.md`・`CLAUDE.md` など)を直し、(4) ローカルには残して
+  `.gitignore` に入れる。ハッシュが変わるので、文書内のハッシュを置換する
+  (今回の手順を参照: 公開前の書き換えの前に、バックアップを取る)。
+  `INQUIRY-LICENSE.md` と `CLAUDE.md` は、ユーザーが「公開不要」と言っていない
+  ので、そのまま(公開前に、もう一度確認する)。
+- 公開後に、書き換え前のバックアップ(`~/work/daily-flight-on-space-colony-backup-pre-rewrite/`。
+  元の gmail が残る)を**消す**(ユーザー決定)。
+- 配布するデータには `meta_dev.json` を入れない。
 以下は、元の指示(そのまま残す)。
 
 **2026-11-13 追記(実機確認 OK・コミット済み)**: 敵機の外観を、Sketchfab の F-16 モデル
