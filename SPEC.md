@@ -73,9 +73,10 @@ git show 8602e48:AIRCRAFT.md   # 元プロジェクトの AIRCRAFT.md(このプ�
 
 特に注意すること:
 
-- PLATEAU への問い合わせ B(2026-11-03 送信)の回答が来るまで、
-  GitHub 等へ一切 push しない。PLATEAU 由来のデータはリポジトリ
-  外へ置く。
+- PLATEAU への問い合わせ B(2026-11-03 送信)は、回答なしで push
+  する方針に変更(2026-11-13。まず GitHub の非公開リポジトリへ。
+  `INQUIRY-LICENSE.md` §6.5)。PLATEAU 由来のデータはリポジトリ
+  外へ置く(引き続き)。
 - Godot: `class_name` は `--script` で認識されない(`preload`)。
   型のない値からの `:=` は推論できない。`Input.action_press()`は
   `_unhandled_input` に届かない。

@@ -7,7 +7,7 @@ extends RefCounted
 ## 衝突判定・屋根の地面は箱のまま(`colony_props.gd`)。見た目だけを差し替える。
 ## メニューの「建物の詳細(LOD2)」(`UiState.building_detail`)で、箱へ戻せる。
 ##
-## データは `user://terrain/<名前>/lod2/`(リポジトリには入れない。PLATEAU 由来で、再配布の条件を問い合わせ中。
+## データは `user://terrain/<名前>/lod2/`(リポジトリには入れない。PLATEAU 由来で、出典は CREDITS.md。
 ## `INQUIRY-LICENSE.md` §6.5)。
 ## `class_name` は付けない(`--script` の検査で認識されないため)。
 

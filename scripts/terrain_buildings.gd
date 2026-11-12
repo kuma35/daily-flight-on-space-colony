@@ -5,7 +5,7 @@ extends RefCounted
 ## `buildings.f32` を読み、配置(底の中心・上向き・幅の向き・大きさ)を計算する。
 ## 描画と衝突の判定データへの積み込みは `colony_props.gd` が行う。
 ##
-## データは `user://terrain/<名前>/buildings.f32`(リポジトリには入れない。PLATEAU 由来で、再配布の条件を問い合わせ中。
+## データは `user://terrain/<名前>/buildings.f32`(リポジトリには入れない。PLATEAU 由来で、出典は CREDITS.md。
 ## `INQUIRY-LICENSE.md` §6.5)。ファイルが無ければ建物なし。
 ## `buildings.json`(ツールが書く。向き・k・高度 0・帯の中心、または片の位置)があれば、地形の meta.json と合っているかを確かめる
 ## (帯を作り直したのに古い建物を読むと、浮く・埋まる)。
