@@ -7,7 +7,7 @@
 - このプロジェクトは元プロジェクトの git repo をこのフォルダに clone し、
   flight-in-colony ブランチ上で開発する。
 - 元プロジェクトのファイルは git repo の flight-in-colony 分岐点
-  (`git merge-base master flight-in-colony`。現時点ではコミット `8602e48`)から取得。
+  (`git merge-base master flight-in-colony`。現時点ではコミット `49d7580`)から取得。
   master が進むと merge-base が変わるので、確実に読むには下のようにハッシュで指す。
 - このプロジェクトと元プロジェクトに同名のファイルがあるので混同しないよう注意すること。
 - 元プロジェクトのファイルは参照のみで変更・削除しない。
@@ -51,12 +51,12 @@
 `SPEC.md` ではなく、元プロジェクトの `SPEC.md` を指す。読むときは次のようにする。
 
 ```sh
-git show 8602e48:SPEC.md       # 元プロジェクトの SPEC.md
-git show 8602e48:CLAUDE.md     # 元プロジェクトの CLAUDE.md(0.2 のフェイズ表、3.7 などはここ)
-git show 8602e48:AIRCRAFT.md   # 元プロジェクトの AIRCRAFT.md(このプロジェクトのものと別)
+git show 49d7580:SPEC.md       # 元プロジェクトの SPEC.md
+git show 49d7580:CLAUDE.md     # 元プロジェクトの CLAUDE.md(0.2 のフェイズ表、3.7 などはここ)
+git show 49d7580:AIRCRAFT.md   # 元プロジェクトの AIRCRAFT.md(このプロジェクトのものと別)
 ```
 
-このプロジェクトの `SPEC.md` と `CLAUDE.md` は 2026-10-25 に新しく作り直した(元の内容は上の `git show` で読める。`8602e48` は元の SPEC.md / CLAUDE.md を含む)。
+このプロジェクトの `SPEC.md` と `CLAUDE.md` は 2026-10-25 に新しく作り直した(元の内容は上の `git show` で読める。`49d7580` は元の SPEC.md / CLAUDE.md を含む)。
 新しく書くコメントや文書で元プロジェクトの章を指すときは、「元プロジェクトの SPEC.md 8.3」のように書く。
 
 `scripts/aircraft_model.gd` の「Phase 3.1 用」は、元プロジェクトの CLAUDE.md 0.2 のフェイズ名。

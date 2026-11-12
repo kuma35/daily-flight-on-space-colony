@@ -11,8 +11,8 @@
 - master ブランチ
 - 元プロジェクトのファイルは git repo の flight-in-colony 分岐点
   (`git merge-base master flight-in-colony`。現時点ではコミッ
-  ト `8602e48`。
-  master が進むとずれるので、`git show 8602e48:SPEC.md` のように
+  ト `49d7580`。
+  master が進むとずれるので、`git show 49d7580:SPEC.md` のように
   ハッシュで読む)から取得。
 - このプロジェクトと元プロジェクトに同名のファイルがあるので混同
   しないよう注意すること。
