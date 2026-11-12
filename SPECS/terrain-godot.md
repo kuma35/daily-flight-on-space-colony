@@ -282,7 +282,7 @@ PLATEAU の建築物(奥多摩 2025 年度、122 ファイル、8515 棟)を、
 1. 地図 `~/work/daily-flight-on-space-colony-data/plateau/kurashiki_lod2_map.html`
    (`lod2_map.py <GML> <bldg_to_strip の出力> <HTML>` で作る。URL は無い(ローカルのファイル。公開しない)。
    開き方: `! xdg-open ~/work/daily-flight-on-space-colony-data/plateau/kurashiki_lod2_map.html`、または
-   `file://~/work/daily-flight-on-space-colony-data/plateau/kurashiki_lod2_map.html` をブラウザに貼る)
+   `~/work/daily-flight-on-space-colony-data/plateau/kurashiki_lod2_map.html` をブラウザに貼る)
    を開き、選んで「picks.json を保存」(保存先は、ブラウザのダウンロード先。多くは `~/Downloads/picks.json`)。
 2. **今の地形は円筒(`_cyl`)**(2026-11-10 決定)。picks の建物が、足切り(斜面など)で表から外れていたら、先に建物の表を作り直す:
    `python3 -I tools/plateau/bldg_to_strip.py <kurashiki_region> <kurashiki_strip_cyl> <kurashiki_bldg_raw> <kurashiki_bldg_strip_cyl>

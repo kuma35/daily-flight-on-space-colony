@@ -152,9 +152,9 @@ PLATEAU の対象都市の一覧は未調査(`tools/plateau/find_dataset.py`
   A は放置(ユーザー判断)。
 - PLATEAU(建物・地形): 出典+加工の旨+「公共測量成果を使用した旨」
   で足りる見込み。**問い合わせ B の回答待ち**(回答が無い可能性が
-  高いとユーザーは見ている)。**回答が来るか、ユーザーが「回答な
-  しで公開する」と決めるまで、push・公開・外部共有はしない**
-  (`INQUIRY-LICENSE.md` §6.5)。
+  高いとユーザーは見ている)。**2026-11-13 ユーザー決定: 回答なしで
+  push する**(回答は「あればラッキー」)。まず GitHub の**非公開**リポジトリへ。
+  公開への切り替えは、精査のあと、ユーザーの指示で(`INQUIRY-LICENSE.md` §6.5)。
 - 出典の書き方の根拠: PDL1.0 1.1(出典+加工した旨+公的機関が作っ
   たように見せない)、国土地理院の承認取扱要領 運用 第 2 条関係
   5・6 項(申請不要でも出典を書く。**地図が載る箇所に書くのが原則
@@ -236,11 +236,9 @@ F-16 の空力係数は NASA TP-1538 (Nguyen et al., 1979, "Simulator Study of S
 (`Engine.get_license_text()` は本体の MIT だけ。サードパーティ分は `Engine.get_copyright_info()`・`get_license_info()`。クレジット画面は両方を出す)。手で書かな
 い。
 
-**(g) 本作のコードとデータのライセンス**: **未決(ユーザー判断)**。
-`LICENSE` ファイルは無い。公開前に決める。PLATEAU 由来のデータを
-同梱するなら、データ部分は PDL1.0 / CC BY 4.0 の条件(出典の継承)
-を利用者にも伝える文を README に入れる(「本作に含まれる地形・建
-物データを再利用するときは、上の出典を引き継いでください」)。
+**(g) 本作のコードとデータのライセンス**: **MIT**(2026-11-13 ユーザー決定。コードと文書。`LICENSE`、著作権者 kuma35・2026)。
+`README.md` と `CREDITS.md` に書いた。PLATEAU・地理院タイル・NASA のデータは、それぞれの条件に従う(MIT の範囲外)。
+地形・建物のデータは同梱しない(利用者が自分で生成する)ので、再利用するときの出典の引き継ぎは README に書いた。
 
 ### 2. 書く場所(それぞれに、1 のどれを書くか)
 
@@ -248,7 +246,7 @@ F-16 の空力係数は NASA TP-1538 (Nguyen et al., 1979, "Simulator Study of S
 |---|---|---|---|---|
 | (a) | **ゲーム内のクレジット画面** | 1 の (a)(b)(c)(d)(e) 全文 + (f) Godot のライセンス文(別ページかスクロール) | 新規 `scenes/credits_ui.tscn` + `scripts/credits_ui.gd`。メニュー(`scripts/menu_ui.gd`)に「クレジット」ボタンを足して開く(キー直書き禁止。開閉は `input_actions.gd` のアクション経由か、ボタンのみ)。文面は `res://CREDITS.md` を読んで表示する(正本を 1 つにする) | **実装済み(2026-11-12)**。実機確認待ち(`pending-checks.md`) |
 | (b) | **`CREDITS.md`(リポジトリの根)** | 1 の (a)〜(e)(g) をそのまま(Markdown)。(f) は「Godot Engine (MIT) — ゲーム内のクレジット画面に全文」の 1 行 | 新規。エクスポートの「非リソースのファイルを含める」に `CREDITS.md` を足し、`res://CREDITS.md` として同梱(`export_presets.cfg` は gitignore なので、手順を `SPECS/release.md` か本節に書く) | **作成済み(2026-11-12)**。(g) のライセンスは「(未定)」のまま |
-| (c) | **`README.md`(GitHub の顔)** | 「出典・ライセンス」の節: 短い版((a)(b) を 1〜2 行ずつ)+ `CREDITS.md` へのリンク + (c) の但し書き + (g) | 既存 README を確認して追記 | **未**(README.md はまだ無い。ユーザー判断と同時に作る) |
+| (c) | **`README.md`(GitHub の顔)** | 「出典・ライセンス」の節: 短い版((a)(b) を 1〜2 行ずつ)+ `CREDITS.md` へのリンク + (c) の但し書き + (g) | 既存 README を確認して追記 | **作成済み(2026-11-13)** |
 | (d) | **地形データの `meta.json`**(`user://terrain/<名前>/meta.json`。同梱物) | `sources` 欄: PLATEAU の都市・年度・データセット URL・取得日、写真のレイヤ(`nendophoto2021` など)と年、標高タイルの種別、ツールの版。**同時に、同梱物から位置座標と出所の手がかりを除く**: `meta.json` の `center_lat_lon`(`strip_segments.py` が書く)と `source_grid`(絶対パス。`strip_cut.py`・`strip_pieces.py`・`strip_segments.py`)は開発用の別ファイル(`meta_dev.json` など)へ移す。LOD2 のテクスチャ名の 3 次メッシュ番号(例 `52371228_….jpg`)は連番に変える(`lod2_to_strip.py`)。建物の名前(`gml:name`)は残してよい | `strip_segments.py`・`strip_cut.py`・`bldg_to_strip.py`・`lod2_to_strip.py`・`photo_bake.py` が書く(今は `tool` だけ)。クレジット画面は、ここから都市の一覧を作れると、地形を差し替えても表記がずれない(推奨。最低限は `CREDITS.md` に手で書く) | **実装済み(2026-11-12)**。既存の地形は移行ツールで直した |
 | (e) | **配布物(zip・インストーラ)の根** | `CREDITS.md`・`LICENSE`・`README.md` のコピー | `tools/snapshot.sh` と、将来のエクスポート手順に含める | `tools/snapshot.sh` に `CREDITS.md` を足した(2026-11-12)。`LICENSE`・`README.md` は未 |
 | (f) | **公開ページ(GitHub の About・itch.io など)とスクリーンショット・動画の説明文** | 1 行版: 「地形・建物: 3D都市モデル(Project PLATEAU)(国土交通省)、地理院タイル(国土地理院)を加工して作成」 | 公開時にユーザーが貼る。文面は `CREDITS.md` の冒頭に「短い版」として置く | 未 |
@@ -309,7 +307,7 @@ F-16 の空力係数は NASA TP-1538 (Nguyen et al., 1979, "Simulator Study of S
   **豊橋の sources は、地域格子(`toyohashi_region_plan`)が使った
   豊橋・湖西・豊川の 3 市を全部載せる**(帯が実際に湖西・豊川の地形を
   含むかは確かめていない。載せすぎ側に倒した)。
-- **critic の指摘で見送ったもの(2026-11-12。ユーザー判断の材料)**: (1) `meta_dev.json` は地形のフォルダの中にあるので、フォルダごとコピーすると同梱される(配布の手順で除外する)。(2) PLATEAU の建物 ID(`lod2.json` の `gml_id`、`terrain_pads[].gml_id`)は同梱物に残る(公開データと照合すれば位置が分かる。仕様が許したのは名前だけ)。(3) `export_presets.cfg` がまだ無い。エクスポート時に `CREDITS.md` のフィルタを入れ忘れると、クレジット画面は「読めません」になる。(4) クレジット画面は Markdown を整形しない(`#` `-` がそのまま出る)。
+- **critic の指摘で見送ったもの(2026-11-12。ユーザー判断の材料)**: (1) `meta_dev.json` は地形のフォルダの中にあるので、フォルダごとコピーすると同梱される(配布の手順で除外する)。(2) PLATEAU の建物 ID(`lod2.json` の `gml_id`、`terrain_pads[].gml_id`。`bldg_` + ランダムな UUID で、番号ではない)は同梱物に残る → **残すと決めた(2026-11-13 ユーザー判断。ID に著作権は無く、位置の情報も含まない)**。(3) `export_presets.cfg` がまだ無い。エクスポート時に `CREDITS.md` のフィルタを入れ忘れると、クレジット画面は「読めません」になる。(4) クレジット画面は Markdown を整形しない(`#` `-` がそのまま出る)。
 - **GRUS の判定**: `tools/gsi/grus_check.py`(`--self-test`、引数なしで
   DB の全採用タイルを判定。該当があれば終了コード 1)。現状 0 枚。
 - **検査**: `tools/checks/credits_check.gd`(必須語・各地形の都市名と

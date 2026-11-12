@@ -522,7 +522,7 @@ F-16(CC BY 4.0。出典は `AIRCRAFT.md`。**出所の確認が未**)
 `tools/checks/lod2_render_check.gd`(`user://lod2_render_*.png`)。
 地図 `~/work/daily-flight-on-space-colony-data/plateau/kurashiki_lod2_map.html` は、ブラウザで開く
 (`! xdg-open ~/work/daily-flight-on-space-colony-data/plateau/kurashiki_lod2_map.html`、または
-`file://~/work/daily-flight-on-space-colony-data/plateau/kurashiki_lod2_map.html`。URL は無い。公開しない)。
+`~/work/daily-flight-on-space-colony-data/plateau/kurashiki_lod2_map.html`。URL は無い。公開しない)。
 
 - [x] (2026-11-09 ユーザー確認 OK) 選んだ 15 棟(阿智神社・倉敷公民館・倉敷国際ホテル・同別館・児島虎次郎記念館・倉敷市立美術館・大原美術館・
   マンション 2・あちてらす北館・倉敷市民交流施設あちてらす・くらしきシティプラザ西ビル 1〜3・天満屋倉敷店)が、
