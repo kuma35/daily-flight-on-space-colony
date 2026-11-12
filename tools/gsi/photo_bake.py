@@ -29,6 +29,7 @@ from scipy import ndimage
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import grus_check  # noqa: E402
 import photo_fetch  # noqa: E402
 import provdb  # noqa: E402
 import strip_geometry  # noqa: E402
@@ -154,6 +155,27 @@ def self_test():
     return fails
 
 
+def write_photo_sources(strip_dir, by_src, grus):
+    """Add the photo credit to the strip's meta.json as sources.gsi_photo (layers, years, GRUS flag).
+
+    JP: 帯の `meta.json` の `sources.gsi_photo` に、写真の出典(使ったレイヤと撮影年・GRUS の有無)を書く。
+        `by_src` は `v_bake_sources` の行 (role, source_id, year, tiles, texels)。
+    """
+    path = os.path.join(strip_dir, "meta.json")
+    with open(path, encoding="utf-8") as f:
+        meta = json.load(f)
+    layers = sorted({sid for _, sid, _, _, _ in by_src})
+    years = sorted({y for _, _, y, _, _ in by_src if y})
+    meta.setdefault("sources", {})["gsi_photo"] = {
+        "layers": layers, "years": years, "grus": bool(grus),
+        "url": "https://maps.gsi.go.jp/development/ichiran.html", "credit": "地理院タイル(国土地理院)を加工して作成",
+        "baked_at": provdb.now(), "tool": "tools/gsi/photo_bake.py",
+    }
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(meta, f, ensure_ascii=False, indent=1, allow_nan=False)
+        f.write("\n")
+
+
 def main():
     """Command line entry point (see the module docstring for usage)."""
     argv = sys.argv[1:]
@@ -227,6 +249,7 @@ def main():
     with open(os.path.join(strip_dir, "photo.json"), "w", encoding="utf-8") as f:
         json.dump(summary, f, ensure_ascii=False, indent=1)
         f.write("\n")
+    write_photo_sources(strip_dir, by_src, grus_check.grus_tiles(db, opts["--name"]))
     print(json.dumps(summary, ensure_ascii=False, indent=1))
     print("保存: %s(%.1f MB)" % (webp, os.path.getsize(webp) / 1e6))
 

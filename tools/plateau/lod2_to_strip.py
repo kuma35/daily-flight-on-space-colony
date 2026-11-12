@@ -23,7 +23,9 @@ JP: PLATEAU の建築物(LOD2)のうち、ユーザーが指定した建物だ�
                 parts[] = {image(jpg のファイル名または ""), positions([x,y,z,...]), uvs([u,v,...]), indices([i,j,k,...])}。
                 局所座標(箱の底の中心が原点。x = スピンワード(右)、y = 上、z = −軸方向。y = 0 は LOD2 の最も低い点)。
                 三角形の頂点順は、外向きが表になる(Godot の表 = 時計回り)。
-    <メッシュ番号>_<番号>.jpg   テクスチャ(配布 ZIP の udx/bldg/<メッシュ>_bldg_6697_appearance/ から)
+    tex<連番>.jpg   テクスチャ(配布 ZIP の udx/bldg/<メッシュ>_bldg_6697_appearance/ から。名前は出てきた順の連番。
+                    3 次メッシュ番号を含めない = 同梱物から位置の手がかりを除く。2026-11-12)
+    lod2.json の sources   出典(PLATEAU の都市・年度・データセットのページ。`--zip-url` から)
 Godot へは、このフォルダの中身を `user://terrain/<地形名>/lod2/` へ手でコピーする。
 """
 import glob
@@ -40,6 +42,7 @@ import bldg_to_strip as B  # noqa: E402
 from dem_to_grid import check_outside_git  # noqa: E402
 from lod2_extract import ear_clip  # noqa: E402
 import lod2_extract as lod2_extract_mod  # noqa: E402
+import public_meta  # noqa: E402
 
 # 昼光色への補正(ゲームの箱 TERRAIN_BUILDING_COLOR = クリーム色に寄せる。ユーザー要望 2026-11-09:
 # 暗く見えるのは画像も昼光色に合わせ、画像のディテールが飛ばない範囲で)。
@@ -278,7 +281,11 @@ def main():
     row_of = {int(r[7]): k for k, r in enumerate(table)}
 
     found = find_picks(files, names, ids)
-    result, images = [], {}
+    exist = glob.glob(os.path.join(out_dir, "tex[0-9][0-9][0-9][0-9].*"))
+    tex_start = max([int(os.path.basename(f)[3:7]) for f in exist] + [0])         # 同じ出力先に別の実行の画像が残っていても、連番がぶつからないように続きから振る
+    if any(f.endswith(".jpg") and not os.path.basename(f).startswith("tex") for f in glob.glob(os.path.join(out_dir, "*.jpg"))):
+        print("警告: 出力先に、古い名前(メッシュ番号つき)の jpg が残っている。同梱前に消すこと(位置の手がかり): %s" % out_dir)
+    result, images, alias = [], {}, {}                  # alias: 元の画像のパス → 同梱するファイル名(連番)
     for gid, hits in found.items():
         if len(hits) != 1:
             sys.exit("同じ ID の建物が複数ある: %s" % gid)
@@ -402,9 +409,10 @@ def main():
         for image, pd in parts.items():
             fname = ""
             if image:
-                mesh_id, num = image.split("/")[0].split("_")[0], image.split("/")[-1]
-                fname = "%s_%s" % (mesh_id, num)
-                images[fname] = "udx/bldg/" + image
+                fname = alias.get(image)
+                if fname is None:                                      # 3 次メッシュ番号を含む元の名前は同梱しない(位置の手がかり)。出てきた順の連番にする
+                    fname = alias[image] = "tex%04d%s" % (tex_start + len(alias) + 1, os.path.splitext(image)[1].lower() or ".jpg")
+                    images[fname] = "udx/bldg/" + image
             out_parts.append({"image": fname, **pd})
         ntri = sum(len(p["indices"]) // 3 for p in out_parts)
         print("%s: 行 %d、三角形 %d、画像 %s、屋根の法線が上向き %d/%d" % (nm or gid, row, ntri, sorted({p["image"] for p in out_parts}), up_ok, up_n))
@@ -437,7 +445,9 @@ def main():
                 f.write(data)
             print("画像:", fname, len(data), "バイト")
     with open(os.path.join(out_dir, "lod2.json"), "w", encoding="utf-8") as f:
-        json.dump({"version": 1, "buildings": result}, f, ensure_ascii=False, allow_nan=False)
+        json.dump({"version": 1, "buildings": result,
+                   "sources": {"plateau": [e for e in [public_meta.plateau_entry(zip_url)] if e], "tool": "tools/plateau/lod2_to_strip.py"}},
+                  f, ensure_ascii=False, allow_nan=False)
     print("保存:", out_dir, "(%d 棟)" % len(result))
 
 

@@ -139,6 +139,9 @@ value = 2.0
 
 [node name="Separator" type="HSeparator" parent="Panel/Margin/Items"]
 
+[node name="CreditsButton" type="Button" parent="Panel/Margin/Items"]
+text = "クレジット"
+
 [node name="ResetButton" type="Button" parent="Panel/Margin/Items"]
 text = "初期位置に戻す"
 

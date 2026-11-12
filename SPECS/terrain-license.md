@@ -169,9 +169,13 @@ PLATEAU の対象都市の一覧は未調査(`tools/plateau/find_dataset.py`
 ス)`seamlessphoto`)
 
 ```text
-地形の標高と地表の写真は、地理院タイル(標高タイル、年度別空中写真、全国最新写真(シームレス))(国土地理院)を加工して作成しました。
+地表の写真は、地理院タイル(年度別空中写真、全国最新写真(シームレス))(国土地理院)を加工して作成しました。
 https://maps.gsi.go.jp/development/ichiran.html
 ```
+
+- **2026-11-12 変更(critic の指摘)**: 標高は PLATEAU の地形(TIN)から作っており、標高タイルは**使っていない**
+  (`tools/` に取得・使用の箇所が無い)。使っていないものを出典に書かないため、標高の語を外した。
+  **標高タイルを使うようになったら**、「地形の標高と地表の写真は、地理院タイル(標高タイル、…)」の文面に戻す。
 
 - 条件付きの追記: 使った写真タイルに GRUS 画像(範囲: 北緯 20°24′
   〜20°27′、東経 136°04′〜136°08′。小笠原付近)が含まれるときだけ
@@ -224,7 +228,7 @@ F-16 の空力係数は NASA TP-1538 (Nguyen et al., 1979, "Simulator Study of S
 
 **(f) エンジン**: Godot Engine は MIT ライセンスで、配布物に著作権
 表示とライセンス文の掲載が要る。文面は Godot 自身が持っている
-(`Engine.get_license_text()`。サードパーティ分も含む)。手で書かな
+(`Engine.get_license_text()` は本体の MIT だけ。サードパーティ分は `Engine.get_copyright_info()`・`get_license_info()`。クレジット画面は両方を出す)。手で書かな
 い。
 
 **(g) 本作のコードとデータのライセンス**: **未決(ユーザー判断)**。
@@ -237,11 +241,11 @@ F-16 の空力係数は NASA TP-1538 (Nguyen et al., 1979, "Simulator Study of S
 
 | # | 場所 | 書くもの | 実装・ファイル | 状態 |
 |---|---|---|---|---|
-| (a) | **ゲーム内のクレジット画面** | 1 の (a)(b)(c)(d)(e) 全文 + (f) Godot のライセンス文(別ページかスクロール) | 新規 `scenes/credits_ui.tscn` + `scripts/credits_ui.gd`。メニュー(`scripts/menu_ui.gd`)に「クレジット」ボタンを足して開く(キー直書き禁止。開閉は `input_actions.gd` のアクション経由か、ボタンのみ)。文面は `res://CREDITS.md` を読んで表示する(正本を 1 つにする) | 未 |
-| (b) | **`CREDITS.md`(リポジトリの根)** | 1 の (a)〜(e)(g) をそのまま(Markdown)。(f) は「Godot Engine (MIT) — ゲーム内のクレジット画面に全文」の 1 行 | 新規。エクスポートの「非リソースのファイルを含める」に `CREDITS.md` を足し、`res://CREDITS.md` として同梱(`export_presets.cfg` は gitignore なので、手順を `SPECS/release.md` か本節に書く) | 未 |
-| (c) | **`README.md`(GitHub の顔)** | 「出典・ライセンス」の節: 短い版((a)(b) を 1〜2 行ずつ)+ `CREDITS.md` へのリンク + (c) の但し書き + (g) | 既存 README を確認して追記 | 未 |
-| (d) | **地形データの `meta.json`**(`user://terrain/<名前>/meta.json`。同梱物) | `sources` 欄: PLATEAU の都市・年度・データセット URL・取得日、写真のレイヤ(`nendophoto2021` など)と年、標高タイルの種別、ツールの版。**同時に、同梱物から位置座標と出所の手がかりを除く**: `meta.json` の `center_lat_lon`(`strip_segments.py` が書く)と `source_grid`(絶対パス。`strip_cut.py`・`strip_pieces.py`・`strip_segments.py`)は開発用の別ファイル(`meta_dev.json` など)へ移す。LOD2 のテクスチャ名の 3 次メッシュ番号(例 `52371228_….jpg`)は連番に変える(`lod2_to_strip.py`)。建物の名前(`gml:name`)は残してよい | `strip_segments.py`・`strip_cut.py`・`bldg_to_strip.py`・`lod2_to_strip.py`・`photo_bake.py` が書く(今は `tool` だけ)。クレジット画面は、ここから都市の一覧を作れると、地形を差し替えても表記がずれない(推奨。最低限は `CREDITS.md` に手で書く) | 未 |
-| (e) | **配布物(zip・インストーラ)の根** | `CREDITS.md`・`LICENSE`・`README.md` のコピー | `tools/snapshot.sh` と、将来のエクスポート手順に含める | 未 |
+| (a) | **ゲーム内のクレジット画面** | 1 の (a)(b)(c)(d)(e) 全文 + (f) Godot のライセンス文(別ページかスクロール) | 新規 `scenes/credits_ui.tscn` + `scripts/credits_ui.gd`。メニュー(`scripts/menu_ui.gd`)に「クレジット」ボタンを足して開く(キー直書き禁止。開閉は `input_actions.gd` のアクション経由か、ボタンのみ)。文面は `res://CREDITS.md` を読んで表示する(正本を 1 つにする) | **実装済み(2026-11-12)**。実機確認待ち(`pending-checks.md`) |
+| (b) | **`CREDITS.md`(リポジトリの根)** | 1 の (a)〜(e)(g) をそのまま(Markdown)。(f) は「Godot Engine (MIT) — ゲーム内のクレジット画面に全文」の 1 行 | 新規。エクスポートの「非リソースのファイルを含める」に `CREDITS.md` を足し、`res://CREDITS.md` として同梱(`export_presets.cfg` は gitignore なので、手順を `SPECS/release.md` か本節に書く) | **作成済み(2026-11-12)**。(g) のライセンスは「(未定)」のまま |
+| (c) | **`README.md`(GitHub の顔)** | 「出典・ライセンス」の節: 短い版((a)(b) を 1〜2 行ずつ)+ `CREDITS.md` へのリンク + (c) の但し書き + (g) | 既存 README を確認して追記 | **未**(README.md はまだ無い。ユーザー判断と同時に作る) |
+| (d) | **地形データの `meta.json`**(`user://terrain/<名前>/meta.json`。同梱物) | `sources` 欄: PLATEAU の都市・年度・データセット URL・取得日、写真のレイヤ(`nendophoto2021` など)と年、標高タイルの種別、ツールの版。**同時に、同梱物から位置座標と出所の手がかりを除く**: `meta.json` の `center_lat_lon`(`strip_segments.py` が書く)と `source_grid`(絶対パス。`strip_cut.py`・`strip_pieces.py`・`strip_segments.py`)は開発用の別ファイル(`meta_dev.json` など)へ移す。LOD2 のテクスチャ名の 3 次メッシュ番号(例 `52371228_….jpg`)は連番に変える(`lod2_to_strip.py`)。建物の名前(`gml:name`)は残してよい | `strip_segments.py`・`strip_cut.py`・`bldg_to_strip.py`・`lod2_to_strip.py`・`photo_bake.py` が書く(今は `tool` だけ)。クレジット画面は、ここから都市の一覧を作れると、地形を差し替えても表記がずれない(推奨。最低限は `CREDITS.md` に手で書く) | **実装済み(2026-11-12)**。既存の地形は移行ツールで直した |
+| (e) | **配布物(zip・インストーラ)の根** | `CREDITS.md`・`LICENSE`・`README.md` のコピー | `tools/snapshot.sh` と、将来のエクスポート手順に含める | `tools/snapshot.sh` に `CREDITS.md` を足した(2026-11-12)。`LICENSE`・`README.md` は未 |
 | (f) | **公開ページ(GitHub の About・itch.io など)とスクリーンショット・動画の説明文** | 1 行版: 「地形・建物: 3D都市モデル(Project PLATEAU)(国土交通省)、地理院タイル(国土地理院)を加工して作成」 | 公開時にユーザーが貼る。文面は `CREDITS.md` の冒頭に「短い版」として置く | 未 |
 | (g) | **LOD2 建物のテクスチャ(屋根・壁の写真)** | 別の表記は不要(PLATEAU の建物データの一部。(b) に含まれる) | — | 不要 |
 | (h) | **開発ツールの地図 HTML**(`lod2_map.py`・`cut_planner.py` の出力) | 公開しない(リポジトリの外)。もし公開するなら、Leaflet(BSD-2)・地理院タイル(リアルタイム読み込み = 出典のみ)・PLATEAU のフットプリントの表記が要る | — | 公開しない |
@@ -268,6 +272,58 @@ F-16 の空力係数は NASA TP-1538 (Nguyen et al., 1979, "Simulator Study of S
 4. push の前に、`SPEC.md`・`SPECS/` 内の PLATEAU から計算した集計
    値をリポジトリに入れてよいか、ユーザーが判断(`INQUIRY-LICENSE.md`
    §6.5)。
+
+### 実装メモ(2026-11-12。4 の「1. いつでもできる」を実施した結果)
+
+- **`meta.json` の `sources`**: `tools/plateau/public_meta.py` が、
+  `strip_cut.py`・`strip_pieces.py`・`strip_segments.py`・
+  `bldg_to_strip.py` の書き出しで、`meta.json`(同梱)と `meta_dev.json`
+  (開発用。**同梱しない**・ゲームも読まない)に分けて書く。
+  - `sources.plateau[]` = `{city, code, fiscal_year, dataset_url, retrieved}`
+    (地域格子の meta の ZIP の URL から。都市名の表は
+    `public_meta.CITY_NAMES`。**新しい都市を使うときは、そこへ足す**)、
+    `sources.surveying_note`(測量法 44 条 4 項)、`sources.tool`。
+  - `sources.gsi_photo` = `{layers, years, grus, url, credit, baked_at}`
+    は `tools/gsi/photo_bake.py` が焼いたとき、帯の `meta.json` に足す。
+  - `meta_dev.json` へ移すもの: `source_grid`・`plan`・`strip`・`source_gml`
+    (絶対パス)、`segments[].center_lat_lon`(緯度経度)、`license_note`
+    (「回答が来るまで外へ出さない」という開発中の注意書き。出典は
+    `sources` に書くので、同梱の meta.json からは外した。**判断は
+    Claude。仕様書に無かった**)。
+  - LOD2 のテクスチャは `tex0001.jpg`… の連番(`lod2_to_strip.py`)。元の
+    名前(3 次メッシュ番号つき)との対応は、移行ツールを使ったときだけ
+    `meta_dev.json` の `lod2_texture_alias` に残る。`lod2.json` に
+    `sources.plateau` も入る。
+  - `lake_level.py`・`terrain_pads.py` は帯のフォルダごとコピーして
+    meta.json を読み書きするので、`sources` と `meta_dev.json` が引き継がれる(変更なし)。
+- **既存の地形の移行**: 作り直さずに、`tools/plateau/migrate_public_meta.py
+  <地形のフォルダ> [--grid 地域格子] [--bake 焼きの名前]` で直せる。
+  2026-11-12 に `user://terrain/` の 3 つ(kurashiki=`kurashiki_cyl`、
+  okutama=`okutama`、toyohashi=`toyohashi_plan` の焼き)を移行した。
+  移行前の `user://terrain/` は、`~/work/daily-flight-on-space-colony-data/
+  terrain_before_public_meta_2026-11-12/` に控えた(不要なら消してよい)。
+  **豊橋の sources は、地域格子(`toyohashi_region_plan`)が使った
+  豊橋・湖西・豊川の 3 市を全部載せる**(帯が実際に湖西・豊川の地形を
+  含むかは確かめていない。載せすぎ側に倒した)。
+- **critic の指摘で見送ったもの(2026-11-12。ユーザー判断の材料)**: (1) `meta_dev.json` は地形のフォルダの中にあるので、フォルダごとコピーすると同梱される(配布の手順で除外する)。(2) PLATEAU の建物 ID(`lod2.json` の `gml_id`、`terrain_pads[].gml_id`)は同梱物に残る(公開データと照合すれば位置が分かる。仕様が許したのは名前だけ)。(3) `export_presets.cfg` がまだ無い。エクスポート時に `CREDITS.md` のフィルタを入れ忘れると、クレジット画面は「読めません」になる。(4) クレジット画面は Markdown を整形しない(`#` `-` がそのまま出る)。
+- **GRUS の判定**: `tools/gsi/grus_check.py`(`--self-test`、引数なしで
+  DB の全採用タイルを判定。該当があれば終了コード 1)。現状 0 枚。
+- **検査**: `tools/checks/credits_check.gd`(必須語・各地形の都市名と
+  データセットのページが CREDITS.md にあること・meta.json と
+  buildings.json に座標と絶対パスが無いこと・LOD2 の名前・画面の開閉)。
+- **エクスポート(`export_presets.cfg` は gitignore なので、ここに書く)**:
+  エクスポートのプリセットの「リソース」タブ →「非リソースのファイル/
+  フォルダをエクスポートするフィルタ」に `CREDITS.md` を足す
+  (これで `res://CREDITS.md` が配布物に入る。入っていないと、クレジット
+  画面は「クレジットのファイルが読めません」と出す)。配布物の根には
+  `CREDITS.md` のコピーも置く。地形データ(`user://terrain/` に入れる
+  もの)を配るときは、`meta_dev.json` を**入れない**。
+- **NTRS の利用条件(1(e))**: 確認した(2026-11-12)。`Copyright: Work of
+  the US Gov. Public Use Permitted.`。条件なし。`data/f16_aero/README.md` に記録。
+- **気づいたこと(ユーザー判断の材料)**: F-16 の外観モデル
+  (CC BY 4.0 の Carlos.Maciel)は、`AIRCRAFT.md` の出所の調査で
+  「ゲーム素材の流用の疑いが消えない」とされている(2026-11-06)。
+  公開前に、このモデルを使い続けるかを決めること。
 
 ### 経緯(旧版 2026-11-03 の項目の行方)
 

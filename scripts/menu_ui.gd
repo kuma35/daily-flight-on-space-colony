@@ -19,8 +19,11 @@ extends CanvasLayer
 @onready var hud_units_option: OptionButton = $Panel/Margin/Items/HudUnitsRow/HudUnitsOption
 @onready var airbrake_spin: SpinBox = $Panel/Margin/Items/AirbrakeRow/AirbrakeSpin
 @onready var target_spin: SpinBox = $Panel/Margin/Items/TargetRow/TargetSpin
+@onready var credits_button: Button = $Panel/Margin/Items/CreditsButton
 @onready var reset_button: Button = $Panel/Margin/Items/ResetButton
 @onready var quit_button: Button = $Panel/Margin/Items/QuitButton
+
+var credits     # クレジット画面 credits_ui.gd(最初に開くときに作る)
 
 
 func _ready() -> void:
@@ -41,6 +44,7 @@ func _ready() -> void:
 	airbrake_spin.value_changed.connect(func(v: float) -> void: UiState.set_airbrake_button(int(v)))
 	target_spin.tooltip_text = "標的を次へ送るボタン(キー R と同じ)。Cyborg V.1 の既定は 2(刻印3)。0 はガン、1 はミサイルのボタンと重なる(重なると、撃つたびに標的も変わる)"
 	target_spin.value_changed.connect(func(v: float) -> void: UiState.set_target_button(int(v)))
+	credits_button.pressed.connect(_on_credits)
 	reset_button.pressed.connect(_on_reset)
 	quit_button.pressed.connect(_on_quit)
 	UiState.changed.connect(_apply)
@@ -67,6 +71,8 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _toggle() -> void:
+	if credits != null and credits.visible:        # クレジットを開いている間は、☰ で状態を変えない
+		return
 	_set_open(not panel.visible)
 
 
@@ -92,6 +98,16 @@ func _on_reset() -> void:
 	var scene := get_tree().current_scene
 	if scene != null and scene.has_method("reset_to_start"):
 		scene.reset_to_start()
+
+
+## クレジット画面を開く。開いている間はメニューの枠を隠し、閉じたら戻す(マウスは出したまま)。
+func _on_credits() -> void:
+	if credits == null:
+		credits = preload("res://scenes/credits_ui.tscn").instantiate()
+		add_child(credits)
+		credits.closed.connect(func() -> void: panel.visible = true)
+	panel.visible = false
+	credits.open()
 
 
 func _on_quit() -> void:

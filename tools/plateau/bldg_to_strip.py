@@ -48,6 +48,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from dem_to_grid import LICENSE_NOTE, _tool_version, check_outside_git  # noqa: E402
+import public_meta  # noqa: E402
 
 R = 3000.0
 LENGTH = 30000.0
@@ -501,9 +502,9 @@ def main():
         "tool": "tools/plateau/bldg_to_strip.py (git %s)" % _tool_version(),
         "license_note": LICENSE_NOTE.replace("地形モデル(LOD1、TIN)を格子に変換して作成した", "建築物モデル(LOD0/LOD1)を箱に変換して作成した"),
     }
-    with open(os.path.join(tmp, "meta.json"), "w", encoding="utf-8") as f:
-        json.dump(meta, f, ensure_ascii=False, indent=1, allow_nan=False)
-        f.write("\n")
+    if not (strip.get("strip_meta", {}).get("sources")):
+        print("警告: 帯の meta.json に sources が無い(古い帯)。出典が空になる。tools/plateau/migrate_public_meta.py で帯を直してから作ること")
+    public_meta.write_meta(tmp, meta, {**(strip.get("strip_meta", {}).get("sources") or {}), "tool": meta["tool"]})      # 同梱する meta.json(出典は帯のものを引き継ぐ)と、開発用の meta_dev.json
     if os.path.exists(out_dir):
         shutil.rmtree(out_dir)
     os.replace(tmp, out_dir)

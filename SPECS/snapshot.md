@@ -6,7 +6,7 @@
 ## スクリプトがやること
 
 - 動作に必要なファイルのみコピー (`project.godot` / `scenes/` /
-  `scripts/` / `data/`)。`data/` は 2026-10-30 に追
+  `scripts/` / `data/` / `CREDITS.md`)。`data/` は 2026-10-30 に追
   加(F-16 の空力データ)
 - 版の識別(日付・元コミット)と起動方法・操作一覧を書いた
   `README.md` を生成

@@ -1,0 +1,45 @@
+# クレジット / Credits
+
+地形・建物: 3D都市モデル(Project PLATEAU)(国土交通省)、地理院タイル(国土地理院)を加工して作成
+
+## 地表の写真
+
+地表の写真は、地理院タイル(年度別空中写真、全国最新写真(シームレス))(国土地理院)を加工して作成しました。
+https://maps.gsi.go.jp/development/ichiran.html
+
+## 建物と地形
+
+建物と地形は、3D都市モデル(Project PLATEAU)(国土交通省)の次のデータを加工して作成しました。著作権は各地方公共団体に帰属します。
+
+- 倉敷市(2024年度) https://www.geospatial.jp/ckan/dataset/plateau-33202-kurashiki-shi-2024
+- 奥多摩町(2025年度) https://www.geospatial.jp/ckan/dataset/plateau-13308-okutama-machi-2025
+- 豊橋市(2024年度) https://www.geospatial.jp/ckan/dataset/plateau-23201-toyohashi-shi-2024
+- 湖西市(2023年度) https://www.geospatial.jp/ckan/dataset/plateau-22221-kosai-shi-2023
+- 豊川市(2022年度) https://www.geospatial.jp/ckan/dataset/plateau-23207-toyokawa-shi-2022
+
+本作のデータは、公共測量の測量成果(上記の各市町の 3D 都市モデル)を使用しています(測量法第44条第4項)。
+
+利用規約: PLATEAU Site Policy(公共データ利用規約(第1.0版)/ CC BY 4.0 互換) https://www.mlit.go.jp/plateau/site-policy/
+
+## 但し書き
+
+これらのデータは、円筒形の架空の空間(スペースコロニー)の内側に合わせて、縮尺・向き・形を大きく変えてあります。国土交通省・国土地理院・各地方公共団体が作成したものではなく、地図や測量の用途には使えません。
+
+## 3D モデル
+
+F-16 の外観モデル: "F16-C Falcon" by Carlos.Maciel (Sketchfab), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). 改変あり(操縦士・射出座席を除去、全長を 15.06 m に変更、glTF へ変換)。
+https://sketchfab.com/3d-models/f16-c-falcon-4bc2ff75dc584af2afd0aa6bd8b79015
+
+## 空力データ
+
+F-16 の空力係数は NASA TP-1538 (Nguyen et al., 1979, "Simulator Study of Stall/Post-Stall Characteristics of a Fighter Airplane With Relaxed Longitudinal Static Stability") の風洞データをもとに作成しました。
+
+## ゲームエンジン
+
+Godot Engine (MIT) — ゲーム内のクレジット画面(「Godot のライセンス」)に、本体とサードパーティのライセンス全文があります。
+
+## 本作のコードとデータのライセンス
+
+(未定)
+
+本作に含まれる地形・建物のデータを再利用するときは、上の出典を引き継いでください。

@@ -10,6 +10,29 @@ Claude は headless のチェックと、`DISPLAY=:0` での描画チェッ
 
 実機の起動: `godot4 --path .`(部屋から始まる。`E` で屋外へ)。
 
+## 2026-11-12 クレジット画面と出典の表記(確認済み 2026-11-13)
+
+実装: `scenes/credits_ui.tscn`・`scripts/credits_ui.gd`(`res://CREDITS.md`
+と Godot のライセンス全文を表示)、メニューに「クレジット」ボタン、
+`CREDITS.md`、地形データの `sources`(`tools/plateau/public_meta.py`)。
+Claude は `credits_check.gd` と描画 PNG(画面の見た目)まで確認した。
+仕様は [SPEC.md](SPEC.md) の[公開に必要なこと](SPECS/terrain-license.md)。
+
+- [x] (2026-11-13 ユーザー確認 OK) 実機で、☰ メニュー →「クレジット」で画面が開き、「出典」「Godot の
+  ライセンス」で切り替わり、「閉じる」と `Esc` でメニューに戻る
+  (マウスが出ている。閉じた後も操作が効く)
+- [x] (2026-11-13 ユーザー確認 OK: 地形・写真・建物・LOD2 のテクスチャ) 地形が今までどおり出る(倉敷・奥多摩・豊橋。写真・建物・LOD2 の
+  テクスチャ)。`user://terrain/` の `meta.json` と LOD2 の画像名を
+  直したため(控えは `~/work/daily-flight-on-space-colony-data/
+  terrain_before_public_meta_2026-11-12/`)
+- [x] (2026-11-13 ユーザー確認 OK。**豊橋の湖西市・豊川市も載せたままにする**と決定) `CREDITS.md` の文面を読んで、足りない・多すぎる点がないか
+  (豊橋は、湖西市・豊川市も載せてある。実際に使っていなければ
+  `meta.json` の `sources` と `CREDITS.md` から外す)
+
+### メモ
+
+- [ ] (ユーザー記入)
+
 ## 2026-11-12 ミサイル・レーダー(F-16。未コミット)
 
 実装: `scripts/f16_missile.gd`(シーカー・発射・飛行)、

@@ -39,6 +39,7 @@ from scipy import ndimage
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from dem_to_grid import LICENSE_NOTE, _tool_version, check_outside_git  # noqa: E402
+import public_meta  # noqa: E402
 
 R = 3000.0                  # 内壁の半径(m)
 LENGTH = 30000.0            # 内壁部の全長(m)
@@ -475,9 +476,7 @@ def main():
         "retrieved": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
         "tool": "tools/plateau/strip_cut.py (git %s)" % _tool_version(), "license_note": LICENSE_NOTE,
     }
-    with open(os.path.join(tmp, "meta.json"), "w", encoding="utf-8") as f:
-        json.dump(meta, f, ensure_ascii=False, indent=1, allow_nan=False)
-        f.write("\n")
+    public_meta.write_meta(tmp, meta, public_meta.sources_from_gmeta(gmeta, meta["tool"]))      # 同梱する meta.json(出典つき)と、開発用の meta_dev.json(座標・絶対パス)
     if os.path.exists(out_dir):
         shutil.rmtree(out_dir)
     os.replace(tmp, out_dir)

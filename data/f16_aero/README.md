@@ -10,9 +10,11 @@
   "Simulator Study of Stall/Post-Stall Characteristics of a
   Fighter Airplane With Relaxed Longitudinal Static Stability",
   1979(NTRS 19800005879)。
-- 米国政府(NASA ラングレー研究所)の報告書で、フリーで使えると見
-  ている(米国政府著作物であることからの推測。
-  **NTRS の利用条件欄は未確認**。公開前に確認すること)。
+- 米国政府(NASA ラングレー研究所)の報告書。**NTRS の当該ページ
+  (https://ntrs.nasa.gov/citations/19800005879)の利用条件欄を確認
+  した(2026-11-12)**: `Distribution Limits: Public`、`Copyright:
+  Work of the US Gov. Public Use Permitted.`(米国政府の著作物。
+  公に使ってよい)。条件は付いていない。出典の表記は `CREDITS.md`。
 - 元の PDF は 1979 年のスキャン画像で、埋め込みの文字認識結果は
   数字が壊れている。ここのデータは、画像を再認識して
   復元したもの。
