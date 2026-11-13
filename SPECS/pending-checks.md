@@ -31,6 +31,58 @@ Claude は headless のチェックと、`DISPLAY=:0` での描画チェッ
 
 - [ ] (ユーザー記入)
 
+## 2026-11-14 航空写真の解像度(2 m を 3 地形に適用。未コミット)
+
+倉敷を 2 m で焼き直して、計測した(`terrain-godot.md` の D5「解像
+度を上げた計測」)。フレーム時間は変わらず、読み込み +0.7 秒、メ
+モリ +121 MB。**実データ(`user://terrain/`)は、まだ 6 m のま
+ま**。2 m 版を実機で見るには(試す場合):
+- [x] (2026-11-14 ユーザー確認: 倉敷の低空で見て、良い。実データの倉敷は 2 m 版に差し替え済み) 倉敷の写真を、2 m 版に差し替えて、低空(100〜300 m)で飛び、
+  6 m と見え方を比べる。**採用するか(倉敷・奥多摩・豊橋の 3 地形
+  へ)を決める。**
+  - 差し替え元(焼き直し済みの 2 m 版。15000×1571 画素、6.1 MB):
+    `~/work/daily-flight-on-space-colony-data/plateau/kurashiki_strip_cyl_2m/photo.webp`
+  - 差し替え先(実データ。今は 6 m 版):
+    `~/.local/share/godot/app_userdata/Daily Flight on Space Colony/terrain/kurashiki/photo.webp`
+  - **Godot を終了してから**、次を実行する(パスは引用符で囲む):
+
+```sh
+D=~/work/daily-flight-on-space-colony-data/plateau
+U="$HOME/.local/share/godot/app_userdata/Daily Flight on Space Colony/terrain/kurashiki"
+cp "$D/kurashiki_strip_cyl_2m/photo.webp" "$U/photo.webp"      # 2 m にする
+cp "$D/kurashiki_strip_cyl/photo.webp" "$U/photo.webp"         # 6 m に戻す(元の版。データ置き場にある)
+```
+
+  - 倉敷の低空から始める: `~/.local/share/godot/app_userdata/Daily Flight on Space Colony/dev.cfg` の
+    `[f16_start]` を、次にして(今の値は、奥多摩の上空 `angle_deg=120.0`・`axial_m=-1500.0`・`altitude_m=1000.0`。
+    戻すときのために控える)、`godot4 --path . res://scenes/f16.tscn` で起動する:
+
+```ini
+[f16_start]
+angle_deg=0.0
+axial_m=-2000.0
+altitude_m=100.0
+speed_ms=150.0
+heading=1
+```
+
+  - 比べる画像(Claude が同じ位置・向きで撮ったもの): `/tmp/claude-1000/-home-hideo-work-daily-flight-on-space-colony/d01142f5-03cb-4a99-83b7-767ccdc5c908/scratchpad/photo_6m.png` と `photo_2m.png`(一時フォルダ。消えることがある)。
+- [ ] 奥多摩と豊橋を、低空で飛んで見る(`dev.cfg` の
+  `[f16_start]`。豊橋 `angle_deg=240.0` `axial_m=-952.0`
+  `altitude_m=100.0`。奥多摩 `angle_deg=120.0` `axial_m=-1500.0`
+  `altitude_m=700.0` ほど。奥多摩は山が高いので、100 m だと地面
+  の中に入る)。写真の年度の境(豊橋は 2008・2020・2021 年が混ざ
+  る)の色の違いが目立たないか。
+- [ ] 3 地形を同時に読む起動の時間(約 +1.7 秒)とメモリ(約 +365
+  MB)が、手元の PC で許容できるか。**許容できないなら、6 m に戻
+  せる**(データ置き場の `kurashiki_strip_cyl`・
+  `okutama_strip_lake`・`toyohashi_strip_multi` の `photo.webp`
+  を、`user://terrain/<名前>/` へコピー)。
+
+### メモ
+
+- [ ] (ユーザー記入)
+
 ## 2026-11-13 敵機の外観を自作のモデルに差し替え(確認済み 2026-11-13)
 
 出所の疑いがある Sketchfab の F-16 モデルをやめ、自作の粗いジェット機
