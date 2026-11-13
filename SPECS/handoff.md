@@ -41,6 +41,7 @@
   し)。フレーム時間は変わらず(31.3 → 31.6 ms)、読み込み +0.7
   秒、テクスチャのメモリ +121 MB/セクタ。低空で道路・家並みが見
   分けられるようになる。
+- **別 PC の動作確認用キット**: `tools/package_test_kit.sh <名前>`(整備済み。使い方は `snapshot.md`)。作ったキット: `~/work/daily-flight-on-space-colony-releases/2m-photo-kit/`(2 m の写真 3 地形。約 200 MB)。
 - 新規 `tools/checks/terrain_photo_perf.gd`(6 m と 2 m の比較。
   比較用フォルダ `user://terrain_photo_6m`・
   `user://terrain_photo_2m` を作ってから実行。終わったら消す)。

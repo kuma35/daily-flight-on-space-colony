@@ -87,6 +87,8 @@ tools/snapshot.sh hud-f16 "F-16 風 HUD を追加"    # 第2引数の一行説�
 
 作成後は下の表に追記する。
 
+**別 PC の動作確認用(地形データつき)のキット**は、`tools/package_test_kit.sh <名前>`(`SPECS/snapshot.md`)。ユーザーが都度依頼する。
+
 保存済み:
 
 | フォルダ | 時点 | 元コミット |
