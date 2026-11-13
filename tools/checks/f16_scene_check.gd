@@ -352,6 +352,36 @@ func _test_joystick() -> void:
 		_run(1.0 / 60.0)
 	_expect("ゆっくり動かしても(1 ステップ 0.0125 ずつ)レバーが効く", absf(_scene.throttle - 0.5 * (1.0 - (-0.6 + 0.0125 * 39))) < 0.01, true)
 	_joy(_ia().JOY_AXIS_THROTTLE, 0.0)
+	# レバーを使っていたなら、再スタート(墜落・撃墜の後など)で、レバーの今の位置を読む(2026-11-14。以前は開始のスロットルに戻って、
+	# レバーと食い違った)
+	_joy(_ia().JOY_AXIS_THROTTLE, 0.0)
+	_scene.reset_to_start()
+	_joy(_ia().JOY_AXIS_THROTTLE, -0.5)
+	_run(0.2)
+	_expect("レバーを動かすと、スロットルが 0.75 になる(再スタートの検査の前提)", absf(_scene.throttle - 0.75) < 0.01, true)
+	_scene.flight.crashed = true
+	_scene.flight.crash_reason = "ground"
+	_run(3.5)                                 # RESTART_DELAY 3 s のあとで、reset_to_start が呼ばれる
+	_expect("墜落から再スタートした", _scene.flight.crashed, false)
+	print("  レバー −0.5 のまま墜落 → 再スタート: スロットル %.3f(レバーの値 0.75。開始 %.3f)" % [_scene.throttle, start_throttle])
+	_expect("再スタートしても、レバーの位置(0.75)を読む(開始のスロットルに戻らない)", absf(_scene.throttle - 0.75) < 0.01, true)
+	_expect("再スタートの直後から、飛行の側のスロットルも、レバーの位置", absf(_scene.flight.throttle - 0.75) < 0.01, true)
+	_key(KEY_PAGEDOWN, true)                  # キーで動かしたあとは、キーが主(レバーは、また動かすまで使わない)
+	_run(0.3)
+	_key(KEY_PAGEDOWN, false)
+	_scene.reset_to_start()
+	_expect("キーで動かしたあとの再スタートは、開始のスロットル", absf(_scene.throttle - start_throttle) < 0.001, true)
+	_run(0.3)
+	_expect("(その後、レバーは動かすまで使わない)", absf(_scene.throttle - start_throttle) < 0.001, true)
+	_joy(_ia().JOY_AXIS_THROTTLE, 0.0)
+	_run(0.1)
+	_joy(_ia().JOY_AXIS_THROTTLE, -0.5)
+	_run(0.2)                                 # レバーが有効
+	root.get_node("UiState").set_menu_open(true)
+	_scene.reset_to_start()                   # メニューを開いている間は、入力を受けず、レバーが 0 に見える
+	_expect("メニューを開いたままの再スタートは、レバーを読まず、開始のスロットル(偽の 0.5 にならない)", absf(_scene.throttle - start_throttle) < 0.001, true)
+	root.get_node("UiState").set_menu_open(false)
+	_joy(_ia().JOY_AXIS_THROTTLE, 0.0)
 	# ジョイスティックが遊びの外でドリフトしていても、キーが効く
 	_scene.reset_to_start()
 	_joy(_ia().JOY_AXIS_PITCH, -0.3)           # 押す側へドリフト

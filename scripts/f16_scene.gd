@@ -277,8 +277,16 @@ func reset_to_start() -> void:
 	_crash_time = 0.0
 	look_yaw = 0.0
 	look_pitch = 0.0
-	_joy_throttle_active = false
-	_joy_throttle_base = _lever()         # レバーが中央以外で止まっていても、動かすまでは使わない
+	# JP: レバーを使っていた(動かして、有効になっていた)なら、再スタート(墜落・撃墜・メニューの「初期位置に戻す」)の後も、
+	# レバーの今の位置をそのまま読む。レバーの位置は、もう分かっている(接続しただけで位置が分からない、という最初の場面とは違う)。
+	# 読まないと、レバーを高く押し込んだまま再開しても、開始のスロットルに戻って、レバーと食い違う(2026-11-14 ユーザーの報告)。
+	# キーで動かしていたとき、まだ動かしていないとき、メニューを開いていて入力を受けないとき(レバーが 0 に見える)は、従来どおり。
+	var keep_lever := _joy_throttle_active and UiState.accepts_input()
+	_joy_throttle_active = keep_lever
+	_joy_throttle_base = _lever()         # レバーが中央以外で止まっていても、動かすまでは使わない(keep_lever のときを除く)
+	if keep_lever:
+		throttle = clampf(0.5 * (1.0 - _joy_throttle_base), 0.0, 1.0)
+		flight.throttle = throttle
 	_prev_pos = flight.pos
 	_prev_quat = flight.basis.get_rotation_quaternion()
 	_update_view()
