@@ -645,9 +645,9 @@ F-16(CC BY 4.0。出典は `AIRCRAFT.md`。**出所の確認が未**)
 
 - [x] (2026-11-09 ユーザー確認 OK) 質感(粗さ・色)と形、倉敷 443 番(屋内の建物)との位置関係
 
-## 2026-11-07 多摩湖の水面補正(ツールのみ。データの適用はユーザー)
+## 2026-11-07 奥多摩湖の水面補正(ツールのみ。データの適用はユーザー)
 
-`tools/plateau/lake_level.py`(`terrain-design.md` の「多摩湖の水面補正」)。補正済みのデータは
+`tools/plateau/lake_level.py`(`terrain-design.md` の「奥多摩湖の水面補正」)。補正済みのデータは
 `~/work/daily-flight-on-space-colony-data/plateau/okutama_strip_lake/`・
 `okutama_bldg_strip_lake/`(延長の上限 600 m、縁の壁つき)。**2026-11-07 に Claude が `user://terrain/okutama` へコピー済み**
 (元のデータの退避は `~/work/daily-flight-on-space-colony-data/backup/okutama_before_lake_20261107/`。戻すときは、その中身を
