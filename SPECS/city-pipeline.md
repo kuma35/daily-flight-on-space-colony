@@ -1,0 +1,210 @@
+# 都市の追加(city.py)— どの都市でも切り出せる・AI なしで回す
+
+(2026-11-14 作成。ユーザー要望: 地形切り出しツール・LOD2 選択ツール・作成スクリプトを、どの都市を中心にしても使えるようにする。
+AI を介さず動くことを目指し、その実現性を検討する。例として浜松市。切り出し範囲の決定と LOD2 の選定は、ユーザーが決める)
+
+## かんたんな使い方(具体例: 岡山市を切り出す)
+
+**順番は、`init`(設定を作る)→ `plan`(地図で範囲を決める)→ 以降は機械的**。`init` を飛ばして `plan` をしても、設定が無いので動かない。いまの状態と次にやることは、いつでも `status` で分かる。
+
+**`init` の 2 つの引数**: `python3 tools/city.py init <識別子> <検索語>`
+- **識別子**: 内部で使う名前(自分で決める)。**半角の英小文字で始まり、英小文字・数字・`_` だけ(32 字まで)**。例: `okayama`・`hamamatsu`・`toyohashi2`。
+  設定ファイル(`tools/plateau/cities/<識別子>.json`)・作業フォルダ(`cities/<識別子>/`)・ゲームのライブラリ(`terrain_library/<識別子>/`)・計画のファイル名に使う。市の名前と同じでなくてよいが、**他の都市と重ならない**こと。
+- **検索語**: PLATEAU の目録を探す語(**日本語の市区町村名**。例: `岡山`・`浜松`)。候補が 0 件なら、その市に PLATEAU が無い(例: 笠岡市)。
+
+```sh
+# 0. 初回だけ: 全国の PLATEAU の索引を作る(約 3 分。以後は不要。隣の市を探す suggest に使う)
+python3 tools/city.py catalog build
+
+# 1. 設定を作る(init): 識別子 okayama、検索語「岡山」
+python3 tools/city.py init okayama 岡山              # 候補の一覧(番号つき)が出る: 1. 岡山市(2025 年度)、2. 岡山市(2024 年度)
+python3 tools/city.py init okayama 岡山 --pick 1     # 1 番(最新)で、tools/plateau/cities/okayama.json ができる
+#    --sector 0|2|4 で、置く陸のセクタを選べる(既定 4)。設定の display・params は、必要なら、ファイルを開いて直す
+
+# 2. 事前検査・範囲の列挙・地図
+python3 tools/city.py okayama doctor                  # ZIP の目次を調べる(地形の種類・量・建物の形式・LOD2 の有無)。NG が出たら、ここで止まる
+python3 tools/city.py okayama coverage                # データのある範囲を列挙
+python3 tools/city.py okayama plan                    # 地図が開く: 帯の位置・方位・長さを決めて「保存して終了」
+#    決めずに止めるなら「保存せずに中断」(終了コード 2)。計画は tools/plateau/plans/okayama_cut_plan.json に保存される
+
+# 3. 隣の市が要るか(帯が市境をまたぐ)を調べて、足す
+python3 tools/city.py okayama suggest                 # 帯にデータがかかる都市と、地形の被覆の表
+python3 tools/city.py okayama add 33202               # 例: 倉敷市(市区町村コード 33202)を足す。コードか検索語(add 倉敷)
+python3 tools/city.py okayama coverage                # 足したら、範囲を取り直す
+
+# 4. 作る(順番に。各段階は、入力が変わっていなければ飛ばす。中断しても続きから)
+python3 tools/city.py okayama terrain                 # 地形(ダウンロード・解析。数分〜十数分)
+python3 tools/city.py okayama strip                   # 帯の切り出し
+python3 tools/city.py okayama bldg                    # 建物(取得 + 箱化)
+python3 tools/city.py okayama photo                   # 航空写真(取得 + 焼き込み)
+#    (任意)LOD2: python3 tools/city.py okayama lod2-map → 地図で選んで「保存して終了」→ bldg をもう一度 → lod2
+python3 tools/city.py okayama install                 # ゲームのライブラリへ
+python3 tools/city.py okayama check                   # 出来上がりの検査
+python3 tools/city_slots.py use okayama               # ゲームの枠へ置く(ゲームを終了してから)。→ ゲームで確認
+```
+- 手順 4 は、計画ができたあと、`python3 tools/city.py okayama all`(terrain → … → check)で、まとめて回せる(LOD2 の選定は含まない)。
+- 迷ったら `python3 tools/city.py okayama status`(段階ごとの状態と、次にやること)。`python3 tools/city.py`(引数なし)で、この使い方の要約が出る。
+- 識別子を間違えて作ったら、`tools/plateau/cities/<識別子>.json` を消して、`init` をやり直す(作業フォルダ `cities/<識別子>/` は、データ置き場の下。消してよい)。
+- ライセンス: 初めての市は、PLATEAU のデータセットのページで利用条件を確かめ、`INQUIRY-LICENSE.md` の表と `CREDITS.md` に行を足す(`check` が `CREDITS.md` を検査する)。
+
+## 使い方(AI なしの手順。コマンドの一覧)
+
+前提: Python 3(numpy・scipy・Pillow)、Godot 4.7。データ置き場は環境変数 `FLIGHT_DATA`(既定 `~/work/daily-flight-on-space-colony-data/plateau`。git の外)。
+
+```sh
+python3 tools/city.py init <名前> <検索語> [--pick N]   # 設定の雛形を作る(PLATEAU を検索)。例: init hamamatsu 浜松 --pick 1
+#   → tools/plateau/cities/<名前>.json を確かめる(display・sector・params)。ライセンスは、データセットのページで確かめ、
+#     INQUIRY-LICENSE.md の表と CREDITS.md に行を足す(check が、CREDITS.md の行を検査する)
+python3 tools/city.py <名前> doctor      # ZIP の目次を調べる(地形の種類・桁数・量、建物の足跡の種類、LOD2 の有無)。問題があれば、ここで止まる
+python3 tools/city.py <名前> coverage    # データのある範囲(3 次メッシュ)を列挙
+python3 tools/city.py <名前> plan        # 計画の地図を配る(ブラウザが開く)。範囲を決めて「保存して終了」(plans/ へ直接保存)。決めずに止めるなら「保存せずに中断」
+python3 tools/city.py <名前> doctor      # 計画ができたら、もう一度(取得量の見積もり)
+python3 tools/city.py <名前> terrain     # 地形(ダウンロード・解析。キャッシュあり)
+python3 tools/city.py <名前> strip       # 帯の切り出し
+python3 tools/city.py <名前> bldg        # 建物(取得 + 箱化)
+python3 tools/city.py <名前> photo       # 航空写真(取得 + 焼き込み)
+python3 tools/city.py <名前> lod2-map    # (任意)LOD2 の建物を選ぶ地図。選んで保存。→ bldg をもう一度(足切りの例外を反映)→ lod2
+python3 tools/city.py <名前> install     # ゲームのライブラリへ(user://terrain_library/<名前>/)
+python3 tools/city.py <名前> check       # 出来上がりの検査
+python3 tools/city_slots.py use <名前> [--sector N]   # 枠へ置く(ゲームを終了してから)。→ ゲームで確認
+```
+`all` は、計画があれば terrain から check までを順に回す(対話の段階は含まない)。`status` で、各段階の状態(済・古い・未)と次にやることが分かる。
+各段階は、入力(設定・計画・上流の段階)のハッシュを記録し、変わっていなければ飛ばす。中断しても続きから再開できる。`--force` で再実行。
+記録には、実行ごとの識別子も入れ、**下流の入力に含める**(`--force` やツールの修正で上流の出力が変われば、入力が同じでも、下流が「古い」になる)。実行の前に記録を消す(失敗したとき、古い記録が「済」のまま残らない)。
+建物の生の GML(`bldg_raw_<鍵>/`)は、ZIP の URL と計画ごとに別のフォルダ(年度の更新・計画の変更で、古い GML を使い回さない)。古い鍵のフォルダは、`bldg` の成功後に消える。
+
+## 任意の中心都市の指定と、隣接都市の追加
+
+**「中心都市」は、設定ではなく、地図の帯の位置で決まる**。設定の `datasets` は「どの PLATEAU の ZIP を使うか」だけ。
+
+**1. 任意の都市を中心にする(目録の約 307 市区町村のどれでも)**
+```sh
+python3 tools/city.py catalog build            # 初回だけ: 全国の PLATEAU の索引(ZIP の目次だけ。約 3 分)。`catalog 浜松` で一覧・検索
+python3 tools/city.py init <名前> <検索語>      # 候補の一覧(PLATEAU が無い市は 0 件)。例: init hamamatsu 浜松
+python3 tools/city.py init <名前> <検索語> --pick N   # 設定を作る
+python3 tools/city.py <名前> doctor → coverage → plan   # 地図で帯を置く
+```
+**2. 中心都市だけで足りないとき(隣接都市を足す)**
+```sh
+python3 tools/city.py <名前> suggest           # 計画の帯にデータがかかる都市を、索引から機械的に絞る(地形の被覆つき)
+python3 tools/city.py <名前> add <コード|検索語>  # 設定の datasets へ足す(suggest --add --yes で、候補をまとめて)
+python3 tools/city.py <名前> coverage → terrain …   # 足した分が「古い」になるので、取り直す
+```
+- **絞り方**: 行政界(隣接)や代表点の距離で推定しない(広い市で外れる)。**全国の PLATEAU の ZIP の目次(メッシュコード)の索引**と、計画の帯を、位置で突き合わせる。
+  帯にメッシュが 1 つでもかかる都市が候補。表に、地形・建物・LOD2 のファイル数、取得量の見積もり、**帯の%**(その市の地形メッシュがかかる帯の割合。大きい順に並ぶ)、**新規下限%**(今の設定の市のメッシュの外にある分。下限)、注意(LOD3 のみ・地形なし・LOD2 のテクスチャ無し)が出る。
+  市境のメッシュは、隣の市のデータにも入っている(各市は自分の市域の中だけを持つ)ので、メッシュの名前で見た被覆は、実際より大きく出る(豊橋の計画: 99 %、実際の地形の被覆は 82 %)。目安として使う。
+  実地: 豊橋の計画 → 設定の 3 市 + 候補の岡崎市(3 %)。奥多摩の帯(初期案)→ 青梅市(55 %)・檜原村(66 %)・あきる野市・日の出町など。
+- 索引は、市ごとの最新の年度だけ(`catalog build --all-years` で年度違いも。更新のとき、目録から消えた項目・古い年度の項目は外す)。ZIP の本体は取らない(目次の範囲指定。並列 3・待ち時間つき。1 回だけ)。
+  名前の規則: 地形・建物の GML は、`_op` の付かない名前(例: `533966_dem_6697.gml`、`60403404_bldg_6697.gml`)もあり(16 市町村・185 ファイル)、どちらも読む(2026-11-14。`doctor` で見つかる形式の差)。置き場: `<データ置き場>/catalog/index.json`。
+- 被覆は、帯の標本点(250 m 刻み × 横 5 点)のうち、地形のメッシュがある割合(メッシュ名の位置。中身が空の海・市域の外は分からない)。索引は 307 件・1.3 MB・作成 約 3 分(2026-11-14 に実測)。
+- 限界: PLATEAU が無い市(例: 笠岡市)・地形が LOD3 だけの市。**隣の市の LOD2 も使える**(下の「LOD2(複数の市)」)。
+
+## 設定ファイル `tools/plateau/cities/<名前>.json`
+
+リポジトリで管理する(小さい。URL と、決定した値だけ)。生成物は、データ置き場の `cities/<名前>/`(git の外)。
+
+| キー | 意味 |
+|---|---|
+| `name` | 都市の名前(半角英数。ファイル名と同じ) |
+| `display` | 日本語名 |
+| `sector` | 陸のセクタ(0・2・4)。データを作るときのセクタ。置くときに、別のセクタへ替えられる(下の「選択方式」) |
+| `datasets[]` | PLATEAU の ZIP の一覧。`name`・`romaji`・`display`・`code`・`fiscal_year`・`zip_url`・`dem`(`std` = 地形 LOD1 相当 / `lod3` / `any` / `none`)・`bldg`(建物を取る)・`lod2`(互換のために残している。今は使わない。LOD2 の画像は、建物を取る全データセットの ZIP から、その建物の市の ZIP を読む) |
+| `plan` | 計画の JSON(`tools/plateau/plans/` の下。既定 `<名前>_cut_plan.json`) |
+| `params.mapping` | 地形の貼り付け方(`plane` / `cylinder`。場所ごとに決める。`terrain-design.md`) |
+| `params.zero` | 高度 0。`auto:60`(帯の範囲の標高の 60% 点)または標高(m) |
+| `params.bldg` | 足切り `max_spread`・`min_side`・`min_height`・`allow_cut` |
+| `params.photo` | `cell`(m/画素。2)・`zoom`(16) |
+| `params.lod2.max_texture` | LOD2 のテクスチャの長辺の上限(px) |
+| `landmarks[]` | 地図の目印(`name`・`lat`・`lon`)。任意 |
+| `legacy_pipeline` | true = 旧い経路で作った都市(倉敷・奥多摩)。city.py では再生成できない(記録用) |
+
+出典の都市名(`public_meta.CITY_NAMES`)は、この `datasets[].romaji` と `display` から作る(設定が唯一の記録)。
+
+## 工程と、各ツール
+
+| 段階 | 呼ぶツール | 出力(`<データ置き場>/cities/<名前>/`) | 所要時間の目安 |
+|---|---|---|---|
+| coverage | `cut_coverage.py` | `coverage.json` | 数秒 |
+| plan | `cut_planner.py` + `map_server.py` | `planner.html` / `plans/<名前>_cut_plan.json` | ユーザーの作業 |
+| terrain | `dem_mosaic_multi.py` | `region/`(地域格子) | 豊橋 + 湖西 + 豊川(124 ファイル)で 約 11 分。キャッシュ済みなら数秒 |
+| strip | `strip_segments.py` | `strip/` | 数秒 |
+| bldg | `bldg_fetch.py` + `bldg_to_strip.py` | `bldg_raw/`・`bldg_strip/` | 豊橋 約 2 分 |
+| photo | `photo_fetch.py` + `photo_bake.py` | `strip/photo.webp`(2 m で 約 73 秒) | 数百タイルの取得を含む |
+| lod2 | `lod2_to_strip.py` | `lod2/` | 選定の数による |
+| install | (コピー) | `user://terrain_library/<名前>/` | 数秒 |
+
+## 選択方式(ライブラリと枠)
+
+- **ライブラリ** `user://terrain_library/<都市>/`: しまってある都市(元のデータ)。`install` が入れる。消さない。
+- **枠** `user://terrain/<都市>/`: ゲームが読む場所(使用中)。`meta.json` の `sector` でセクタが決まる。**ゲームと既存の検査は、これまでどおりここだけを読む**(GDScript の変更なし)。
+- `tools/city_slots.py use <都市> [--sector N] [--copy]`: ライブラリの都市を枠へ置く。ファイルはライブラリへのシンボリックリンク(既定)かコピー。`meta.json` だけ、置くセクタを書いた実ファイル
+  (高さ・建物・写真・LOD2 は、セクタの中心からの角度で持つので、別のセクタへ置ける)。同じセクタの別の都市は、枠から外れる(ライブラリには残る)。
+- `slots`(一覧)・`unuse <都市>`(枠から外す)・`migrate --yes`(旧い実フォルダを、ライブラリへ移す。元は `<データ置き場>/backup/` へ退避)。
+- **2026-11-14 に、倉敷・奥多摩・豊橋を移行した**(再計算なし)。退避: `<データ置き場>/backup/terrain_legacy_<都市>_20261114/`。
+- `terrain_variant.py`(同じ都市の版の切り替え)は、そのまま使える。リンクの先(ライブラリ)へは書かず、その枠を実フォルダの版に置き換える(以後は旧い実フォルダ扱い)。
+  `city_slots.py` の管理へ戻すには、`migrate --yes --replace-library`(ライブラリの元の都市は `<データ置き場>/backup/` へ退避し、今の実フォルダを正とする)。
+- ゲーム内の UI(☰ で都市を選ぶ)は作っていない(再起動が要るため。将来の課題)。
+- `use`・`unuse`・`migrate` は、Godot が動いていると止まる(`--force` で無視)。`use` は一時フォルダで作ってから置き換える(途中で失敗しても、枠は元のまま)。都市の名前は、半角の英小文字・数字・_ だけ(パスの文字を断る)。
+- `city.py <都市> install` の最後に、その都市が枠にあれば、**枠を置き直す**(枠の `meta.json` がライブラリと食い違うのを防ぐ)。`check` は、枠のリンク切れ・`meta.json` の食い違いも調べる。
+- 別 PC 用のキット(`tools/package_test_kit.sh`)は、枠のリンクの先を実ファイルにして入れる(`.from_library` は除く)。
+
+## 地図の保存(`map_server.py`)
+
+`plan` と `lod2-map` は、地図を 127.0.0.1 だけで配り、ブラウザの「保存」を `tools/plateau/plans/` へ直接書く(`~/Downloads` の経由なし)。ポートは都市ごとに決まった番号(ブラウザの下書きが残る)。
+**ほかのウェブページからの書き込みを防ぐ**: POST は、Host = `127.0.0.1:<ポート>`、Origin が同じ origin、Content-Type = JSON、起動ごとの合言葉(`X-Save-Token`)が一致、のすべてを満たすときだけ受ける。
+書けるのは、`<都市>_cut_plan.json`・`<都市>_lod2_picks.json` の JSON だけ。HTML をファイルとして直接開いたときは、これまでどおり、ダウンロードになる(`--no-serve`)。
+
+## AI なしで回せるか(実現性の評価。2026-11-14)
+
+**結論: 標準的な PLATEAU(v2〜v5 の CityGML)の都市なら、実現できる**(浜松市と、豊橋の再生成で確かめた)。限界は、未知の形式への対応(コードの修正が要る)。
+- **機械的にできる**: 範囲の列挙、地形の取り込み・連結(キャッシュ・再開つき)、帯の切り出し、建物の取得と箱化、航空写真の取得・焼き込み、LOD2 の変換、ライブラリへの配置、検査、出典の登録の検査。
+- **ユーザーの判断が要る**: 切り出し範囲(地図)、LOD2 の選定(地図)、設定の値(貼り付け方・高度 0・足切り・写真の解像度)、取り込む市、どの都市をどのセクタに置くか。
+- **AI(または開発者)が要る**: 新しい形式に当たったとき。`doctor` が、ZIP の目次と標本から、形式(地形の桁数・種類、建物の足跡の種類、LOD2 の有無)を調べて、未対応なら、**早く・分かりやすく止まる**。
+  例: 浜松の建物は `lod0RoofEdge` が無く `lod0FootPrint` だけ(→ `bldg_to_strip.py` を対応させた)、地形は 8 桁メッシュ(→ `dem_mosaic_multi.py` を対応させた)。こういう差は、コードの修正になる。
+- **再現性の検証**: 豊橋(multi)を、設定 + `city.py`(coverage・terrain・strip・bldg)だけで作り直し、既存のデータと比べた。
+  **地域格子・帯の高さ・帯のフラグ・建物の表(1432 棟)が、すべて完全に一致**(最大差 0)。最初は、設定の高度 0 を 25.9 に丸めたため 1 cm の差が出た
+  (正確な値 `25.890061187744138` にして一致)。教訓: 暗黙の値(`--zero`・足切りの閾値・`--allow-cut`・貼り付け方)は、丸めずに設定へ移す。
+  この通し実行で、`dem_mosaic_multi.py` の取り残し(旧い定数)も見つかって直した。
+
+## LOD2(複数の市)
+
+**隣の市の LOD2 も、地図で選び、変換できる**(2026-11-14。以前は、画像の ZIP が 1 つだけだった)。
+- **理由と修正**: 各建物のテクスチャは、**その建物の GML がある市の ZIP の中**を指す(`<app:imageURI>`)。以前の `lod2_to_strip.py` は、`--zip-url` 1 つからすべての画像を読んでいた
+  (LOD2 が 1 つの市にしか無かった時期の実装)。別の市の建物では、画像が見つからないか、**同じ名前の別の市の画像を黙って貼る**恐れがあった。
+  今は `--zip <市の名前>=<URL>` を市ごとに指定する。建物の市 = GML のファイル名の接頭辞(`bldg_fetch.py --prefix` の `<市>__`)。画像は、**その市の ZIP からだけ**読む(ZIP が指定されていなければ止まる)。
+- **生成物の形**: `lod2/lod2.json`(統合した 1 つ。行 = `buildings.f32` の行)と、**市ごとのサブフォルダ**の画像 `lod2/<市>/tex0001.jpg`(連番は市ごと。3 次メッシュ番号を含めない)。
+  `lod2.json` の部品の `image` は `lod2/` からの相対パス(`<市>/tex0001.jpg`)。各建物に `source`(市の名前)。`sources.plateau` は、使った ZIP すべて。市の接頭辞のない GML(旧い 1 市のデータ)は、平らな名前 `tex0001.jpg` のまま。
+- **ゲーム側**(`scripts/terrain_lod2.gd`): 画像のパスを、ファイル名だけ(`get_file()`)から、安全な相対パス(`safe_rel`。`..`・絶対パスで `lod2/` の外へ出られない)に変えた。サブフォルダも、平らな名前も読める。検査: `terrain_lod2_check.gd`。
+- **確認(2026-11-14)**: (1) 回帰: 豊橋の選定(203 棟)を、新しいツールで作り直し、現在のデータと比べた。**建物の差 0・画像 234 枚がバイト単位で一致**(違いは、各建物の `source` と画像のサブフォルダだけ)。
+  (2) 複数の市: 豊川市の LOD2 の建物 30 棟(足切りを通ったもの)+ 豊橋市 6 棟を変換。`source` が `toyohashi`・`toyokawa`、出典が豊橋市・豊川市、画像が `toyohashi/`・`toyokawa/` に分かれ、豊川市の画像が、豊川市の ZIP の画像とバイト一致。
+- `city.py <都市> lod2` は、建物を取る全データセットの ZIP を `--zip` で渡す(設定の `lod2` フラグは、もう要らない)。地図(`lod2-map`)は、複数の市の建物を、これまでどおり混ぜて表示する(選定は、そのまま)。
+
+## 汎用化で直したこと(2026-11-14)
+
+- `dem_mosaic_multi.py`: 格子の原点・基準緯度の固定を解消(全国の格子 + 基準緯度 0.25° 刻み。豊橋のキャッシュは旧い格子として、そのまま使える)、8 桁メッシュ(分割なし)、地形の種類(`--dem-kind` / `--kind`)、`--self-test`。
+- `bldg_to_strip.py`: `lod0FootPrint` の足跡に対応(`lod0RoofEdge` を優先)。
+- `find_cliffs.py`: セクタ・格子の形を meta から。`cut_planner.py`・`slope_map.py`・`strip_cut.py`: 都市固有の既定値(豊橋・奥多摩)を外し、必須に。`lod2_map.py`: 見出し。`photo_fetch.py`: 年の範囲を現在の年から。
+- `paths.py`: データ置き場・ユーザーデータの場所を 1 か所に(環境変数 `FLIGHT_DATA`・`FLIGHT_USERDATA`)。`terrain_variant.py`・`pick_home.py`・`find_cliffs.py` が使う。
+- `public_meta.py`: 都市名を、設定から。`strip_review.py`: 奥多摩専用と明記(city.py は使わない)。
+
+## 浜松市(PLATEAU 2023 年度。v4。22130)
+
+- 地形: **8 桁メッシュ 605 ファイル(LOD1 相当。解凍後 24 GB・圧縮 2.1 GB)を使う**。9 桁の LOD3(5177 ファイル・解凍後 3.6 TB)は使わない(`dem: std`)。(`lod3` の指定も動くが、巨大なので使わない。)
+- 建物: 487 ファイル(解凍後 4.1 GB)。足跡は `lod0FootPrint`。LOD2 の形状は、標本 24 ファイルの建物 28,843 棟のうち 318 棟(約 1 %)にある。**LOD2 のテクスチャ(appearance)は無い**。
+- 設定: `tools/plateau/cities/hamamatsu.json`(セクタ 4 = 豊橋の枠。目印 6 つ)。
+
+## 限界・注意
+
+- **旧い経路の都市は、city.py で再生成できない**: 倉敷(3 片の `strip_pieces.py`)、奥多摩(水部モデルつきの `strip_cut.py` + `lake_level.py` + `strip_shift.py`)。設定は記録用(`legacy_pipeline: true`)。
+- LOD2 の画像が無い(テクスチャなし)市の LOD2 の動作は、浜松で確かめる(部品の `image` が空になる。ゲームは箱と同じ材質で描く)。
+- 格子の基準緯度は、計画の中心緯度を 0.25° に丸めたもの。計画を動かして、丸めの境(0.125° ずれた所)をまたぐと、格子が変わり、地形のキャッシュを取り直す(浜松で 約 2 GB)。
+- 計画は、都市ごとに 1 つ(区間は最大 3)。`photo_bake.py` は、帯のフォルダの `photo.webp` を書き換える(city.py の作業フォルダの中だけなので、元のデータには影響しない)。
+- 検査(`tools/checks/terrain_*.gd`)の一部は、特定の都市(奥多摩の湖など)を決め打ちしている(その都市が無ければ飛ばす)。新しい都市は、`city.py check` と、描画(`terrain_render_check`)で確かめる。
+- ネットワーク・ダウンロードの量: 各ツールにキャッシュと待ち時間がある。PLATEAU のダウンロードは、ファイルごとに 1 回だけ。
+
+## 検査
+
+`python3 -I tools/plateau/catalog.py --self-test`(索引・突き合わせ)、`python3 -I tools/plateau/lod2_to_strip.py --self-test`(複数の市・サブフォルダ)、Godot の `terrain_lod2_check.gd`(サブフォルダ・`..` の拒否)。
+
+`python3 -I tools/checks/city_check.py`(設定の検査・段階の状態・エラーメッセージ。ネットワーク不要)、`python3 tools/city_slots.py --self-test`、`python3 -I tools/plateau/map_server.py --self-test`、
+`python3 -I tools/plateau/dem_mosaic_multi.py --self-test`、`python3 -I tools/plateau/bldg_to_strip.py --self-test`。Godot: `terrain_set_check`・`terrain_check`・`terrain_buildings_check`・`terrain_walk_check`・`credits_check`(リンクの枠でも通る)。

@@ -22,6 +22,26 @@ CITY_NAMES = {
     "kurashiki-shi": "倉敷市", "okutama-machi": "奥多摩町", "toyohashi-shi": "豊橋市",
     "kosai-shi": "湖西市", "toyokawa-shi": "豊川市", "ome-shi": "青梅市",
 }
+
+
+def _config_names():
+    """City names from tools/plateau/cities/*.json (JP: 都市の設定 `datasets[].romaji` / `display` から、都市名の表を足す。設定が唯一の記録)."""
+    out = {}
+    folder = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cities")
+    if os.path.isdir(folder):
+        for fn in sorted(os.listdir(folder)):
+            if fn.endswith(".json"):
+                try:
+                    with open(os.path.join(folder, fn), encoding="utf-8") as f:
+                        for ds in json.load(f).get("datasets", []):
+                            if ds.get("romaji") and ds.get("display"):
+                                out[ds["romaji"]] = ds["display"]
+                except (OSError, ValueError):
+                    pass
+    return out
+
+
+CITY_NAMES.update(_config_names())
 DATASET_URL = "https://www.geospatial.jp/ckan/dataset/plateau-%s-%s-%s"          # 自治体コード・ローマ字(ハイフン)・年度
 _ZIP_RE = re.compile(r"/(\d{5})_([a-z\-]+)_(?:city|pref)_(\d{4})_")
 

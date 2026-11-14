@@ -12,7 +12,10 @@ JP: PLATEAU の建築物(LOD2)のうち、ユーザーが指定した建物だ�
 
 使い方:
     python3 -I tools/plateau/lod2_to_strip.py <地域格子> <帯> <建物 GML のフォルダ> <bldg_to_strip の出力> <出力フォルダ> \\
-        --zip-url <配布 ZIP の URL> [--name 名前]... [--id ID]... [--picks picks.json] [--adjust adjust.json] [--max-texture 1024] [--raw] [--skip-missing] [--force]
+        (--zip <市の名前>=<配布 ZIP の URL>)... [--zip-url <配布 ZIP の URL>] [--name 名前]... [--id ID]... [--picks picks.json] [--adjust adjust.json] [--max-texture 1024] [--raw] [--skip-missing] [--force]
+    --zip: 市ごとの配布 ZIP(**複数の市の LOD2 に対応。2026-11-14**)。建物の市 = その建物の GML のファイル名の接頭辞 `<市の名前>__`(`bldg_fetch.py --prefix`)。
+           テクスチャは、**その市の ZIP**から読む(別の市の ZIP から読まない)。画像が要る建物の市が、指定されていなければ、止まる。
+    --zip-url: 市の接頭辞のない GML の ZIP(旧い 1 市の使い方)。`--zip` を 1 つも指定しなければ、すべての建物の画像を、この ZIP から読む(旧い使い方のまま)。
     --max-texture: テクスチャの長辺の上限(px。既定 1024。0 で縮小しない)。豊橋の LOD2 は、画像が大きい(最大 8192 px。全 203 棟で、縮小しないと GPU のメモリ 約 4.9 GB)ので、縮小する
     --adjust: 個別調整(`tools/plateau/plans/<地形名>_lod2_adjust.json`。`terrain_pads.py` の説明)。sink_m = LOD2 の底を床から下げる量(m)を、lod2.json に書く
     --skip-missing: 足切りを通っていない建物(地形を作り直して、表から外れたもの)は、警告して飛ばす(既定は、止まる)
@@ -23,10 +26,12 @@ JP: PLATEAU の建築物(LOD2)のうち、ユーザーが指定した建物だ�
                 parts[] = {image(jpg のファイル名または ""), positions([x,y,z,...]), uvs([u,v,...]), indices([i,j,k,...])}。
                 局所座標(箱の底の中心が原点。x = スピンワード(右)、y = 上、z = −軸方向。y = 0 は LOD2 の最も低い点)。
                 三角形の頂点順は、外向きが表になる(Godot の表 = 時計回り)。
-    tex<連番>.jpg   テクスチャ(配布 ZIP の udx/bldg/<メッシュ>_bldg_6697_appearance/ から。名前は出てきた順の連番。
-                    3 次メッシュ番号を含めない = 同梱物から位置の手がかりを除く。2026-11-12)
-    lod2.json の sources   出典(PLATEAU の都市・年度・データセットのページ。`--zip-url` から)
-Godot へは、このフォルダの中身を `user://terrain/<地形名>/lod2/` へ手でコピーする。
+    <市>/tex<連番>.jpg   テクスチャ(その市の配布 ZIP の udx/bldg/<メッシュ>_bldg_6697_appearance/ から。名前は、市ごとに出てきた順の連番。
+                    3 次メッシュ番号を含めない = 同梱物から位置の手がかりを除く。2026-11-12)。市の接頭辞のない GML の画像は、`tex<連番>.jpg`(サブフォルダなし。旧い形)。
+                    `lod2.json` の部品の `image` は、`lod2/` からの相対パス(`<市>/tex0001.jpg`)。ゲームの読み込み(`terrain_lod2.gd`)は、どちらの形も読む。
+    lod2.json の各建物の `source`   建物の市の名前(接頭辞のない GML は、無し)
+    lod2.json の sources   出典(PLATEAU の都市・年度・データセットのページ。使った ZIP すべて)
+Godot へは、このフォルダの中身を `user://terrain/<地形名>/lod2/` へコピーする(`city.py <都市> install` が、ライブラリへ入れる)。
 """
 import glob
 import json
@@ -195,6 +200,63 @@ def triangulate(outer, holes):
     return out, ring
 
 
+def city_of(path):
+    """Return the city name from the GML file name prefix `<city>__` (None if there is none).
+
+    JP: GML のファイル名の接頭辞 `<市の名前>__`(`bldg_fetch.py --prefix`)から、建物の市の名前。接頭辞が無ければ None。
+    """
+    base = os.path.basename(path)
+    if "__" not in base:
+        return None
+    city = base.split("__", 1)[0]
+    return city if re.match(r"^[A-Za-z0-9_\-]+$", city) else None
+
+
+def zip_for(city, zips, default):
+    """Return the ZIP URL for a building's city (JP: 建物の市の ZIP の URL).
+
+    `--zip` が 1 つも無ければ(旧い使い方)、`--zip-url` を、すべての建物に使う。`--zip` があれば、市ごとに厳密に:
+    市の接頭辞のない GML は `--zip-url`、市のある GML は、その市の ZIP(無ければ止まる = 黙って別の ZIP から読まない)。
+    """
+    if not zips:
+        if not default:
+            sys.exit("テクスチャを取るには --zip <市>=<URL>(または --zip-url)が要る")
+        return default
+    if city is None:
+        if not default:
+            sys.exit("市の接頭辞のない GML の画像を取るには --zip-url が要る")
+        return default
+    if city not in zips:
+        sys.exit("市 %r の建物の画像を取る ZIP が無い(--zip %s=<URL> を足す)。別の市の ZIP からは読まない(同じ名前の別の画像を貼る恐れ)" % (city, city))
+    return zips[city]
+
+
+class ImageNamer:
+    """Give each (city, image path) a short anonymous file name, numbered per city.
+
+    JP: (市, 画像のパス)ごとに、匿名の連番の名前を付ける。市ごとに 1 から。市の接頭辞があれば `<市>/tex0001.jpg`(サブフォルダ)、
+    無ければ `tex0001.jpg`(旧い形)。同じ画像は、同じ名前(同名の別の市の画像は、別の名前)。3 次メッシュ番号は含めない(位置の手がかり)。
+    """
+
+    def __init__(self, start=None):
+        self.alias = {}                  # (市, 画像のパス) → 同梱するファイル名
+        self.count = {}                  # 市 → 通し番号
+        self.start = start or {}         # 市 → 出力先にすでにある連番の最大(続きから)
+        self.images = {}                 # 同梱するファイル名 → (市, ZIP の中のパス)
+
+    def name(self, city, image):
+        """Return the bundled file name of an image (JP: 同梱するファイル名)."""
+        key = (city, image)
+        if key not in self.alias:
+            n = self.count.get(city, self.start.get(city, 0)) + 1
+            self.count[city] = n
+            ext = os.path.splitext(image)[1].lower() or ".jpg"
+            fname = ("%s/" % city if city else "") + "tex%04d%s" % (n, ext)
+            self.alias[key] = fname
+            self.images[fname] = (city, "udx/bldg/" + image)
+        return self.alias[key]
+
+
 def find_picks(files, names, ids):
     """Return {gml_id: (global index, building xml, name, file)} for the picked buildings."""
     found = {}
@@ -213,15 +275,53 @@ def find_picks(files, names, ids):
     return found
 
 
+def self_test():
+    """Self test of the city / ZIP / image-name helpers (no network) (JP: 市の判定・ZIP の選択・画像の名前付けの自己検査). Return the number of failures."""
+    fails = 0
+
+    def check(msg, ok):
+        nonlocal fails
+        print(("  OK " if ok else "  NG ") + msg)
+        fails += 0 if ok else 1
+    check("接頭辞から市", city_of("/x/toyokawa__51367588_bldg_6697_op.gml") == "toyokawa" and city_of("/x/toyohashi__a.gml") == "toyohashi")
+    check("接頭辞が無ければ None", city_of("/x/51367588_bldg_6697_op.gml") is None)
+    check("不正な接頭辞(パスの文字)は None", city_of("/x/..a__b.gml") is None)
+    zs = {"toyohashi": "http://x/t.zip", "toyokawa": "http://x/k.zip"}
+    check("--zip の市は、その市の ZIP", zip_for("toyokawa", zs, None) == "http://x/k.zip" and zip_for("toyohashi", zs, "d") == "http://x/t.zip")
+    check("--zip があるとき、接頭辞なしの GML は --zip-url", zip_for(None, zs, "http://x/d.zip") == "http://x/d.zip")
+    check("旧い使い方(--zip なし)は、すべて --zip-url", zip_for("toyohashi", {}, "http://x/d.zip") == "http://x/d.zip" and zip_for(None, {}, "http://x/d.zip") == "http://x/d.zip")
+    for args, label in ((("kosai", zs, "d"), "--zip に無い市は止まる(別の ZIP から読まない)"), ((None, zs, None), "接頭辞なし・--zip-url なしは止まる"), (("a", {}, None), "ZIP の指定が全く無ければ止まる")):
+        try:
+            zip_for(*args)
+            check(label, False)
+        except SystemExit:
+            check(label, True)
+    n = ImageNamer({None: 0, "toyohashi": 3})
+    a1 = n.name("toyohashi", "51367588_bldg_6697_appearance/a.jpg")
+    a2 = n.name("toyokawa", "51367588_bldg_6697_appearance/a.jpg")        # 同じ名前の画像でも、市が違えば、別の画像
+    a3 = n.name("toyohashi", "51367588_bldg_6697_appearance/a.jpg")
+    a4 = n.name(None, "x/b.png")
+    check("市ごとのサブフォルダ・連番(続きから)", a1 == "toyohashi/tex0004.jpg" and a2 == "toyokawa/tex0001.jpg")
+    check("同じ(市, 画像)は同じ名前", a1 == a3)
+    check("接頭辞なしは、平らな名前(旧い形)", a4 == "tex0001.png")
+    check("名前に 3 次メッシュ番号を含めない", "5136" not in a1 + a2 + a4)
+    check("ZIP の中のパス・市の対応", n.images[a2] == ("toyokawa", "udx/bldg/51367588_bldg_6697_appearance/a.jpg"))
+    print("lod2_to_strip 自己検査: %s" % ("OK" if not fails else "NG %d 件" % fails))
+    return fails
+
+
 def main():
     """Command line entry point."""
+    if sys.argv[1:] == ["--self-test"]:
+        sys.exit(1 if self_test() else 0)
     argv = sys.argv[1:]
     names, ids, picks, zip_url, force, raw, skip_missing, adjust_path, max_tex = set(), set(), None, None, False, False, False, None, 1024
+    zips = {}
     pos = []
     i = 0
     while i < len(argv):
         a = argv[i]
-        if a in ("--name", "--id", "--picks", "--zip-url", "--adjust", "--max-texture"):
+        if a in ("--name", "--id", "--picks", "--zip-url", "--zip", "--adjust", "--max-texture"):
             if i + 1 >= len(argv):
                 sys.exit("%s の値が無い" % a)
             v = argv[i + 1]
@@ -235,6 +335,11 @@ def main():
                 adjust_path = v
             elif a == "--max-texture":
                 max_tex = int(v)
+            elif a == "--zip":
+                k, _, u = v.partition("=")
+                if not k or not u or not re.match(r"^[A-Za-z0-9_\-]+$", k):
+                    sys.exit("--zip は <市の名前>=<URL>(市の名前は英数字・_・-): %s" % v)
+                zips[k] = u
             else:
                 zip_url = v
             i += 2
@@ -281,11 +386,13 @@ def main():
     row_of = {int(r[7]): k for k, r in enumerate(table)}
 
     found = find_picks(files, names, ids)
-    exist = glob.glob(os.path.join(out_dir, "tex[0-9][0-9][0-9][0-9].*"))
-    tex_start = max([int(os.path.basename(f)[3:7]) for f in exist] + [0])         # 同じ出力先に別の実行の画像が残っていても、連番がぶつからないように続きから振る
+    tex_start = {}                                                       # 同じ出力先に別の実行の画像が残っていても、連番がぶつからないように続きから振る(市ごと)
+    for sub in [None] + ([d for d in os.listdir(out_dir) if os.path.isdir(os.path.join(out_dir, d))] if os.path.isdir(out_dir) else []):
+        exist = glob.glob(os.path.join(out_dir, sub or "", "tex[0-9][0-9][0-9][0-9].*"))
+        tex_start[sub] = max([int(os.path.basename(f)[3:7]) for f in exist] + [0])
     if any(f.endswith(".jpg") and not os.path.basename(f).startswith("tex") for f in glob.glob(os.path.join(out_dir, "*.jpg"))):
         print("警告: 出力先に、古い名前(メッシュ番号つき)の jpg が残っている。同梱前に消すこと(位置の手がかり): %s" % out_dir)
-    result, images, alias = [], {}, {}                  # alias: 元の画像のパス → 同梱するファイル名(連番)
+    result, namer, used_cities = [], ImageNamer(tex_start), set()
     for gid, hits in found.items():
         if len(hits) != 1:
             sys.exit("同じ ID の建物が複数ある: %s" % gid)
@@ -406,13 +513,15 @@ def main():
         if lod2_extract_mod.DROPPED[0] > dropped_before:
             print("警告: %s: 三角形分割で、退化した頂点を %d 個捨てた(面に欠けがあるかもしれない)" % (given.get(gid, nm) or gid, lod2_extract_mod.DROPPED[0] - dropped_before))
         out_parts = []
+        city = city_of(path)                                           # 建物の市 = GML のファイル名の接頭辞(画像は、その市の ZIP から読む)
+        if zips and city is not None and city not in zips:             # 画像の有無にかかわらず、出典(形状も PLATEAU 由来)のため、市の ZIP が無ければ止める
+            sys.exit("市 %r の建物(%s)を選んだが、その市の ZIP が指定されていない(--zip %s=<URL> を足す)" % (city, given.get(gid, nm) or gid, city))
+        used_cities.add(city)
         for image, pd in parts.items():
             fname = ""
             if image:
-                fname = alias.get(image)
-                if fname is None:                                      # 3 次メッシュ番号を含む元の名前は同梱しない(位置の手がかり)。出てきた順の連番にする
-                    fname = alias[image] = "tex%04d%s" % (tex_start + len(alias) + 1, os.path.splitext(image)[1].lower() or ".jpg")
-                    images[fname] = "udx/bldg/" + image
+                zip_for(city, zips, zip_url)                           # その市の ZIP が無ければ、ここで止まる(画像を作る前に)
+                fname = namer.name(city, image)                        # 3 次メッシュ番号を含む元の名前は同梱しない(位置の手がかり)。市ごとの連番にする
             out_parts.append({"image": fname, **pd})
         ntri = sum(len(p["indices"]) // 3 for p in out_parts)
         print("%s: 行 %d、三角形 %d、画像 %s、屋根の法線が上向き %d/%d" % (nm or gid, row, ntri, sorted({p["image"] for p in out_parts}), up_ok, up_n))
@@ -420,6 +529,7 @@ def main():
             "name": given.get(gid, nm), "gml_id": gid, "row": row, "a": float(trow[0]), "theta": float(trow[1]),
             "width": float(trow[3]), "depth": float(trow[4]), "height": float(trow[5]), "parts": out_parts,
             **({"sink_m": float(adjust[gid]["sink_m"])} if gid in adjust and "sink_m" in adjust[gid] else {}),
+            **({"source": city} if city else {}),
         })
 
     import lod2_extract
@@ -429,24 +539,32 @@ def main():
         if isinstance(a_, dict) and "sink_m" in a_ and gid_ not in found:
             print("警告: adjust.json の %s(%s)は、選んだ建物にない。sink_m を無視する" % (gid_, a_.get("name", "")))
     os.makedirs(out_dir, exist_ok=True)
-    if images:
-        if not zip_url:
-            sys.exit("テクスチャを取るには --zip-url が要る")
+    if namer.images:
         import remote_zip
-        z = remote_zip.open_zip(zip_url)
-        names_in_zip = z.namelist()
-        for fname, inner in images.items():
+        opened = {}                                               # ZIP の URL → 開いた ZIP(市ごとに 1 回だけ)
+        for fname, (city, inner) in namer.images.items():
+            url = zip_for(city, zips, zip_url)
+            if url not in opened:
+                opened[url] = (remote_zip.open_zip(url), None)
+                opened[url] = (opened[url][0], opened[url][0].namelist())
+            z, names_in_zip = opened[url]
             inner = next((n for n in names_in_zip if n.endswith(inner)), inner)      # ZIP に最上位のフォルダがあっても読む
             data = z.read(inner)
             if not raw:
                 print("画像:", fname)
                 data = daylight(data, max_tex)
+            os.makedirs(os.path.dirname(os.path.join(out_dir, fname)), exist_ok=True)
             with open(os.path.join(out_dir, fname), "wb") as f:
                 f.write(data)
             print("画像:", fname, len(data), "バイト")
+    urls = []                                                     # 出典: 選んだ建物の市の ZIP すべて(重複なし。順は市の出てきた順)
+    for city in sorted(used_cities, key=lambda c: (c is not None, c or "")):
+        u = zips.get(city) if (zips and city is not None) else zip_url
+        if u and u not in urls:
+            urls.append(u)
     with open(os.path.join(out_dir, "lod2.json"), "w", encoding="utf-8") as f:
         json.dump({"version": 1, "buildings": result,
-                   "sources": {"plateau": [e for e in [public_meta.plateau_entry(zip_url)] if e], "tool": "tools/plateau/lod2_to_strip.py"}},
+                   "sources": {"plateau": [e for e in [public_meta.plateau_entry(u) for u in urls] if e], "tool": "tools/plateau/lod2_to_strip.py"}},
                   f, ensure_ascii=False, allow_nan=False)
     print("保存:", out_dir, "(%d 棟)" % len(result))
 

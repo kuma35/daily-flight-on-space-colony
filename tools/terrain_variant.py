@@ -4,7 +4,10 @@ JP: 場所(陸)の地形データの**版**(例: 倉敷の plane = 平面、cyli
 `user://terrain/<地形名>/` へ切り替える。地形(起伏)の貼り付け方は場所ごとに決める(SPECS/terrain-design.md)ので、
 比較して決めるときに使う。版は `user://terrain_variants/<地形名>_<版の名前>/` に置く(Godot は `user://terrain/` だけを読む)。
 
-  使い方(Godot のユーザーデータ = ~/.local/share/godot/app_userdata/Daily Flight on Space Colony/):
+  注意(2026-11-14): `tools/city_slots.py` で置いた都市(`.from_library` がある枠)は、ライブラリへのリンク。`use` はリンクの先(ライブラリ)へは書かず、
+  その枠を、版の実フォルダに置き換える(以後は、旧い実フォルダ扱い。ライブラリへ戻すなら `city_slots.py migrate --yes --replace-library`)。
+  都市の切り替えは `city_slots.py`、同じ都市の版の切り替えは、このツール。
+  使い方(Godot のユーザーデータ = ~/.local/share/godot/app_userdata/Daily Flight on Space Colony/。環境変数 FLIGHT_USERDATA で変えられる):
     python3 -I tools/terrain_variant.py list
     python3 -I tools/terrain_variant.py save <地形名> <版の名前>         今ゲームが読んでいる `terrain/<地形名>/` を版として保存
     python3 -I tools/terrain_variant.py add <地形名> <版の名前> <帯> <建物の表> <lod2> [<写真付きの帯>]
@@ -33,7 +36,10 @@ import sys
 
 import numpy as np
 
-UD = os.path.expanduser("~/.local/share/godot/app_userdata/Daily Flight on Space Colony")
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "plateau"))
+import paths  # noqa: E402
+
+UD = paths.user_dir()          # 環境変数 FLIGHT_USERDATA で差し替えられる(既定は Godot のユーザーデータ)
 TERRAIN = os.path.join(UD, "terrain")
 VARIANTS = os.path.join(UD, "terrain_variants")
 HOME_CFG = os.path.join(UD, "home.cfg")

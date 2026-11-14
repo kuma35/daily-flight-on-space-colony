@@ -38,7 +38,7 @@ from dem_to_grid import (CELL_RANGE_M, LICENSE_NOTE, MAX_CELLS, _fill_holes, _to
                          check_outside_git, meters_per_degree, write_output)
 from remote_zip import open_zip  # noqa: E402
 
-NAME = re.compile(r"(?:^|/)(\d{6})_dem_\d+(?:_(\d{2}))?_op\.gml$")
+NAME = re.compile(r"(?:^|/)(\d{6})_dem_\d+(?:_(\d{2}))?(?:_op)?\.gml$")      # `_op` の付かない名前もある(2026-11-14。185 ファイル・16 市町村)
 QUARTERS = ("00", "05", "50", "55")   # 2 次メッシュの 4 分割(00 = 南西、05 = 南東、50 = 北西、55 = 北東)
 MESH2_LAT = 5.0 / 60.0               # 2 次メッシュの緯度の幅(度)
 MESH2_LON = 7.5 / 60.0               # 2 次メッシュの経度の幅(度)

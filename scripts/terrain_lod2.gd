@@ -143,6 +143,20 @@ func _normals(verts: PackedVector3Array, indices: PackedInt32Array) -> PackedVec
 	return normals
 
 
+## lod2.json の画像のパス(`lod2/` からの相対。`toyohashi/tex0001.jpg` のようなサブフォルダつき、または `tex0001.jpg` の平らな名前)を、安全な相対パスにする。
+## `..`・`.`・空の区切りは捨てる(`lod2/` の外へ出られない)。`/` 始まり・`\`・`:` を含む名前で、パスの区切りがあるものは、ファイル名だけにする
+## (絶対パス・ドライブ名の抜け道を断つ。`C:x.jpg` のように区切りが無い名前は、そのまま `lod2/` の中の 1 つのファイル名になる)。
+static func safe_rel(path: String) -> String:
+	if path.begins_with("/") or path.contains("\\") or path.contains(":"):
+		return path.get_file()
+	var out := PackedStringArray()
+	for seg in path.split("/"):
+		if seg == "" or seg == "." or seg == "..":
+			continue
+		out.append(seg)
+	return "/".join(out)
+
+
 ## 画像のテクスチャ(ファイル名 → {color: 色、glow: 明暗だけ})を、並列に読む。画像が無い・読めないときは、どちらも null。
 ## ワーカースレッドで、jpg の復号・明暗だけの画像(L8)・ミップマップまで(Image の処理。スレッドごとに別の Image なので安全)。
 ## 主スレッドで、ImageTexture にする(GPU への登録)。進捗は 0〜0.5 を画像、0.5〜 を建物に割り当てる(`load` と合わせる)。
@@ -157,7 +171,7 @@ func _load_textures(dir: String, files: Array, progress: Callable) -> Dictionary
 	ready.fill(false)
 	var mutex := Mutex.new()
 	var work := func(i: int) -> void:
-		var img := Image.load_from_file(dir.path_join(str(files[i]).get_file()))
+		var img := Image.load_from_file(dir.path_join(safe_rel(str(files[i]))))
 		var item = null
 		if img != null:
 			var gray: Image = img.duplicate()
@@ -188,7 +202,7 @@ func _load_textures(dir: String, files: Array, progress: Callable) -> Dictionary
 			if item != null:
 				result[f] = {"color": ImageTexture.create_from_image(item[0]), "glow": ImageTexture.create_from_image(item[1])}
 			else:
-				push_warning("LOD2 のテクスチャが読めない: %s" % dir.path_join(str(f).get_file()))
+				push_warning("LOD2 のテクスチャが読めない: %s" % dir.path_join(safe_rel(str(f))))
 				result[f] = {"color": null, "glow": null}
 			registered += 1
 		if progress.is_valid():

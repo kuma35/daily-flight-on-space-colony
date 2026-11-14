@@ -1,0 +1,262 @@
+"""Check tools/city.py without network or data: config validation, stage states, stale detection, error messages.
+
+JP: `tools/city.py` の、ネットワークとデータが要らない検査(2026-11-14)。設定の検査、段階の状態(未 → 済 → 古い)、
+入力が変わったときの「古い」の伝わり方、上流が無いときのエラーを確かめる。外へ書くのは一時フォルダだけ。
+
+    python3 -I tools/checks/city_check.py
+"""
+import json
+import os
+import shutil
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, ".."))
+sys.path.insert(0, os.path.join(HERE, "..", "plateau"))
+
+TMP = tempfile.mkdtemp()
+os.environ["FLIGHT_DATA"] = os.path.join(TMP, "data")
+os.environ["FLIGHT_USERDATA"] = os.path.join(TMP, "ud")
+import city  # noqa: E402
+
+city.CITIES = os.path.join(TMP, "cities")
+city.PLANS = os.path.join(TMP, "plans")
+os.makedirs(city.CITIES)
+os.makedirs(city.PLANS)
+fails = 0
+
+
+def check(msg, ok):
+    """Print and count one result (JP: 1 項目の結果を出して数える)."""
+    global fails
+    print(("  OK " if ok else "  NG ") + msg)
+    fails += 0 if ok else 1
+
+
+def write_cfg(name, **over):
+    """Write a valid config and return it (JP: 正しい設定を書く)."""
+    cfg = {"name": name, "display": "テスト市", "sector": 4,
+           "datasets": [{"name": name, "romaji": "test-shi", "display": "テスト市", "code": "99999", "fiscal_year": 2024, "zip_url": "https://example.invalid/x.zip"}]}
+    cfg.update(over)
+    with open(os.path.join(city.CITIES, name + ".json"), "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False)
+    return cfg
+
+
+def done(c, stage):
+    """Create the stage outputs (empty files) and write its record, as a finished stage (JP: 出力のファイルを作って、段階の記録を書く = 済の状態)."""
+    for out in c.outputs(stage):
+        if os.path.splitext(out)[1]:
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            open(out, "a").close()
+        else:
+            os.makedirs(out, exist_ok=True)
+    c.write_stamp(stage, c.digest(stage), 1.0)
+
+
+def raises(fn):
+    """Whether fn raises CityError and return its message (JP: CityError になるか、メッセージ)."""
+    try:
+        fn()
+    except city.CityError as e:
+        return str(e)
+    return None
+
+
+print("[設定の検査]")
+check("設定が無い → 次にやることを示すエラー", "init" in (raises(lambda: city.City("nothing")) or ""))
+write_cfg("t1")
+c = city.City("t1")
+check("正しい設定が読める・既定のパラメータが入る", c.cfg["params"]["bldg"]["max_spread"] == 15.0 and c.cfg["params"]["photo"]["cell"] == 2 and c.cfg["datasets"][0]["dem"] == "std")
+write_cfg("t2", sector=1)
+check("陸でないセクタは断る", "sector" in (raises(lambda: city.City("t2")) or ""))
+write_cfg("t3", datasets=[])
+check("datasets が空は断る", "datasets" in (raises(lambda: city.City("t3")) or ""))
+write_cfg("t4", datasets=[{"name": "x"}])
+check("datasets の要素の項目が足りないと断る", "romaji" in (raises(lambda: city.City("t4")) or "") or "display" in (raises(lambda: city.City("t4")) or ""))
+cfg = write_cfg("t5")
+cfg["datasets"][0]["dem"] = "bogus"
+json.dump(cfg, open(os.path.join(city.CITIES, "t5.json"), "w", encoding="utf-8"))
+check("dem の値が不正なら断る", "dem" in (raises(lambda: city.City("t5")) or ""))
+write_cfg("t6", params={"bldg": {"min_height": 20}, "mapping": "plane"})
+c6 = city.City("t6")
+check("params は、深い所だけ上書きされ、残りは既定のまま", c6.cfg["params"]["bldg"]["min_height"] == 20 and c6.cfg["params"]["bldg"]["min_side"] == 10.0 and c6.cfg["params"]["mapping"] == "plane")
+check("名前がファイル名と違うと断る", "name" in (raises(lambda: (json.dump({"name": "other"}, open(os.path.join(city.CITIES, "t7.json"), "w")), city.City("t7"))[1]) or ""))
+
+print("\n[段階の状態と「古い」の伝わり方]")
+c = city.City("t1")
+check("最初は、全段階が未", all(c.state(s) == "todo" for s in ("coverage", "terrain", "strip", "bldg", "photo", "lod2", "install")))
+os.makedirs(c.work, exist_ok=True)
+done(c, "coverage")
+check("記録すると済", c.state("coverage") == "done")
+os.remove(c.coverage)
+check("記録があっても、出力のファイルが無ければ未(別の置き場に移った・消した)", c.state("coverage") == "todo")
+done(c, "coverage")
+with open(c.plan, "w", encoding="utf-8") as f:
+    f.write('{"center": {"lat": 35, "lon": 137}, "bearing_deg": 90}')
+done(c, "terrain")
+done(c, "strip")
+done(c, "bldg")
+check("terrain・strip・bldg が済", all(c.state(s) == "done" for s in ("terrain", "strip", "bldg")))
+with open(c.plan, "w", encoding="utf-8") as f:
+    f.write('{"center": {"lat": 35, "lon": 138}, "bearing_deg": 90}')
+check("計画を変えると terrain が古い", c.state("terrain") == "stale")
+done(c, "terrain")              # 計画の変更に合わせて、terrain・strip を実行し直した状態にする
+done(c, "strip")
+before = c.state("strip")
+done(c, "terrain")
+check("terrain を実行し直すと(入力が同じでも)、下流の strip が古くなる(実行ごとの識別子が、strip の入力に入るため)", before == "done" and c.state("terrain") == "done" and c.state("strip") == "stale")
+done(c, "strip")
+check("strip も実行し直すと、strip は済になる", c.state("strip") == "done")
+run1 = c.stamp("terrain")["run"]
+done(c, "terrain")
+check("実行するたびに、識別子が変わる", c.stamp("terrain")["run"] != run1)
+check("同じ入力の digest は同じ", c.digest("terrain") == c.digest("terrain"))
+c2 = city.City("t6")
+check("パラメータが違う都市は、strip の入力が違う", c2.inputs("strip")["mapping"] == "plane" and c.inputs("strip")["mapping"] == "cylinder")
+with open(c.picks, "w", encoding="utf-8") as f:
+    f.write("[]")
+d1 = c.digest("bldg")
+with open(c.picks, "w", encoding="utf-8") as f:
+    f.write('["a"]')
+check("LOD2 の選定を変えると、bldg の入力が変わる(足切りの例外のため)", c.digest("bldg") != d1)
+
+print("\n[上流が無いときのエラー(次にやることが書いてある)]")
+c = city.City("t1")
+shutil.rmtree(c.work, ignore_errors=True)                  # 前の節で作った(空の)出力を消して、上流が無い状態にする
+args = type("A", (), {"force": False, "no_serve": True})()
+if os.path.exists(c.plan):
+    os.remove(c.plan)
+msg = raises(lambda: city.do_terrain(c, args)) or ""
+check("計画が無いと terrain は止まる(plan を案内)", "plan" in msg)
+msg = raises(lambda: city.do_strip(c, args)) or ""
+check("地域格子が無いと strip は止まる(terrain を案内)", "terrain" in msg)
+msg = raises(lambda: city.do_bldg(c, args)) or ""
+check("帯が無いと bldg は止まる(strip を案内)", "strip" in msg)
+msg = raises(lambda: city.do_all(c, args)) or ""
+check("計画が無いと all は止まる", "計画" in msg)
+msg = raises(lambda: city.do_check(c, args)) or ""
+check("ライブラリが無いと check は失敗する", "検査" in msg)
+check("作業フォルダの外は消さない", "外" in (raises(lambda: city.clear_output(c, "/tmp")) or ""))
+
+print("\n[実行の前に記録が消える・名前の検査]")
+c = city.City("t1")
+done(c, "coverage")
+state = {}
+
+
+def failing():
+    state["stamp_during"] = c.stamp("coverage")
+    raise city.CityError("途中で失敗")
+
+
+check("失敗した段階は、古い記録が残らない(次の all が「最新」と誤って飛ばさない)",
+      raises(lambda: city.stage_wrapper(c, "coverage", failing, True)) is not None and state["stamp_during"] is None and c.state("coverage") == "todo")
+for bad in ("../x", "A", "a/b", "1a", "", "a" * 40):
+    check("不正な都市名は断る: %r" % bad, raises(lambda: city.load_config(bad)) is not None)
+rk1 = city.City("t1").raw_key()
+with open(city.City("t1").plan, "w", encoding="utf-8") as f:
+    f.write('{"center": {"lat": 36, "lon": 137}, "bearing_deg": 0}')
+check("計画が変わると、建物の生の GML の置き場の鍵が変わる(古い GML を使い回さない)", city.City("t1").raw_key() != rk1)
+cfg2 = write_cfg("t8")
+cfg2["datasets"][0]["zip_url"] = "https://example.invalid/new_year.zip"
+json.dump(cfg2, open(os.path.join(city.CITIES, "t8.json"), "w", encoding="utf-8"))
+write_cfg("t9")
+check("ZIP の URL(年度)が変わると、鍵が変わる", city.City("t8").raw_key() != city.City("t9").raw_key())
+d0 = city.City("t1").digest("terrain")
+cfg3 = write_cfg("t10")
+check("LOD2 のフラグだけを変えても、terrain の入力は変わらない",
+      (lambda a, b: a == b)(city.City("t10").digest("terrain") if True else 0, (lambda: (cfg3["datasets"][0].update({"lod2": True}), json.dump(cfg3, open(os.path.join(city.CITIES, "t10.json"), "w", encoding="utf-8")), city.City("t10").digest("terrain"))[2])()))
+
+print("\n[init の ZIP の版の選択]")
+check("版 vN の最大を選ぶ(先頭でなく)", city.pick_zip([("CityGML（v1）", "u1"), ("CityGML（v3）", "u3"), ("CityGML（v2）", "u2")]) == "u3")
+check("v の無い名前しか無ければ、先頭", city.pick_zip([("CityGML", "ua"), ("CityGML 2", "ub")]) == "ua")
+check("1 つなら、それ", city.pick_zip([("CityGML（v4）", "x")]) == "x")
+
+print("\n[add / suggest(偽の索引。ネットワーク不要)]")
+import io  # noqa: E402
+from contextlib import redirect_stdout  # noqa: E402
+import catalog  # noqa: E402
+
+from_dem = "51377588_dem_6697_op.gml"
+fake = {"datasets": {
+    "22130-2023": {"key": "22130-2023", "code": "22130", "year": 2023, "version": 4, "romaji": "hamamatsu-shi", "display": "浜松市", "zip_url": "http://x/h.zip", "ok": True,
+                   "dem_std": [from_dem], "dem_lod3": {"files": 0, "usize": 0}, "bldg": ["51377588"], "lod2": [], "dem_std_usize": 4000, "dem_std_csize": 1000},
+    "22221-2023": {"key": "22221-2023", "code": "22221", "year": 2023, "version": 4, "romaji": "kosai-shi", "display": "湖西市", "zip_url": "http://x/k.zip", "ok": True,
+                   "dem_std": [], "dem_lod3": {"files": 3, "usize": 9}, "bldg": ["51377588"], "lod2": [], "dem_std_usize": 0, "dem_std_csize": 0},
+    "22210-2023": {"key": "22210-2023", "code": "22210", "year": 2023, "version": 4, "romaji": "iwata-shi", "display": "磐田市", "zip_url": "http://x/i.zip", "ok": True,
+                   "dem_std": [], "dem_lod3": {"files": 0, "usize": 0}, "bldg": [], "lod2": [], "dem_std_usize": 0, "dem_std_csize": 0}}}
+catalog.save_index(fake)
+write_cfg("t11", datasets=[{"name": "kosai", "romaji": "kosai-shi", "display": "湖西市", "code": "22221", "fiscal_year": 2023, "zip_url": "http://x/k.zip", "dem": "none", "bldg": True}])
+c11 = city.City("t11")
+args_add = type("A", (), {"rest": ["22130"], "year": None, "dem": None, "no_bldg": False, "pick": None, "force": False})()
+buf = io.StringIO()
+with redirect_stdout(buf):
+    city.do_add(c11, args_add)
+raw = json.load(open(city.config_path("t11"), encoding="utf-8"))
+check("add: datasets に 1 件足された(コードから)", [d["code"] for d in raw["datasets"]] == ["22221", "22130"] and raw["datasets"][1]["name"] == "hamamatsu"
+      and raw["datasets"][1]["dem"] == "std" and raw["datasets"][1]["zip_url"] == "http://x/h.zip" and raw["datasets"][1]["display"] == "浜松市")
+check("add: ライセンスの案内が出る", "CREDITS.md" in buf.getvalue())
+check("add: 足したあとの設定が、そのまま読める", len(city.City("t11").cfg["datasets"]) == 2)
+check("add: すでにある都市は断る", "すでに" in (raises(lambda: city.do_add(city.City("t11"), args_add)) or ""))
+args_add.rest = ["nowhere"]
+check("add: 索引に無い名前は断る", "見つからない" in (raises(lambda: city.do_add(city.City("t11"), args_add)) or ""))
+args_add.rest = ["iwata-shi"]
+with redirect_stdout(io.StringIO()):
+    city.do_add(city.City("t11"), args_add)
+check("add: 地形の無い都市は dem = none になる", json.load(open(city.config_path("t11"), encoding="utf-8"))["datasets"][2]["dem"] == "none")
+c11 = city.City("t11")
+args_s = type("A", (), {"add": False, "yes": False, "force": False})()
+check("suggest: 計画が無いと止まる(plan を案内)", "plan" in (raises(lambda: city.do_suggest(c11, args_s)) or ""))
+b = catalog.file_bounds("udx/dem/%s" % from_dem)
+with open(c11.plan, "w", encoding="utf-8") as f:
+    json.dump({"segments": [{"center": {"lat": (b[0] + b[2]) / 2, "lon": (b[1] + b[3]) / 2}, "bearing_deg": 90.0, "length_m": 8000.0}]}, f)
+buf = io.StringIO()
+with redirect_stdout(buf):
+    city.do_suggest(c11, args_s)
+check("suggest: 出力に浜松市と湖西市が出る(帯にかかる)。磐田市(データなし)は出ない", "浜松市" in buf.getvalue() and "湖西市" in buf.getvalue() and "磐田市" not in buf.getvalue())
+check("suggest: 湖西市(設定にある・LOD3 のみ)に注意が出る", "LOD3 だけ" in buf.getvalue())
+raw = json.load(open(city.config_path("t11"), encoding="utf-8"))
+raw["datasets"] = [d for d in raw["datasets"] if d["code"] != "22130"]
+json.dump(raw, open(city.config_path("t11"), "w", encoding="utf-8"), ensure_ascii=False)
+args_sa = type("A", (), {"add": True, "yes": False, "force": False})()
+with redirect_stdout(io.StringIO()):
+    check("suggest --add は、--yes が無いと断る(候補があるとき)", "--yes" in (raises(lambda: city.do_suggest(city.City("t11"), args_sa)) or ""))
+args_sa.yes = True
+with redirect_stdout(io.StringIO()):
+    city.do_suggest(city.City("t11"), args_sa)
+check("suggest --add --yes: 候補(浜松市)が足される", "22130" in [d["code"] for d in json.load(open(city.config_path("t11"), encoding="utf-8"))["datasets"]])
+n_before = len(json.load(open(city.config_path("t11"), encoding="utf-8"))["datasets"])
+with redirect_stdout(io.StringIO()):
+    city.do_suggest(city.City("t11"), args_sa)               # 2 回目: すでに足したものは、二重に足されない
+check("suggest --add を 2 回実行しても、同じ都市が二重に足されない", len(json.load(open(city.config_path("t11"), encoding="utf-8"))["datasets"]) == n_before)
+dup = json.load(open(city.config_path("t11"), encoding="utf-8"))
+dup["name"] = "t12"
+dup["datasets"].append(dict(dup["datasets"][0]))
+json.dump(dup, open(city.config_path("t12"), "w", encoding="utf-8"), ensure_ascii=False)
+check("設定の datasets に、同じ name・code があれば断る", "重複" in (raises(lambda: city.City("t12")) or ""))
+bad = json.load(open(city.config_path("t11"), encoding="utf-8"))
+bad["name"] = "t13"
+bad["datasets"][0]["name"] = "toyo__hashi"
+json.dump(bad, open(city.config_path("t13"), "w", encoding="utf-8"), ensure_ascii=False)
+check("datasets の name に `__` があれば断る(GML の接頭辞と紛れる)", "name" in (raises(lambda: city.City("t13")) or ""))
+for badname in ("toyo__hashi", "abc_", "a" * 33):
+    check("識別子 %r は断る" % badname, not city.NAME_RE.match(badname))
+check("識別子 'toyohashi2'・'hamamatsu_2' は通る", bool(city.NAME_RE.match("toyohashi2")) and bool(city.NAME_RE.match("hamamatsu_2")))
+os.remove(c11.plan)
+
+print("\n[init の雛形]")
+check("COMMANDS に全段階がある", all(k in city.COMMANDS for k in ("status", "doctor", "coverage", "plan", "terrain", "strip", "bldg", "photo", "lod2-map", "lod2", "install", "check", "all")))
+check("main: 設定が無い都市はエラー終了(1)", city.main(["nothing", "status"]) == 1)
+check("main: status は 0", city.main(["t1", "status"]) == 0)
+_saved = city.COMMANDS["status"]
+city.COMMANDS["status"] = lambda c, a: (_ for _ in ()).throw(city.CityAborted("テスト"))
+check("main: 意図した中断(CityAborted)は、終了コード 2(失敗の 1 とは別)", city.main(["t1", "status"]) == 2)
+city.COMMANDS["status"] = lambda c, a: (_ for _ in ()).throw(city.CityError("テスト"))
+check("main: 失敗(CityError)は、終了コード 1", city.main(["t1", "status"]) == 1)
+city.COMMANDS["status"] = _saved
+
+shutil.rmtree(TMP, ignore_errors=True)
+print("\ncity_check: %s" % ("OK" if not fails else "NG %d 件" % fails))
+sys.exit(1 if fails else 0)

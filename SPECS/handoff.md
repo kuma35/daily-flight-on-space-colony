@@ -68,7 +68,27 @@
 トのうちに戻した。空気遠近法も、当面いままでどおり。理由と、再提
 案するときの注意は `scenery.md` の「雲は取りやめ」。
 
+**2026-11-14 追記(都市の追加の仕組み。未コミット)**: どの都市でも
+切り出せるように、`tools/city.py`(設定 + コマンド)・
+`tools/city_slots.py`(都市の選択)・`map_server.py`(地図の保存を plans/
+へ直接)を作った。詳細は `city-pipeline.md`。**実データを移行した**:
+`user://terrain/` の 3 都市は、ライブラリ(`user://terrain_library/`)の
+リンクになった(元は `<データ置き場>/backup/terrain_legacy_*_20261114/`)。
+豊橋を設定だけで作り直して、既存のデータと**完全一致**を確認(AI なしで
+回せる実証)。critic の指摘(別 PC 用キットのリンク・install 後の枠・
+map_server の CSRF ほか 19 件)は、直した。
+**2026-11-14 追記(続き)**: 全国の PLATEAU の索引(`catalog.py`・`city.py catalog build`。307 市区町村。ZIP の目次だけ。約 3 分)と、隣接都市の絞り込み(`suggest`)・追加(`add`)を作った。
+`init` → `plan` → `suggest` → `add` で、任意の都市を中心に、隣の市まで足せる。笠岡市は PLATEAU が無い(0 件)。
+**2026-11-14 追記(LOD2 の複数の市・サブフォルダ)**: `lod2_to_strip.py` が複数の市の ZIP に対応(`--zip <市>=<URL>`)。画像は市ごとのサブフォルダ
+`lod2/<市>/tex0001.jpg`、`lod2.json` は統合の 1 つ(建物ごとに `source`)。ゲーム側 `terrain_lod2.gd` は、相対パス(`safe_rel`)を読む(平らな名前も可。既存データはそのまま)。
+豊橋で回帰確認(差 0・画像一致)。`city.py` の段階の状態は、出力のファイルが無ければ「未」(置き場の鍵が変わったとき)。詳細は `city-pipeline.md` の「LOD2(複数の市)」。
+**浜松は、あなたの範囲の決定の待ち**: `! python3 tools/city.py hamamatsu plan`
+(ブラウザで帯を決めて保存 → Ctrl-C)。そのあと私が terrain 以降を回す。
+`doctor` で分かったこと: 建物は `lod0FootPrint`(対応した)、地形は 8 桁
+メッシュ、LOD2 はテクスチャなし(形状は約 1 %)。
+
 **次の作業**:
+00. 浜松の切り出し範囲の決定(上)。決まったら、terrain・strip・bldg・photo を回し、建物の足切りの値を相談 → LOD2 の選定 → install → city_slots.py use hamamatsu → ゲームで確認。
 0. 空いた東側(x +4〜+15 km)の人工地形(ユーザー。後で)。奥多摩のずらしの実機確認は、一旦 OK(2026-11-14)。
 1. 2 m の 3 地形の実機確認(奥多摩・豊橋。`pending-checks.md` の
    2026-11-14)。許容できなければ 6 m に戻せる(データ置き場の元の

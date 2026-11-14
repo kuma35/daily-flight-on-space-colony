@@ -25,7 +25,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(HERE), "gsi"))
 import public_meta  # noqa: E402
 
 
-SERIAL = re.compile(r"^tex\d{4}\.\w+$")
+SERIAL = re.compile(r"^(?:[A-Za-z0-9_\-]+/)?tex\d{4}\.\w+$")      # 連番の名前(市ごとのサブフォルダつき `toyohashi/tex0001.jpg` も、済みとみなす)
 
 
 def _load(path):

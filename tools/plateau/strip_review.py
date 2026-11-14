@@ -1,6 +1,8 @@
 """Make a local review page: overview and zoom maps with candidate land strips.
 
 JP: 地域格子(`dem_mosaic.py` + `wtr_to_grid.py` の出力)から、帯の割り当ての確認用の HTML(全体図・拡大図・統計表)を作る。
+**奥多摩(湖の重心を帯の中心にする)専用の旧い道具**(2026-11-03)。出力名 `strip_sample_okutama.html`・`strips.json` は固定。
+新しい都市は、`cut_planner.py`(計画の地図。`SPECS/terrain-design.md`)を使う。`city.py` はこれを使わない。
   - 湖(wtr:class 1060 の最大の連結成分)の重心を中心に、帯を重ねて描く: 谷に合わせた帯(向きは、第 3 引数、無ければ、ダムから下流の本流が長く入る向き)と、南北に固定した帯。
   - 帯 = 湖の重心を中心に、幅 3.14 km(弧 60°、R = 3000 m)× 長さ 30 km。
   - 統計: 帯の中の、町の中の面積・湖と川の割合・高度 0(= 帯の中の最も下流の川の水面。1% 点)・地形の高さの範囲・

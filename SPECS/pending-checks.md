@@ -10,6 +10,20 @@ Claude は headless のチェックと、`DISPLAY=:0` での描画チェッ
 
 実機の起動: `godot4 --path .`(部屋から始まる。`E` で屋外へ)。
 
+## 2026-11-14 都市の選択方式(ライブラリと枠)と、実データの移行(未コミット)
+
+`city-pipeline.md`。Claude は、Python の自己検査、`city_check.py`、Godot の headless の検査(`terrain_set`・
+`terrain`・`terrain_buildings`・`terrain_walk`・`credits`。リンクの枠のまま)までを確認した。描画・実機は未確認。
+**実データを変えた**: `user://terrain/` の倉敷・奥多摩・豊橋が、ライブラリへのリンクになった
+(元は `<データ置き場>/backup/terrain_legacy_<都市>_20261114/`。戻すなら、リンクのフォルダを消して、これをコピーする)。
+- [ ] 実機: ゲームを起動して、倉敷(セクタ 0)・奥多摩(2)・豊橋(4)が、これまでと同じに見える(地形・建物・写真・LOD2)。
+- [ ] 実機: `python3 tools/city_slots.py slots` の表示が、分かりやすい。
+- [ ] 浜松: `python3 tools/city.py hamamatsu plan` で地図が開き、帯を決めて「計画を保存」すると、`tools/plateau/plans/hamamatsu_cut_plan.json` ができる。
+
+### メモ
+
+- [ ] 
+
 ## 2026-11-14 奥多摩の地形を軸の始め側へ 11 km ずらした(一旦 OK 2026-11-14。コミット・push 済み)
 
 ユーザー決定: 青梅への延長は中止し、奥多摩の地形を、陸の中で軸の

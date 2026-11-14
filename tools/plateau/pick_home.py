@@ -13,7 +13,7 @@ JP: 屋内(部屋)を置く建物を選び、`home.cfg`(Godot の `user://home.c
 候補の条件(中心順): 短辺 >= 13 m(部屋 10.2 m + 壁の余裕)、高さ >= 11 m、足跡内の高さの差(spread) <= 1.5 m、床の高さ(floor_h) <= 8 m(丘の上を避ける)。
 見晴らし順の条件: 短辺 >= 13 m、高さ >= 20 m、spread <= 3 m、床 <= 10 m。点数 = 高さ x √(半径 400 m 以内の建物の数 + 1)。
 中心からの距離 = 軸方向 a と、角度 θ の弧長(3000 m x θ)から。
-home.cfg の書き込み先は `~/.local/share/godot/app_userdata/Daily Flight on Space Colony/home.cfg`(Linux の Godot のユーザーデータ。リポジトリの外。個人の設定)。
+home.cfg の書き込み先は `<ユーザーデータ>/home.cfg`(`paths.py`。既定は Linux の Godot のユーザーデータ `~/.local/share/godot/app_userdata/Daily Flight on Space Colony`。環境変数 `FLIGHT_USERDATA`。リポジトリの外。個人の設定)。
 """
 import math
 import os
@@ -21,7 +21,10 @@ import sys
 
 import numpy as np
 
-CFG_PATH = os.path.expanduser("~/.local/share/godot/app_userdata/Daily Flight on Space Colony/home.cfg")
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import paths  # noqa: E402
+
+CFG_PATH = os.path.join(paths.user_dir(), "home.cfg")
 ROOM = 10.2
 
 

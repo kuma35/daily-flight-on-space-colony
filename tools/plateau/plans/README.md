@@ -13,8 +13,10 @@ PLATEAU から帯(陸)を作るときの、**ユーザーの決定**を置く。
 | `<陸>_lod2_numbers.json` | 地図の番号(gml:id → No.)。作り直しでも同じ建物は同じ番号 | `lod2_map.py` が読み書き |
 | `<陸>_lod2_adjust.json` | 建物ごとの個別調整(`sink_m`・`terrain_pad`) | `terrain_pads.py`・`lod2_to_strip.py --adjust` |
 
-- ブラウザで保存(ダウンロード)した `*_cut_plan.json`・
-  `*_lod2_picks.json` は、`~/Downloads/` から、ここへ置く
+- `city.py <都市> plan` / `lod2-map` で配った地図(`map_server.py`)
+  からの「保存」は、**ここへ直接書かれる**(2026-11-14)。HTML をファイルとして
+  直接開いたときだけ、ブラウザのダウンロードになる: そのときは、
+  `*_cut_plan.json`・`*_lod2_picks.json` を `~/Downloads/` から、ここへ置く
   (同名で上書き)。
 - `lod2_map.py` は、`--picked` の指定が無ければ、まずここの
   `<陸>_lod2_picks.json` を読む(無ければ、出力の HTML と同じ

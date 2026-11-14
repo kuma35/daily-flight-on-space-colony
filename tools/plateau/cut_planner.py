@@ -4,7 +4,7 @@ JP: 陸(帯。幅 3.14 km × 長さ 30 km)を、航空写真の地図の上で�
 ローカルの HTML を作る(地形の切り出し計画ツール。2026-11-11。ユーザーのメモ: 豊橋の切り直し・汎用ツール・複数エリアの連結)。
 地図には、次を重ねて出す:
   - いまの切り出し(帯のフォルダの `pieces`。片の枠)
-  - 目印(駅・町など。画面で足す・消す。`--landmarks` で JSON か組み込み(toyohashi)を初期値にもできる。計画の JSON に保存される)と、**目印ごとの帯の中の位置**(軸方向・横。帯の中に入るか)
+  - 目印(駅・町など。画面で足す・消す。`--landmarks <JSON>` で初期値にもできる。都市の設定 `landmarks` から city.py が渡す。計画の JSON に保存される)と、**目印ごとの帯の中の位置**(軸方向・横。帯の中に入るか)
   - PLATEAU のデータがある範囲: 建物(LOD0/1)の 3 次メッシュ、LOD2(テクスチャの `appearance` があるメッシュ)、地形(DEM)。複数の市(ZIP)を重ねる
   - LOD2 の建物の位置(`--lod2-dots` の GML のフォルダから)
   - **提案の帯**(中心のドラッグ・**終わりの赤い丸のドラッグで方位**・入力で動かす): **最大 3 区間**(各区間は別の場所・任意の方位・長さ。軸方向へ順に並べる。合計 30 km 以内)。
@@ -16,8 +16,8 @@ JP: 陸(帯。幅 3.14 km × 長さ 30 km)を、航空写真の地図の上で�
 claude.ai の Artifact などへ載せない。HTML は、開いたブラウザが、Leaflet(cdnjs)と地理院タイルを読み込む。
 
 使い方:
-    python3 -I tools/plateau/cut_planner.py <出力の HTML> --land toyohashi --sector 4 --coverage <coverage.json> [--strip <帯のフォルダ> --region <地域格子のフォルダ>]
-        [--lod2-dots <建物 GML のフォルダ>] [--landmarks <JSON または toyohashi>] [--plan <計画 JSON>]
+    python3 -I tools/plateau/cut_planner.py <出力の HTML> --land <都市の名前> --sector <0|2|4> --coverage <coverage.json> [--strip <帯のフォルダ> --region <地域格子のフォルダ>]
+        [--lod2-dots <建物 GML のフォルダ>] [--landmarks <JSON>] [--plan <計画 JSON>]
   coverage.json: {"<市の名前>": {"bldg": [3 次メッシュ(8 桁)], "lod2": [...], "dem": [2 次(6 桁)または 3 次(8・9 桁)メッシュ]}}(`cut_planner_coverage` で作る)
 """
 import glob
@@ -36,16 +36,6 @@ from dem_to_grid import check_outside_git  # noqa: E402
 
 R = 3000.0
 WIDTH = math.pi * R / 3
-DEFAULT_LANDMARKS = {
-    "toyohashi": [
-        {"name": "豊橋駅", "lat": 34.7629, "lon": 137.3829},
-        {"name": "豊橋市瓦町", "lat": 34.760494, "lon": 137.409164},
-        {"name": "豊橋市豊清町", "lat": 34.713001, "lon": 137.470367},
-        {"name": "新所原駅(湖西市)", "lat": 34.72302, "lon": 137.48447},
-    ]
-}
-
-
 def mesh_rect(code):
     """Return (lat0, lon0, lat1, lon1) of a mesh code: 2nd (6 digits), 3rd (8) or a half-mesh of the 3rd (9)."""
     if len(code) == 6:
@@ -89,7 +79,7 @@ PAGE = """<!doctype html>
   <div id="segs"></div>
   <div id="total"></div>
   <button id="addseg">区間を足す</button>
-  <button id="reset">提案に戻す</button><button id="save">計画を保存(JSON)</button><button id="load">読み込み</button>
+  <button id="reset">提案に戻す</button><button id="save">計画を保存(JSON)</button><button id="load">読み込み</button><button id="savequit" style="display:none" title="今の内容を保存してから、サーバーを止めて終了する(city.py plan / lod2-map で配っているときだけ)">保存して終了</button><button id="quit" style="display:none" title="保存せずに、サーバーを止めて中断する(決めずに止めたいとき)">保存せずに中断</button>
   <input id="file" type="file" accept=".json,application/json" hidden>
  </fieldset>
  <div id="stats"></div>
@@ -112,7 +102,8 @@ const KEY = "cut_plan_v2_" + D.land;
 const rad = d => d * Math.PI / 180;
 const map = L.map("map", {maxZoom: 19}).fitBounds(D.bounds);
 L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/{z}/{x}/{y}.jpg", {attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>', maxZoom: 19, maxNativeZoom: 18}).addTo(map);
-const COL = {toyohashi: "#08f", kosai: "#0a6", toyokawa: "#c60"};
+const PALETTE = ["#08f", "#0a6", "#c60", "#a0c", "#c08", "#088", "#880", "#06c"];      // 市(ZIP)ごとの色。順に割り当てる
+const COL = {}; Object.keys(D.coverage).forEach((k, i) => { COL[k] = PALETTE[i % PALETTE.length]; });
 // ---- データの範囲 ----
 const layers = {vB: L.layerGroup().addTo(map), vL2: L.layerGroup().addTo(map), vD: L.layerGroup(), vCur: L.layerGroup().addTo(map)};
 const meshes = [];
@@ -287,6 +278,35 @@ document.getElementById("addseg").onclick = () => { // 新しい区間: 残り�
   const tot = plan.segs.reduce((t, s) => t + s.length, 0), last = plan.segs[plan.segs.length - 1];
   const [la, lo] = ll(last, last.length / 2 + 3000, 0);
   plan.segs.push({lat: la, lon: lo, bearing: last.bearing, length: Math.min(10000, 30000 - tot)}); plan.active = plan.segs.length - 1; refresh(); };
+function saveJson(name, obj) {     // 配信中(map_server.py)なら plans/ へ直接保存。ファイルとして開いたときは、ダウンロード
+  const text = JSON.stringify(obj, null, 1);
+  if (window.SAVE_ENDPOINT) {
+    window._lastSave = fetch(window.SAVE_ENDPOINT + "?name=" + encodeURIComponent(name), {method: "POST", headers: {"Content-Type": "application/json", "X-Save-Token": window.SAVE_TOKEN || ""}, body: text})
+      .then(r => r.json().then(j => ({ok: r.ok, j}))).then(({ok, j}) => { alert(ok ? "保存した: " + j.path : "保存できなかった: " + j.error); return ok; })
+      .catch(e => { alert("保存できなかった: " + e); return false; });
+    return;
+  }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type: "application/json"})); a.download = name; a.click();
+}
+// 配信中だけ「保存して終了」「保存せずに中断」ボタンを出す: どちらもサーバー(city.py plan / lod2-map)を止める
+(function () {
+  const qb = document.getElementById("quit"), sq = document.getElementById("savequit");
+  if (!qb || !sq || !window.SAVE_ENDPOINT) return;
+  qb.style.display = sq.style.display = "";
+  const stop = (reason, msg) => fetch("/quit", {method: "POST", headers: {"Content-Type": "application/json", "X-Save-Token": window.SAVE_TOKEN || ""}, body: JSON.stringify({reason})})
+    .then(r => { if (!r.ok) throw new Error("応答 " + r.status); document.body.innerHTML = "<p style='padding:2em;font:16px sans-serif'>" + msg + "</p>"; })
+    .catch(e => alert("止められなかった: " + e));
+  qb.onclick = () => {
+    if (!confirm("保存せずに、サーバーを止めて中断する(決めずに止める)。保存していない変更は、消える。中断するか")) return;
+    stop("abort", "保存せずに中断した。サーバーを止めた。このタブを閉じてよい。");
+  };
+  sq.onclick = () => {
+    window._lastSave = null;
+    document.getElementById("save").click();                    // 通常の保存(入力の検査つき)。検査に通らなければ、保存の呼び出しが起きない
+    if (!window._lastSave) return;
+    window._lastSave.then(ok => { if (ok) stop("saved", "保存して終了した。サーバーを止めた。このタブを閉じてよい。"); });
+  };
+})();
 document.getElementById("save").onclick = () => {
   const tot = plan.segs.reduce((t, s) => t + s.length, 0);
   if (tot > 30000) { alert("区間の長さの合計が 30 km を超えている"); return; }
@@ -297,7 +317,7 @@ document.getElementById("save").onclick = () => {
     center: {lat: s0.lat, lon: s0.lon}, bearing_deg: s0.bearing, length_m: s0.length,
     note: "segments = 区間(軸方向 x −15 km から順に並べる)。bearing_deg = 軸の向き(始め → 終わり。北 0°・東 90°)。始め = x −15 km(コロニーの北側)。右(+)= スピンワード側。center / bearing_deg / length_m は最初の区間(旧い形)",
     landmarks: LM.map(m => { const base = {name: m.name, lat: m.lat, lon: m.lon}; for (let i = 0; i < plan.segs.length; i++) { const s = plan.segs[i], [a, l] = toStrip(s, m.lat, m.lon); if (Math.abs(l) <= HALF_W && Math.abs(a) <= s.length / 2) return Object.assign(base, {segment: i + 1, axial_m: st[i] + a + s.length / 2, lateral_m: l}); } return Object.assign(base, {segment: null}); })};
-  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([JSON.stringify(out, null, 1)], {type: "application/json"})); a.download = D.land + "_cut_plan.json"; a.click();
+  saveJson(D.land + "_cut_plan.json", out);
 };
 document.getElementById("load").onclick = () => document.getElementById("file").click();
 document.getElementById("file").onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(t => { const o = JSON.parse(t);
@@ -316,7 +336,7 @@ refresh();
 def main():
     """Command line entry point."""
     argv = sys.argv[1:]
-    opts = {"--land": "toyohashi", "--sector": "4", "--coverage": "", "--strip": "", "--region": "", "--lod2-dots": "", "--landmarks": "", "--plan": ""}
+    opts = {"--land": "", "--sector": "", "--coverage": "", "--strip": "", "--region": "", "--lod2-dots": "", "--landmarks": "", "--plan": ""}
     pos = []
     i = 0
     while i < len(argv):
@@ -326,8 +346,10 @@ def main():
         else:
             pos.append(argv[i])
             i += 1
-    if len(pos) != 1 or not opts["--coverage"]:
-        sys.exit(__doc__)
+    if len(pos) != 1 or not opts["--coverage"] or not opts["--land"] or not opts["--sector"]:
+        sys.exit("--land(都市の名前)・--sector(陸のセクタ 0 / 2 / 4)・--coverage は必須\n" + __doc__)
+    if opts["--sector"] not in ("0", "2", "4"):
+        sys.exit("--sector は 0 / 2 / 4(陸のセクタ)")
     out = os.path.expanduser(pos[0])
     check_outside_git(os.path.dirname(os.path.abspath(out)))
     land = opts["--land"]
@@ -339,12 +361,10 @@ def main():
             "lod2_rects": [list(mesh_rect(m)) for m in c.get("lod2", [])],
             "dem_rects": [list(mesh_rect(m)) for m in sorted({x[:8] if len(x) > 6 else x for x in c.get("dem", [])})],
         }
-    # 目印は、指定したときだけ(既定は無し。画面で足せる)。--landmarks = JSON ファイル、または組み込みの名前(toyohashi)
+    # 目印は、指定したときだけ(既定は無し。画面で足せる)。--landmarks = JSON ファイル
     lm_arg = opts["--landmarks"]
     if not lm_arg:
         landmarks = []
-    elif lm_arg in DEFAULT_LANDMARKS:
-        landmarks = DEFAULT_LANDMARKS[lm_arg]
     else:
         landmarks = json.load(open(os.path.expanduser(lm_arg), encoding="utf-8"))
     # 提案の帯の初期値: 目印がすべて幅に収まる最小の広がりになる方位を探し、最初の目印を軸の始めから 6 km の所に置く

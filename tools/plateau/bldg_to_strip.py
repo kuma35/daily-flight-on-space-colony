@@ -1,7 +1,7 @@
 """Map PLATEAU LOD1 buildings onto a strip made by strip_cut.py, dropping the ones that cross its boundary.
 
 JP: PLATEAU の建築物(LOD1。CityGML の `udx/bldg/*.gml`)を、`strip_cut.py` が作った帯の上に置く(段階 D1 の「次の作業」3)。
-各建物の足跡(lod0RoofEdge)と高さ(measuredHeight)から、向きつきの箱 1 つ(最小面積の長方形 + 高さ)を作り、
+各建物の足跡(lod0RoofEdge。無ければ lod0FootPrint)と高さ(measuredHeight)から、向きつきの箱 1 つ(最小面積の長方形 + 高さ)を作り、
 帯の座標(軸方向 a、角度 θ)に写して、床からの高さ(帯の高さの表から)を決める。
 次の建物は**省く**(SPEC.md の変形の設計: 境界にかかった建物は、可能なら省く):
   outside  足跡の角が、帯(軸方向 ±15 km、角度 ±30°)の外へ出る
@@ -60,6 +60,7 @@ BUILDING = re.compile(r"<bldg:Building .*?</bldg:Building>", re.S)
 GML_ID = re.compile(r'<bldg:Building [^>]*gml:id="([^"]*)"')
 HEIGHT = re.compile(r"<bldg:measuredHeight[^>]*>([-0-9.eE+]+)</bldg:measuredHeight>")
 LOD0 = re.compile(r"<bldg:lod0RoofEdge>.*?</bldg:lod0RoofEdge>", re.S)
+LOD0_FOOT = re.compile(r"<bldg:lod0FootPrint>.*?</bldg:lod0FootPrint>", re.S)      # 浜松市(2023 年度)は、lod0RoofEdge が無く、lod0FootPrint だけ(2026-11-14)
 SOLID = re.compile(r"<bldg:lod1Solid>.*?</bldg:lod1Solid>", re.S)
 POSLIST = re.compile(r"<gml:posList[^>]*>([^<]*)</gml:posList>")
 
@@ -76,7 +77,7 @@ def parse_buildings(text):
         hm = HEIGHT.search(b)
         height = float(hm.group(1)) if hm else float("nan")
         fp = None
-        lm = LOD0.search(b)
+        lm = LOD0.search(b) or LOD0_FOOT.search(b)          # 屋根の縁を優先。無ければ、地面の足跡(わずかに屋根と違う)
         if lm:
             pm = POSLIST.search(lm.group(0))
             if pm:
@@ -407,6 +408,8 @@ def self_test():
     got = parse_buildings(gml)
     check("parse_buildings: 足跡 4 点・高さ 12.5・足元 500", len(got) == 1 and got[0][0].shape == (4, 2) and got[0][1] == 12.5 and got[0][2] == 500.0)
     got = parse_buildings("<bldg:Building gml:id='y'><bldg:lod0RoofEdge><gml:posList>1 2 0 3 4 0</gml:posList></bldg:lod0RoofEdge></bldg:Building>")
+    got_fp = parse_buildings("<bldg:Building gml:id='f'><bldg:lod0FootPrint><gml:posList>35.0 139.0 0 35.0 139.001 0 35.001 139.001 0 35.001 139.0 0 35.0 139.0 0</gml:posList></bldg:lod0FootPrint></bldg:Building>")
+    check("lod0RoofEdge が無ければ、lod0FootPrint の足跡を読む", len(got_fp) == 1 and got_fp[0][0] is not None and len(got_fp[0][0]) == 4)
     check("parse_buildings: 足跡が短い建物は足跡 None・高さ NaN", len(got) == 1 and got[0][0] is None and math.isnan(got[0][1]))
     # 出力先の防止策
     try:

@@ -16,11 +16,12 @@ JP: 帯(`strip_cut.py` の 1 本、または `strip_pieces.py` の片 3 つ)の�
   (`--refresh` で、親の確認・タイルとも、取り直す)。
 
 使い方:
-    python3 -I tools/gsi/photo_fetch.py <帯のフォルダ> <地域格子のフォルダ> [--zoom 16] [--years 2025-2007] [--sleep 0.25] [--dry-run] [--refresh]
+    python3 -I tools/gsi/photo_fetch.py <帯のフォルダ> <地域格子のフォルダ> [--zoom 16] [--years <現在の年>-2007。例 2026-2007] [--sleep 0.25] [--dry-run] [--refresh]
   --dry-run: 取得せず、必要なタイルの数と、親の数だけを出す。
 タイルが必要な範囲 = 帯の床のうち地形がある所(flags の被覆)が当たる地面(12 m の升で計算。焼くとき(6 m)に縁のタイルが足りなくならないよう、
   細かめにしてある)。**タイルの保存先は git の外**(`provdb.DEFAULT_CACHE`)。データベースは `tools/gsi/provenance.sqlite`(写真の画素は入らない)。
 """
+import datetime
 import hashlib
 import http.client
 import io
@@ -276,7 +277,7 @@ def fetch_tile(db, http, cache, parents, z, x, y, years, refresh):
 def main():
     """Command line entry point (see the module docstring for usage)."""
     argv = sys.argv[1:]
-    opts = {"--zoom": "16", "--years": "2025-2007", "--sleep": "0.25", "--db": provdb.DEFAULT_DB, "--cache": provdb.DEFAULT_CACHE}
+    opts = {"--zoom": "16", "--years": "%d-2007" % datetime.date.today().year, "--sleep": "0.25", "--db": provdb.DEFAULT_DB, "--cache": provdb.DEFAULT_CACHE}
     flags = {"--dry-run": False, "--refresh": False}
     pos = []
     i = 0

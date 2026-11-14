@@ -25,7 +25,7 @@ claude.ai の Artifact などへ載せない。HTML は、開いたブラウザ�
 作り直した地図・新しい帯でも、そのまま対応づく(候補にない建物は警告する)。
 
 使い方:
-    python3 -I tools/plateau/lod2_map.py <建物 GML のフォルダ> <bldg_to_strip の出力> <出力の HTML> [--land kurashiki] [--picked picks.json]
+    python3 -I tools/plateau/lod2_map.py <建物 GML のフォルダ> <bldg_to_strip の出力> <出力の HTML> [--land <都市の名前>] [--picked picks.json]
 """
 import glob
 import hashlib
@@ -72,12 +72,12 @@ PAGE = """<!doctype html>
 </style></head><body>
 <div id="map"></div>
 <div id="side">
- <h1>LOD2 の建物を選ぶ(倉敷)</h1>
+ <h1>LOD2 の建物を選ぶ(__LAND__)</h1>
  <div class="note">橙 = 名前のない LOD2 の建物、水色 = 名前つき。どちらも、クリック(または一覧のチェック)で選択する。
  名前のない建物は、一覧の欄に名前を入力できる(入力すると選択になる。**名前は入れなくてもよい**)。名前つきの名前は変えない。「全選択」「全解除」ボタンもある。
  灰色 = LOD2 のない建物(参考)。選んだら「保存」。</div>
  <div id="count"></div>
- <button id="save">picks.json を保存</button><button id="load">読み込み</button><button id="copy">コピー</button><button id="all">全選択</button><button id="clear">全解除</button>
+ <button id="save">picks.json を保存</button><button id="load">読み込み</button><button id="copy">コピー</button><button id="all">全選択</button><button id="clear">全解除</button><button id="savequit" style="display:none" title="今の内容を保存してから、サーバーを止めて終了する(city.py plan / lod2-map で配っているときだけ)">保存して終了</button><button id="quit" style="display:none" title="保存せずに、サーバーを止めて中断する(決めずに止めたいとき)">保存せずに中断</button>
  <input id="file" type="file" accept=".json,application/json" hidden>
  <textarea id="out" readonly></textarea>
  <div id="list"></div>
@@ -153,11 +153,36 @@ DATA.buildings.filter(b => b.kind !== "other").sort((x, y) => x.n - y.n).forEach
   d.addEventListener("click", e => { if (e.target.tagName !== "INPUT") { map.fitBounds(polys[b.id].getBounds(), {maxZoom: 18}); polys[b.id].openTooltip(); } });
   list.appendChild(d);
 });
-document.getElementById("save").onclick = () => {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([JSON.stringify(result(), null, 1)], {type: "application/json"}));
-  a.download = DATA.land + "_lod2_picks.json"; a.click();
-};
+function saveJson(name, obj) {     // 配信中(map_server.py)なら plans/ へ直接保存。ファイルとして開いたときは、ダウンロード
+  const text = JSON.stringify(obj, null, 1);
+  if (window.SAVE_ENDPOINT) {
+    window._lastSave = fetch(window.SAVE_ENDPOINT + "?name=" + encodeURIComponent(name), {method: "POST", headers: {"Content-Type": "application/json", "X-Save-Token": window.SAVE_TOKEN || ""}, body: text})
+      .then(r => r.json().then(j => ({ok: r.ok, j}))).then(({ok, j}) => { alert(ok ? "保存した: " + j.path : "保存できなかった: " + j.error); return ok; })
+      .catch(e => { alert("保存できなかった: " + e); return false; });
+    return;
+  }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], {type: "application/json"})); a.download = name; a.click();
+}
+// 配信中だけ「保存して終了」「保存せずに中断」ボタンを出す: どちらもサーバー(city.py plan / lod2-map)を止める
+(function () {
+  const qb = document.getElementById("quit"), sq = document.getElementById("savequit");
+  if (!qb || !sq || !window.SAVE_ENDPOINT) return;
+  qb.style.display = sq.style.display = "";
+  const stop = (reason, msg) => fetch("/quit", {method: "POST", headers: {"Content-Type": "application/json", "X-Save-Token": window.SAVE_TOKEN || ""}, body: JSON.stringify({reason})})
+    .then(r => { if (!r.ok) throw new Error("応答 " + r.status); document.body.innerHTML = "<p style='padding:2em;font:16px sans-serif'>" + msg + "</p>"; })
+    .catch(e => alert("止められなかった: " + e));
+  qb.onclick = () => {
+    if (!confirm("保存せずに、サーバーを止めて中断する(決めずに止める)。保存していない変更は、消える。中断するか")) return;
+    stop("abort", "保存せずに中断した。サーバーを止めた。このタブを閉じてよい。");
+  };
+  sq.onclick = () => {
+    window._lastSave = null;
+    document.getElementById("save").click();                    // 通常の保存(入力の検査つき)。検査に通らなければ、保存の呼び出しが起きない
+    if (!window._lastSave) return;
+    window._lastSave.then(ok => { if (ok) stop("saved", "保存して終了した。サーバーを止めた。このタブを閉じてよい。"); });
+  };
+})();
+document.getElementById("save").onclick = () => saveJson(DATA.land + "_lod2_picks.json", result());
 document.getElementById("copy").onclick = () => navigator.clipboard && navigator.clipboard.writeText(document.getElementById("out").value);
 document.getElementById("load").onclick = () => document.getElementById("file").click();
 document.getElementById("file").onchange = e => {          // 保存した picks.json を読み込んで、選択を置き換える(後から変更できる)
@@ -292,7 +317,7 @@ def main():
     data = {"buildings": items, "initial": picked, "land": land, "base": base,
             "bounds": [[min(lats), min(lons)], [max(lats), max(lons)]]}
     # JP: <script> の中の JSON が、名前の "</script>" で壊れないように、"</" をエスケープする
-    page = PAGE.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/"))
+    page = PAGE.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/")).replace("__LAND__", land)
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, "w", encoding="utf-8") as f:
         f.write(page)

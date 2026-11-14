@@ -112,10 +112,44 @@ func _test_synthetic() -> void:
 	var lc = Lod2.new()
 	lc.load(DIR, table)
 	_expect("sink_m が数値でない → 無視して、規則の値(段差 9 → %.0f m)" % minf(9.0, Buildings.SINK_MAX), is_equal_approx(lc.sink_for(table, 1), minf(9.0, Buildings.SINK_MAX)), true)
+	_test_image_paths(table, tri)
 	_write("lod2.json", "壊れている")
 	_expect("壊れた JSON → false", Lod2.new().load(DIR, table), false)
 	_cleanup()
 	_expect("ファイルが無い → false", Lod2.new().load(DIR, table), false)
+
+
+## 画像のパス: 市ごとのサブフォルダ(`toyohashi/tex0001.png`)・平らな名前(旧い形)を読める。`..`・絶対パスで、lod2/ の外の画像を読まない。
+func _test_image_paths(table, tri: Array) -> void:
+	print("\n[画像のパス(市ごとのサブフォルダ)]")
+	_expect("safe_rel: サブフォルダはそのまま", Lod2.safe_rel("toyohashi/tex0001.jpg"), "toyohashi/tex0001.jpg")
+	_expect("safe_rel: 平らな名前はそのまま", Lod2.safe_rel("tex0001.jpg"), "tex0001.jpg")
+	_expect("safe_rel: .. は捨てる(外へ出られない)", Lod2.safe_rel("../x.jpg"), "x.jpg")
+	_expect("safe_rel: 途中の .. と . と空も捨てる", Lod2.safe_rel("a/../b//./c.jpg"), "a/b/c.jpg")
+	_expect("safe_rel: 絶対パスはファイル名だけ", Lod2.safe_rel("/etc/passwd.jpg"), "passwd.jpg")
+	_expect("safe_rel: ドライブ名・バックスラッシュはファイル名だけ", Lod2.safe_rel("C:\\x\\y.jpg"), "y.jpg")
+	var img := Image.create(4, 4, false, Image.FORMAT_RGB8)
+	img.fill(Color(1, 0, 0))
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(DIR.path_join("sub")))
+	img.save_png(DIR.path_join("sub/tex0001.png"))
+	img.save_png(DIR.path_join("tex0002.png"))
+	img.save_png("user://evil_lod2_check.png")                         # lod2/ の外(DIR の 1 つ上)にある画像
+	var parts := []
+	for im in ["sub/tex0001.png", "tex0002.png", "../evil_lod2_check.png"]:
+		parts.append({"image": im, "positions": tri, "uvs": [0, 0, 1, 0, 0, 1], "indices": [0, 1, 2]})
+	var b := _building(1, 500.0, 12.0, tri)
+	b["parts"] = parts
+	_write("lod2.json", JSON.stringify({"version": 1, "buildings": [b]}))
+	var l = Lod2.new()
+	_expect("画像つきの建物を読める", l.load(DIR, table), true)
+	var p0 = l.buildings[0].parts
+	_expect("サブフォルダの画像(sub/tex0001.png)を読める", p0[0].texture != null, true)
+	_expect("平らな名前の画像(tex0002.png。旧い形)を読める", p0[1].texture != null, true)
+	_expect("../ で lod2/ の外の画像は読まない", p0[2].texture == null, true)
+	for f in ["sub/tex0001.png", "tex0002.png"]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(DIR.path_join(f)))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(DIR.path_join("sub")))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://evil_lod2_check.png"))
 
 
 func _test_user_data() -> void:

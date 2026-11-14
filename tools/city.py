@@ -1,0 +1,890 @@
+#!/usr/bin/env python3
+"""Run the whole land-strip pipeline of one city from its config: one config file and one command, no AI needed.
+
+JP: 都市 1 つぶんの、陸(帯)の作成の全工程を、設定ファイル 1 つとコマンド 1 つで回す(AI なしで動くことが目的。2026-11-14)。
+都市の設定は `tools/plateau/cities/<都市>.json`(リポジトリで管理。ZIP の URL・出典・貼り付け方・足切りなどの、決定した値)。
+**切り出し範囲(計画)と LOD2 の選定は、ユーザーが地図で決める**(`plan` と `lod2-map`)。それ以外は機械的に回る。
+
+使い方:
+    python3 tools/city.py <都市> <段階> [--force] [オプション]
+    python3 tools/city.py init <都市> <検索語> [--pick N] [--sector 0|2|4]   設定の雛形を作る(PLATEAU のデータセットを検索)
+    python3 tools/city.py <都市> status        段階ごとの状態(済・未・古い)と、次にやること
+    python3 tools/city.py <都市> doctor        ZIP の目次を調べる(形式・量・LOD2 の有無・読み込めるか)と、見積もり
+    python3 tools/city.py <都市> coverage      データの範囲を列挙(cut_coverage.py)
+    python3 tools/city.py <都市> plan          計画の地図を作って配る(cut_planner.py + map_server.py。範囲はユーザーが決める。保存は plans/ へ直接)
+    python3 tools/city.py <都市> terrain       地形を地域格子へ(dem_mosaic_multi.py。ダウンロード・解析。キャッシュあり)
+    python3 tools/city.py <都市> strip         帯を切り出す(strip_segments.py)
+    python3 tools/city.py <都市> bldg          建物の取得と箱化(bldg_fetch.py + bldg_to_strip.py)
+    python3 tools/city.py <都市> photo         航空写真の取得と焼き込み(photo_fetch.py + photo_bake.py)
+    python3 tools/city.py <都市> lod2-map      LOD2 の建物を選ぶ地図を作って配る(lod2_map.py + map_server.py。選定はユーザー)
+    python3 tools/city.py <都市> lod2          選んだ LOD2 を変換(lod2_to_strip.py)
+    python3 tools/city.py <都市> install       ゲームのライブラリへ入れる(`user://terrain_library/<都市>/`)
+    python3 tools/city.py <都市> check         出来上がりの検査(ファイル・整合・出典)
+    python3 tools/city.py <都市> all           計画があれば、terrain から check まで順に(対話の段階は含まない)
+    python3 tools/city.py catalog build        全国の PLATEAU の索引を作る(ZIP の目次だけ。約 3 分。1 回だけ)。`catalog [検索語]` で一覧
+    python3 tools/city.py <都市> suggest       計画の帯にデータがかかる都市を、索引から機械的に絞る(足す候補と、地形の被覆)
+    python3 tools/city.py <都市> add <検索語|コード> [--year Y]   隣の都市を、設定の datasets へ足す
+    (割り当ては `tools/city_slots.py`: use / slots / migrate)
+
+置き場: データは `<データ置き場>/cities/<都市>/`(環境変数 FLIGHT_DATA。既定 ~/work/daily-flight-on-space-colony-data/plateau)。
+各段階は、入力(設定・計画・上流の段階)のハッシュを記録し、変わっていなければ飛ばす(--force で再実行)。中断しても、続きから再開できる。
+出力は git の外(各ツールが確認する)。
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+PLATEAU = os.path.join(HERE, "plateau")
+GSI = os.path.join(HERE, "gsi")
+CITIES = os.path.join(PLATEAU, "cities")
+PLANS = os.path.join(PLATEAU, "plans")
+sys.path.insert(0, PLATEAU)
+import paths  # noqa: E402
+import catalog  # noqa: E402
+from catalog import pick_zip  # noqa: E402,F401  (city_check.py が city.pick_zip を使う)
+
+NAME_RE = re.compile(r"^(?=.{1,32}$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")      # 識別子(半角の英小文字で始まり、英小文字・数字・_。`__` と末尾の `_` は不可: GML の接頭辞 `<名前>__` の区切りと紛れるため)
+STAGES = ["coverage", "plan", "terrain", "strip", "bldg", "photo", "lod2", "install"]
+DEFAULT_PARAMS = {
+    "mapping": "cylinder", "zero": "auto:60", "dem_cell": 10.0,
+    "bldg": {"max_spread": 15.0, "min_side": 10.0, "min_height": 12.0, "allow_cut": True},
+    "photo": {"cell": 2, "zoom": 16}, "lod2": {"max_texture": 1024},
+}
+
+
+# --- 設定 ---------------------------------------------------------------
+
+class CityError(Exception):
+    """A user-facing error (JP: 利用者に見せるエラー。メッセージだけ出して終わる)."""
+
+
+class CityAborted(CityError):
+    """The user aborted on purpose (e.g. the 'abort without saving' button); not a failure (JP: 利用者が意図して中断した。失敗ではない。終了コード 2)."""
+
+
+def config_path(name):
+    """Return the config file path of a city (JP: 都市の設定ファイルのパス)."""
+    return os.path.join(CITIES, name + ".json")
+
+
+def load_config(name):
+    """Load and validate the config of a city, filling the default parameters.
+
+    JP: 都市の設定を読み、検査して、既定のパラメータを補う。
+    """
+    if not NAME_RE.match(name or ""):
+        raise CityError("都市の名前は、半角の英小文字で始まり、英小文字・数字・_ だけ(32 字まで): %r" % name)
+    path = config_path(name)
+    if not os.path.exists(path):
+        raise CityError("設定が無い: %s\n  新しく作るには: python3 tools/city.py init %s <検索語>" % (path, name))
+    with open(path, encoding="utf-8") as f:
+        cfg = json.load(f)
+    if cfg.get("name") != name:
+        raise CityError("設定の name(%r)が、ファイル名(%s)と違う" % (cfg.get("name"), name))
+    if cfg.get("sector") not in (0, 2, 4):
+        raise CityError("設定の sector は、陸のセクタ 0 / 2 / 4 のどれか: %r" % cfg.get("sector"))
+    ds = cfg.get("datasets")
+    if not ds or not isinstance(ds, list):
+        raise CityError("設定の datasets(PLATEAU の ZIP の一覧)が無い")
+    for d in ds:
+        for k in ("name", "romaji", "display", "code", "fiscal_year", "zip_url"):
+            if k not in d:
+                raise CityError("datasets の要素に %s が無い: %s" % (k, d.get("name")))
+        if not NAME_RE.match(str(d["name"])):
+            raise CityError("datasets の name は、英小文字・数字・_ だけ(`__` と末尾の `_` は不可。GML の接頭辞 `<name>__` に使う): %r" % d["name"])
+        d.setdefault("dem", "std")
+        d.setdefault("bldg", True)
+        d.setdefault("lod2", False)
+        if d["dem"] not in ("std", "lod3", "any", "none"):
+            raise CityError("datasets[%s].dem は std / lod3 / any / none" % d["name"])
+    for key in ("name", "code"):
+        vals = [d[key] for d in ds]
+        if len(set(vals)) != len(vals):
+            raise CityError("datasets の %s が重複している: %s(同じ市・同じ名前は、GML の置き場・ZIP の対応がつぶれる)" % (key, sorted({v for v in vals if vals.count(v) > 1})))
+    params = json.loads(json.dumps(DEFAULT_PARAMS))
+    for k, v in (cfg.get("params") or {}).items():
+        if isinstance(v, dict) and isinstance(params.get(k), dict):
+            params[k].update(v)
+        else:
+            params[k] = v
+    cfg["params"] = params
+    cfg.setdefault("plan", name + "_cut_plan.json")
+    return cfg
+
+
+class City:
+    """The paths and stage records of one city (JP: 都市の置き場と、段階の記録)."""
+
+    def __init__(self, name):
+        self.cfg = load_config(name)
+        self.name = name
+        self.work = os.path.join(paths.data_root(), "cities", name)
+        self.coverage = os.path.join(self.work, "coverage.json")
+        self.planner = os.path.join(self.work, "planner.html")
+        self.region = os.path.join(self.work, "region")
+        self.strip = os.path.join(self.work, "strip")
+        self.bldg_raw = os.path.join(self.work, "bldg_raw_" + self.raw_key())     # ZIP の URL・計画ごと(年度の更新・計画の変更で、古い GML を使い回さない)
+        self.bldg_strip = os.path.join(self.work, "bldg_strip")
+        self.lod2_map = os.path.join(self.work, "lod2_map.html")
+        self.lod2 = os.path.join(self.work, "lod2")
+        self.plan = os.path.join(PLANS, self.cfg["plan"])
+        self.picks = os.path.join(PLANS, name + "_lod2_picks.json")
+        self.adjust = os.path.join(PLANS, name + "_lod2_adjust.json")
+        self.library = os.path.join(paths.user_dir(), "terrain_library", name)
+
+    def raw_key(self):
+        """Return a short key of the building GML source: the ZIP URLs and the plan (JP: 建物の生の GML の置き場の鍵。ZIP の URL と計画)."""
+        urls = sorted(d["zip_url"] for d in self.cfg["datasets"] if d["bldg"])
+        return hashlib.sha256((json.dumps(urls) + file_hash(os.path.join(PLANS, self.cfg["plan"]))).encode("utf-8")).hexdigest()[:10]
+
+    def stamp_path(self, stage):
+        """Return the record file of a stage (JP: 段階の記録ファイル)."""
+        return os.path.join(self.work, ".stages", stage + ".json")
+
+    def stamp(self, stage):
+        """Return the record of a stage, or None (JP: 段階の記録。無ければ None)."""
+        try:
+            with open(self.stamp_path(stage), encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return None
+
+    def write_stamp(self, stage, digest, seconds):
+        """Record that a stage finished with the given input hash (JP: 段階の完了を、入力のハッシュつきで記録する)."""
+        os.makedirs(os.path.dirname(self.stamp_path(stage)), exist_ok=True)
+        with open(self.stamp_path(stage), "w", encoding="utf-8") as f:
+            # run = 実行ごとの識別子。下流の入力に入れる(入力が同じでも、上流を実行し直して出力が変われば、下流が古くなる)
+            json.dump({"hash": digest, "run": uuid.uuid4().hex[:12], "seconds": round(seconds, 1), "finished": time.strftime("%Y-%m-%dT%H:%M:%S%z")}, f, ensure_ascii=False)
+
+    def inputs(self, stage):
+        """Return the inputs (a JSON-able dict) that decide whether a stage is up to date (JP: 段階の入力。変わったら「古い」)."""
+        c = self.cfg
+        p = c["params"]
+        ds_dem = [{k: d[k] for k in ("name", "zip_url", "dem")} for d in c["datasets"]]
+        ds_bldg = [{k: d[k] for k in ("name", "zip_url", "bldg")} for d in c["datasets"]]
+        ds_lod2 = [d["zip_url"] for d in c["datasets"] if d["bldg"]]
+        plan = file_hash(self.plan)
+        up = lambda s: (self.stamp(s) or {}).get("run", "")    # noqa: E731
+        table = {
+            "coverage": {"datasets": [d["zip_url"] for d in c["datasets"]]},
+            "plan": {"coverage": up("coverage")},
+            "terrain": {"plan": plan, "datasets": ds_dem, "cell": p["dem_cell"]},
+            "strip": {"terrain": up("terrain"), "plan": plan, "mapping": p["mapping"], "zero": p["zero"], "sector": c["sector"]},
+            "bldg": {"strip": up("strip"), "plan": plan, "datasets": ds_bldg, "bldg": p["bldg"], "picks": file_hash(self.picks)},
+            "photo": {"strip": up("strip"), "photo": p["photo"]},
+            "lod2": {"bldg": up("bldg"), "picks": file_hash(self.picks), "adjust": file_hash(self.adjust), "lod2": p["lod2"], "zips": ds_lod2},
+            "install": {"strip": up("strip"), "bldg": up("bldg"), "photo": up("photo"), "lod2": up("lod2"), "sector": c["sector"]},
+        }
+        return table[stage]
+
+    def digest(self, stage):
+        """Return the input hash of a stage (JP: 段階の入力のハッシュ)."""
+        return hashlib.sha256(json.dumps(self.inputs(stage), sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
+
+    def outputs(self, stage):
+        """Return the files that a finished stage must have (JP: 済の段階が持っているはずの出力。無ければ「未」)."""
+        table = {
+            "coverage": [self.coverage], "terrain": [os.path.join(self.region, "meta.json")], "strip": [os.path.join(self.strip, "meta.json")],
+            "bldg": [self.bldg_raw, os.path.join(self.bldg_strip, "buildings.f32")], "photo": [os.path.join(self.strip, "photo.webp")],
+            "lod2": [os.path.join(self.lod2, "lod2.json")], "install": [os.path.join(self.library, "meta.json")],
+        }
+        return table.get(stage, [])
+
+    def state(self, stage):
+        """Return 'done' / 'stale' / 'todo' (JP: 済 / 古い(入力が変わった)/ 未。記録があっても、出力のファイルが無ければ「未」)."""
+        st = self.stamp(stage)
+        if st is None or any(not os.path.exists(p) for p in self.outputs(stage)):
+            return "todo"
+        return "done" if st["hash"] == self.digest(stage) else "stale"
+
+
+def file_hash(path):
+    """Return a short hash of a file, or '' when absent (JP: ファイルの短いハッシュ。無ければ空)."""
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()[:16]
+    except OSError:
+        return ""
+
+
+# --- 実行の道具 ---------------------------------------------------------------
+
+def run(cmd, cwd=None):
+    """Run a tool with the same Python, showing the command; stop on failure (JP: ツールを実行する。失敗したら止める)."""
+    full = [sys.executable, "-I"] + [str(c) for c in cmd]
+    shown = " ".join(shlex_quote(c) for c in [os.path.relpath(full[2], REPO) if os.path.isabs(full[2]) else full[2]] + full[3:])
+    print("\n$ python3 -I " + shown, flush=True)
+    t0 = time.time()
+    r = subprocess.run(full, cwd=cwd or REPO)
+    if r.returncode != 0:
+        raise CityError("失敗(終了コード %d): %s" % (r.returncode, os.path.basename(str(cmd[0]))))
+    print("  (%.0f 秒)" % (time.time() - t0), flush=True)
+
+
+def shlex_quote(s):
+    """Quote a shell word only when needed (JP: 必要なときだけ引用符をつける)."""
+    import shlex
+    return shlex.quote(str(s))
+
+
+def need(path, what, how):
+    """Require an upstream file; raise a helpful error (JP: 上流のファイルが無ければ、次にやることを示して止める)."""
+    if not os.path.exists(path):
+        raise CityError("%s が無い: %s\n  先に: %s" % (what, path, how))
+
+
+def tool(rel):
+    """Return the path of a tool under tools/ (JP: tools/ の下のツールの絶対パス)."""
+    return os.path.join(HERE, rel)
+
+
+def clear_output(c, path):
+    """Remove an output folder of this city before a re-run (only inside the work folder) (JP: 再実行の前に、この都市の出力を消す。作業フォルダの中だけ)."""
+    real = os.path.realpath(path)
+    if not real.startswith(os.path.realpath(c.work) + os.sep):
+        raise CityError("作業フォルダの外は消さない: %s" % path)
+    if os.path.isdir(real):
+        shutil.rmtree(real)
+
+
+def stage_wrapper(c, stage, fn, force):
+    """Run a stage unless it is up to date, and record it (JP: 入力が変わっていなければ飛ばす。実行したら記録する)."""
+    if not force and c.state(stage) == "done":
+        print("[%s] 最新(入力が変わっていない)。飛ばす(--force で再実行)" % stage)
+        return
+    print("[%s] 実行" % stage, flush=True)
+    t0 = time.time()
+    try:                                       # 実行の前に記録を消す(出力を消したあとで失敗しても、古い記録が「済」のまま残らない)
+        os.remove(c.stamp_path(stage))
+    except OSError:
+        pass
+    fn()
+    c.write_stamp(stage, c.digest(stage), time.time() - t0)
+    print("[%s] 完了(%.0f 秒)" % (stage, time.time() - t0), flush=True)
+
+
+# --- 段階 ---------------------------------------------------------------
+
+def zip_args(c, key="dem"):
+    """Return the `<名前>=<URL>` arguments of the datasets that provide `key` (JP: その種類のデータがある ZIP の `<名前>=<URL>`)."""
+    out = []
+    for d in c.cfg["datasets"]:
+        if (key == "dem" and d["dem"] != "none") or (key == "bldg" and d["bldg"]) or key == "all":
+            out.append("%s=%s" % (d["name"], d["zip_url"]))
+    return out
+
+
+def do_coverage(c, args):
+    """List the data coverage of the ZIPs (JP: ZIP の目次から、データの範囲を列挙する)."""
+    def go():
+        os.makedirs(c.work, exist_ok=True)
+        run([tool("plateau/cut_coverage.py"), c.coverage] + zip_args(c, "all"))
+    stage_wrapper(c, "coverage", go, args.force)
+
+
+def serve_map(html, name, args):
+    """Serve a map and save into plans/ until Ctrl-C (JP: 地図を配り、保存を plans/ へ直接書く)."""
+    import map_server
+    # ポートは、都市ごとに決まった番号(ブラウザの下書き localStorage は、origin = ポートごとに残るので、毎回変わると復元されない)。使用中なら、空いている所
+    port = getattr(args, "port", 0) or 20000 + int(hashlib.sha256(name.encode("utf-8")).hexdigest()[:6], 16) % 20000
+    try:
+        result = map_server.serve(html, name, port=port, open_browser=not getattr(args, "no_browser", False))
+    except OSError:
+        result = map_server.serve(html, name, port=0, open_browser=not getattr(args, "no_browser", False))
+    if result["reason"] == "abort":                                 # 「保存せずに中断」: 次の段階へ進めない(`plan && terrain` のような連続実行が止まる)
+        raise CityAborted("中断した(決めずに止めた)")
+    return result
+
+
+def do_plan(c, args):
+    """Make the planning map (the user decides the strip) (JP: 計画の地図を作る。切り出し範囲はユーザーが決める)."""
+    need(c.coverage, "データの範囲", "python3 tools/city.py %s coverage" % c.name)
+    cmd = [tool("plateau/cut_planner.py"), c.planner, "--land", c.name, "--sector", str(c.cfg["sector"]), "--coverage", c.coverage]
+    if os.path.exists(c.plan):
+        cmd += ["--plan", c.plan]
+    if c.cfg.get("landmarks"):
+        lm = os.path.join(c.work, "landmarks.json")
+        with open(lm, "w", encoding="utf-8") as f:
+            json.dump(c.cfg["landmarks"], f, ensure_ascii=False)
+        cmd += ["--landmarks", lm]
+    run(cmd)
+    if getattr(args, "no_serve", False):
+        print("\n地図: %s(ファイルとして開くと、保存はダウンロードになる。保存したファイルは %s へ置く)" % (c.planner, c.plan))
+        return
+    print("\nブラウザで、帯の位置・方位・長さを決める。「保存して終了」で、%s へ保存して止まる(続き: python3 tools/city.py %s terrain)。" % (c.plan, c.name))
+    print("決めずに止めるときは「保存せずに中断」(終了コード 2。保存したものは無い)。")
+    serve_map(c.planner, c.name, args)
+    if os.path.exists(c.plan):
+        print("計画: %s\n  次: python3 tools/city.py %s doctor(取得量の見積もり)→ terrain" % (c.plan, c.name))
+
+
+def do_terrain(c, args):
+    """Mosaic the terrain files that the plan's strip touches into a regional grid (JP: 計画の帯にかかる地形を、地域格子へまとめる)."""
+    need(c.plan, "切り出し計画", "python3 tools/city.py %s plan(地図で決めて保存し、%s へ置く)" % (c.name, c.plan))
+
+    def go():
+        clear_output(c, c.region)
+        os.makedirs(c.work, exist_ok=True)
+        cmd = [tool("plateau/dem_mosaic_multi.py"), c.plan, c.region] + zip_args(c, "dem") + ["--cell", str(c.cfg["params"]["dem_cell"]), "--force"]
+        for d in c.cfg["datasets"]:
+            if d["dem"] != "none":
+                cmd += ["--kind", "%s=%s" % (d["name"], d["dem"])]
+        run(cmd)
+    stage_wrapper(c, "terrain", go, args.force)
+
+
+def do_strip(c, args):
+    """Cut the strip out of the regional grid (JP: 地域格子から、帯を切り出す)."""
+    need(os.path.join(c.region, "meta.json"), "地域格子", "python3 tools/city.py %s terrain" % c.name)
+    p = c.cfg["params"]
+
+    def go():
+        clear_output(c, c.strip)
+        run([tool("plateau/strip_segments.py"), c.region, c.strip, "--plan", c.plan, "--mapping", p["mapping"], "--zero", str(p["zero"]),
+             "--sector", str(c.cfg["sector"]), "--force"])
+    stage_wrapper(c, "strip", go, args.force)
+
+
+def do_bldg(c, args):
+    """Fetch the building GMLs and turn them into boxes on the strip (JP: 建物の GML を取り、帯の上の箱にする)."""
+    need(os.path.join(c.strip, "meta.json"), "帯", "python3 tools/city.py %s strip" % c.name)
+    b = c.cfg["params"]["bldg"]
+
+    def go():
+        os.makedirs(c.bldg_raw, exist_ok=True)
+        for d in c.cfg["datasets"]:
+            if d["bldg"]:
+                run([tool("plateau/bldg_fetch.py"), "--plan", c.plan, d["zip_url"], c.bldg_raw, "--prefix", d["name"]])
+        clear_output(c, c.bldg_strip)
+        cmd = [tool("plateau/bldg_to_strip.py"), c.region, c.strip, c.bldg_raw, c.bldg_strip, "--max-spread", str(b["max_spread"]),
+               "--min-side", str(b["min_side"]), "--min-height", str(b["min_height"]), "--force"]
+        if b.get("allow_cut"):
+            cmd.append("--allow-cut")
+        if os.path.exists(c.picks):
+            cmd += ["--force-include", c.picks]
+        run(cmd)
+        for n in os.listdir(c.work):               # 古い鍵の生の GML(年度の更新・計画の変更の前のもの)を消す
+            if n.startswith("bldg_raw") and os.path.join(c.work, n) != c.bldg_raw:
+                clear_output(c, os.path.join(c.work, n))
+    stage_wrapper(c, "bldg", go, args.force)
+
+
+def do_photo(c, args):
+    """Fetch the GSI aerial tiles and bake them into the strip (JP: 航空写真のタイルを取り、帯へ焼き込む)."""
+    need(os.path.join(c.strip, "meta.json"), "帯", "python3 tools/city.py %s strip" % c.name)
+    ph = c.cfg["params"]["photo"]
+
+    def go():
+        run([tool("gsi/photo_fetch.py"), c.strip, c.region, "--zoom", str(ph["zoom"])])
+        run([tool("gsi/photo_bake.py"), c.strip, c.region, "--name", c.name, "--cell", str(ph["cell"]), "--zoom", str(ph["zoom"])])
+    stage_wrapper(c, "photo", go, args.force)
+
+
+def do_lod2_map(c, args):
+    """Make the map to pick the LOD2 buildings (the user picks) (JP: LOD2 の建物を選ぶ地図を作る。選定はユーザー)."""
+    need(os.path.join(c.bldg_strip, "meta.json"), "建物の表", "python3 tools/city.py %s bldg" % c.name)
+    need(c.bldg_raw, "建物の GML(計画・ZIP の変更で置き場の鍵が変わる)", "python3 tools/city.py %s bldg" % c.name)
+    run([tool("plateau/lod2_map.py"), c.bldg_raw, c.bldg_strip, c.lod2_map, "--land", c.name])
+    if getattr(args, "no_serve", False):
+        print("\n地図: %s(ファイルとして開くと、保存はダウンロードになる。保存したファイルは %s へ置く)" % (c.lod2_map, c.picks))
+        return
+    print("\nブラウザで、LOD2 の建物を選ぶ。「保存して終了」で、%s へ保存して止まる(続き: python3 tools/city.py %s bldg(足切りの例外を反映)→ lod2)。" % (c.picks, c.name))
+    print("決めずに止めるときは「保存せずに中断」(終了コード 2)。")
+    serve_map(c.lod2_map, c.name, args)
+
+
+def do_lod2(c, args):
+    """Convert the picked LOD2 buildings (JP: 選んだ LOD2 の建物を変換する)."""
+    if not os.path.exists(c.picks):
+        print("[lod2] 選定(%s)が無いので、LOD2 は作らない(LOD2 を使うなら: python3 tools/city.py %s lod2-map)" % (c.picks, c.name))
+        clear_output(c, c.lod2)                    # 以前の選定の LOD2 が残っていると、建物の表の行がずれたとき、install が古い LOD2 を入れる
+        try:
+            os.remove(c.stamp_path("lod2"))
+        except OSError:
+            pass
+        return
+    need(os.path.join(c.bldg_strip, "meta.json"), "建物の表", "python3 tools/city.py %s bldg" % c.name)
+    need(c.bldg_raw, "建物の GML(計画・ZIP の変更で置き場の鍵が変わる)", "python3 tools/city.py %s bldg" % c.name)
+    zips = ["%s=%s" % (d["name"], d["zip_url"]) for d in c.cfg["datasets"] if d["bldg"]]      # 建物の市ごとの ZIP(画像は、その建物の市の ZIP から読む)
+
+    def go():
+        clear_output(c, c.lod2)
+        cmd = [tool("plateau/lod2_to_strip.py"), c.region, c.strip, c.bldg_raw, c.bldg_strip, c.lod2, "--picks", c.picks,
+               "--max-texture", str(c.cfg["params"]["lod2"]["max_texture"]), "--skip-missing", "--force"]
+        for z in zips:
+            cmd += ["--zip", z]
+        if os.path.exists(c.adjust):
+            cmd += ["--adjust", c.adjust]
+        run(cmd)
+    stage_wrapper(c, "lod2", go, args.force)
+
+
+def refresh_slot(c):
+    """If the city is in the slots, put it again from the new library (JP: 枠にこの都市があれば、新しいライブラリから置き直す。meta.json の食い違いを防ぐ)."""
+    import city_slots
+    slot = os.path.join(paths.user_dir(), "terrain", c.name)
+    marker = os.path.join(slot, city_slots.MARKER)
+    if os.path.exists(marker):
+        with open(marker, encoding="utf-8") as f:
+            sector = json.load(f).get("sector")
+        try:
+            city_slots.cmd_use(c.name, sector)
+        except city_slots.SlotError as e:
+            raise CityError("ライブラリは更新したが、枠を置き直せなかった: %s" % e)
+    elif os.path.isdir(slot):
+        print("  注意: 枠に、旧い実フォルダ %s がある(ライブラリとは別。city_slots.py migrate --yes)" % slot)
+
+
+def do_install(c, args):
+    """Copy the result into the game library user://terrain_library/<city>/ (JP: 出来上がりを、ゲームのライブラリへ入れる)."""
+    need(os.path.join(c.strip, "meta.json"), "帯", "python3 tools/city.py %s strip" % c.name)
+    need(os.path.join(c.bldg_strip, "buildings.f32"), "建物の表", "python3 tools/city.py %s bldg" % c.name)
+
+    def go():
+        if os.path.isdir(c.library):
+            backup = c.library.rstrip("/") + ".bak-" + time.strftime("%Y%m%d%H%M%S")
+            shutil.move(c.library, backup)
+            print("  元のライブラリを退避: %s" % backup)
+        os.makedirs(c.library)
+        for f in ("meta.json", "meta_dev.json", "height.f32", "flags.u8", "photo.webp"):
+            src = os.path.join(c.strip, f)
+            if os.path.exists(src):
+                shutil.copy2(src, os.path.join(c.library, f))
+        for f in ("buildings.f32", "buildings.json"):
+            shutil.copy2(os.path.join(c.bldg_strip, f), os.path.join(c.library, f))
+        if os.path.isdir(c.lod2):
+            shutil.copytree(c.lod2, os.path.join(c.library, "lod2"))
+        print("  ライブラリへ入れた: %s" % c.library)
+    stage_wrapper(c, "install", go, args.force)
+    refresh_slot(c)
+    print("  ゲームで使うには: python3 tools/city_slots.py use %s --sector %d(ゲームを終了してから)" % (c.name, c.cfg["sector"]))
+
+
+# --- 検査・状態・調査 ---------------------------------------------------------------
+
+def do_check(c, args):
+    """Check the result: files, consistency of the strip and the buildings, credits (JP: 出来上がりの検査)."""
+    problems, ok = [], []
+
+    def expect(cond, msg):
+        (ok if cond else problems).append(msg)
+
+    lib = c.library
+    expect(os.path.isdir(lib), "ライブラリがある(%s)" % lib)
+    meta, bj = {}, {}
+    if os.path.isdir(lib):
+        for f in ("meta.json", "height.f32", "flags.u8", "buildings.f32", "buildings.json"):
+            expect(os.path.exists(os.path.join(lib, f)), "ファイル %s" % f)
+        try:
+            meta = json.load(open(os.path.join(lib, "meta.json"), encoding="utf-8"))
+            bj = json.load(open(os.path.join(lib, "buildings.json"), encoding="utf-8"))
+        except (OSError, ValueError) as e:
+            problems.append("meta.json / buildings.json を読めない: %s" % e)
+    if meta:
+        na, nt = meta.get("axial_cells", 0), meta.get("angle_cells", 0)
+        hp, fp = os.path.join(lib, "height.f32"), os.path.join(lib, "flags.u8")
+        expect(os.path.exists(hp) and os.path.getsize(hp) == na * nt * 4, "height.f32 の大きさ = %d x %d x 4" % (na, nt))
+        expect(os.path.exists(fp) and os.path.getsize(fp) == na * nt, "flags.u8 の大きさ = %d x %d" % (na, nt))
+        expect(meta.get("sector") == c.cfg["sector"], "meta の sector(%s)= 設定の sector(%s)" % (meta.get("sector"), c.cfg["sector"]))
+        bp = os.path.join(lib, "buildings.f32")
+        if os.path.exists(bp):
+            expect(os.path.getsize(bp) % 36 == 0 and os.path.getsize(bp) // 36 == bj.get("count"), "buildings.f32 の棟数 = buildings.json の count(%s)" % bj.get("count"))
+        for key in ("bearing_deg", "k_m", "zero_elevation_m"):
+            if key in bj or key in meta:
+                expect(key in bj and key in meta and abs(float(bj[key]) - float(meta[key])) < 1e-3, "建物と帯で %s が同じ" % key)
+        if "segments" not in meta:                         # 区間つきの帯の整合は、Godot の検査(terrain_buildings_check)が見る
+            expect(bj.get("strip_center_grid_m") == meta.get("strip_center_grid_m"), "建物と帯で strip_center_grid_m が同じ")
+        src = (meta.get("sources") or {}).get("plateau") or []
+        used = [d for d in c.cfg["datasets"] if d["dem"] != "none" or d["bldg"]]
+        expect(len(src) >= 1, "meta.json の sources.plateau に出典がある(%d 件。設定の datasets は %d 件)" % (len(src), len(used)))
+        cities = {e.get("city") for e in src}
+        for d in used:
+            expect(d["display"] in cities, "出典に %s(%s 年度)がある" % (d["display"], d["fiscal_year"]))
+        expect(bool((meta.get("sources") or {}).get("gsi_photo")) or not os.path.exists(os.path.join(lib, "photo.webp")), "写真があるなら、出典(sources.gsi_photo)がある")
+    # 枠(ゲームが読む方)がライブラリと食い違っていないか(リンク切れ・meta.json の古さ)
+    slot = os.path.join(paths.user_dir(), "terrain", c.name)
+    if os.path.isdir(slot) and os.path.isdir(lib):
+        broken = [f for f in os.listdir(lib) if f != "meta.json" and not os.path.exists(os.path.join(slot, f))]
+        expect(not broken, "枠のファイルがすべて読める(読めない: %s)" % broken)
+        try:
+            sm = json.load(open(os.path.join(slot, "meta.json"), encoding="utf-8"))
+            lm = json.load(open(os.path.join(lib, "meta.json"), encoding="utf-8"))
+            sm.pop("sector", None)
+            lm.pop("sector", None)
+            expect(sm == lm, "枠の meta.json が、ライブラリと同じ(sector だけ違ってよい。違えば city_slots.py use で置き直す)")
+        except (OSError, ValueError):
+            expect(False, "枠の meta.json を読める")
+    credits = os.path.join(REPO, "CREDITS.md")
+    text = open(credits, encoding="utf-8").read() if os.path.exists(credits) else ""
+    for d in c.cfg["datasets"]:
+        url = "https://www.geospatial.jp/ckan/dataset/plateau-%s-%s-%s" % (d["code"], d["romaji"], d["fiscal_year"])
+        expect(url in text, "CREDITS.md に %s(%s 年度)の行がある" % (d["display"], d["fiscal_year"]))
+    for m in ok:
+        print("  OK " + m)
+    for m in problems:
+        print("  NG " + m)
+    print("検査: %s(OK %d、NG %d)" % ("OK" if not problems else "NG", len(ok), len(problems)))
+    if problems:
+        raise CityError("検査に失敗した")
+
+
+def do_status(c, args):
+    """Show the state of every stage and what to do next (JP: 段階ごとの状態と、次にやること)."""
+    print("都市 %s(%s)  セクタ %d  置き場 %s" % (c.name, c.cfg["display"], c.cfg["sector"], c.work))
+    if c.cfg.get("legacy_pipeline"):
+        print("  注意: 旧い経路で作った都市(%s)。city.py では再生成できない(記録用の設定)" % c.cfg.get("note", ""))
+    print("  計画: %s %s" % (c.plan, "(ある)" if os.path.exists(c.plan) else "(まだ無い。plan で決める)"))
+    print("  LOD2 の選定: %s %s" % (c.picks, "(ある)" if os.path.exists(c.picks) else "(無い。使わないなら不要)"))
+    nxt = None
+    names = {"done": "済", "stale": "古い(入力が変わった)", "todo": "未"}
+    for s in STAGES:
+        if s == "plan":
+            st = "済(計画のファイルがある)" if os.path.exists(c.plan) else "未"
+            if not os.path.exists(c.plan) and nxt is None:
+                nxt = "plan(地図で範囲を決める)"
+        else:
+            raw = c.state(s)
+            st = names[raw]
+            if raw != "done" and nxt is None and not (s == "lod2" and not os.path.exists(c.picks)):
+                nxt = s
+        stamp = c.stamp(s)
+        print("  %-9s %s%s" % (s, st, "  (%s 秒)" % stamp["seconds"] if stamp else ""))
+    print("次にやること: %s" % (nxt or "(すべて最新。check で検査)"))
+
+
+def do_doctor(c, args):
+    """Inspect the ZIPs (table of contents + a few samples) and report formats, sizes, LOD2 (JP: ZIP を調べ、形式・量・LOD2 の有無を報告する)."""
+    import re
+    from remote_zip import open_zip
+    problems = 0
+    for d in c.cfg["datasets"]:
+        print("\n== %s(%s %s 年度)" % (d["name"], d["display"], d["fiscal_year"]))
+        zf = open_zip(d["zip_url"])
+        infos = zf.infolist()
+        dem = [i for i in infos if "/dem/" in i.filename and i.filename.endswith(".gml")]
+        std, lod3 = [i for i in dem if "lod3" not in i.filename], [i for i in dem if "lod3" in i.filename]
+
+        def digits(i):
+            m = re.search(r"/(\d+)_dem_", i.filename)
+            return len(m.group(1)) if m else 0
+        kinds = {}
+        for i in std:
+            kinds[digits(i)] = kinds.get(digits(i), 0) + 1
+        print("  地形: std %d ファイル(メッシュ桁数 %s。解凍後 %.1f GB)/ lod3 %d ファイル(解凍後 %.1f GB)" % (
+            len(std), kinds or "-", sum(i.file_size for i in std) / 1e9, len(lod3), sum(i.file_size for i in lod3) / 1e9))
+        want = d["dem"]
+        sel = {"std": std, "lod3": lod3, "any": dem, "none": []}[want]
+        if want != "none" and not sel:
+            print("  NG 設定の dem = %s のファイルが無い" % want)
+            problems += 1
+        if want == "lod3" or want == "any":
+            print("  注意: lod3 は巨大(1 ファイル 数百 MB〜)。本当に要るか確認する")
+        bad = [k for k in kinds if k not in (6, 8, 9)]
+        if bad:
+            print("  NG 未対応のメッシュ桁数 %s(dem_mosaic_multi.py の file_bounds を直す必要がある)" % bad)
+            problems += 1
+        bl = [i for i in infos if re.search(r"udx/bldg/\d{8}_bldg_\d+_op\.gml$", i.filename)]
+        app = {re.search(r"(\d{8})_bldg", i.filename).group(1) for i in infos if re.search(r"udx/bldg/\d{8}_bldg_\d+_appearance/", i.filename)}
+        print("  建物: %d ファイル(解凍後 %.1f GB)。LOD2 のテクスチャ(appearance)があるメッシュ: %d" % (len(bl), sum(i.file_size for i in bl) / 1e9, len(app)))
+        if bl:
+            n_s = max(1, min(len(bl), getattr(args, "samples", 2)))
+            ordered = sorted(bl, key=lambda i: i.filename)
+            pick = [ordered[int(k * len(ordered) / n_s)] for k in range(n_s)]              # 名前順に等間隔
+            tags = {"lod0RoofEdge": 0, "lod0FootPrint": 0, "lod1Solid": 0, "lod2Solid": 0, "measuredHeight": 0}
+            for i in pick:
+                text = zf.read(i.filename).decode("utf-8", "replace")
+                for t in tags:
+                    tags[t] += text.count("<bldg:" + t) + text.count("<" + t) if t.startswith("lod") else text.count(t)
+            print("  建物 GML の標本 %d ファイル: %s" % (len(pick), tags))
+            if tags["lod0RoofEdge"] == 0 and tags["lod0FootPrint"] == 0:
+                print("  NG lod0RoofEdge も lod0FootPrint も無い(bldg_to_strip.py は足跡を読めない。全棟が bad になる)")
+                problems += 1
+            elif tags["lod0RoofEdge"] == 0:
+                print("  注意: lod0RoofEdge が無く、lod0FootPrint(地面の足跡)で代える(bldg_to_strip.py が対応済み。屋根の縁と少し違う)")
+            if tags["lod2Solid"] == 0:
+                print("  注意: 標本に lod2Solid が無い(LOD2 の形状が無い、または標本の外にある。--samples N で標本を増やす)")
+    if os.path.exists(c.plan):
+        print("\n== 計画の帯にかかる地形ファイルの見積もり(dem_mosaic_multi.py --dry-run)")
+        cmd = [tool("plateau/dem_mosaic_multi.py"), c.plan, os.path.join(c.work, "_dry_run")] + zip_args(c, "dem") + ["--dry-run"]
+        for d in c.cfg["datasets"]:
+            if d["dem"] != "none":
+                cmd += ["--kind", "%s=%s" % (d["name"], d["dem"])]
+        run(cmd)
+    else:
+        print("\n(計画がまだ無いので、取得量の見積もりは、計画を作ってから doctor をもう一度)")
+    if problems:
+        raise CityError("doctor: 問題 %d 件" % problems)
+    print("\ndoctor: 問題なし")
+
+
+def do_all(c, args):
+    """Run every non-interactive stage in order (JP: 対話の無い段階を、順に回す)."""
+    if not os.path.exists(c.plan):
+        raise CityError("切り出し計画が無い: %s\n  python3 tools/city.py %s coverage → plan で、地図で範囲を決めて保存し、そこへ置く" % (c.plan, c.name))
+    do_coverage(c, args)
+    for fn in (do_terrain, do_strip, do_bldg, do_photo, do_lod2, do_install):
+        fn(c, args)
+    do_check(c, args)
+
+
+def do_catalog(argv):
+    """Build or list the nationwide PLATEAU index (JP: 全国の PLATEAU の索引を作る・一覧する)."""
+    ap = argparse.ArgumentParser(prog="city.py catalog", description="全国の PLATEAU の索引")
+    ap.add_argument("what", nargs="?", default="", help="build(索引を作る・更新)/ 検索語(一覧)/ 省略(全件)")
+    ap.add_argument("--all-years", action="store_true", help="build: 年度違いも全部(既定は、市ごとの最新の年度)")
+    ap.add_argument("--refresh", action="store_true", help="build: 取得済みも取り直す")
+    ap.add_argument("--procs", type=int, default=3)
+    ap.add_argument("--stats", action="store_true")
+    a = ap.parse_args(argv)
+    if a.what == "build":
+        try:
+            catalog.build(a.all_years, a.refresh, a.procs)
+        except ConnectionError as e:
+            raise CityError(str(e))
+        return
+    idx = catalog.load_index()
+    ds = idx.get("datasets", {})
+    if not ds:
+        raise CityError("索引が無い: python3 tools/city.py catalog build(約 3 分。ZIP の目次だけを読む)")
+    if a.stats:
+        ok = [e for e in ds.values() if e.get("ok")]
+        print("索引 %d 件(取得済み %d)、市区町村コード %d、作成 %s" % (len(ds), len(ok), len({e["code"] for e in ds.values()}), idx.get("built")))
+        print("地形(std)あり %d / LOD3 のみ %d / 地形なし %d、LOD2 のテクスチャあり %d" % (
+            sum(1 for e in ok if e["dem_std"]), sum(1 for e in ok if not e["dem_std"] and e["dem_lod3"]["files"]),
+            sum(1 for e in ok if not e["dem_std"] and not e["dem_lod3"]["files"]), sum(1 for e in ok if e["lod2"])))
+        return
+    n = 0
+    for e in sorted(ds.values(), key=lambda e: e["key"]):
+        if a.what in e["display"] or a.what in e["romaji"] or a.what in e["code"]:
+            n += 1
+            print("%s %-10s %d 年度 v%d  地形 %4d  建物 %4d  LOD2 %3d%s%s" % (
+                e["code"], e["display"], e["year"], e["version"], len(e.get("dem_std", [])), len(e.get("bldg", [])), len(e.get("lod2", [])),
+                "  LOD3 のみ" if e.get("ok") and not e["dem_std"] and e["dem_lod3"]["files"] else "", "" if e.get("ok") else "  (未取得)"))
+    print("(%d 件)" % n)
+
+
+def load_plan(c):
+    """Load the plan JSON of a city (JP: 計画の JSON を読む。無ければ、plan を案内して止める)."""
+    need(c.plan, "切り出し計画", "python3 tools/city.py %s plan(地図で範囲を決めて保存)" % c.name)
+    with open(c.plan, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def do_suggest(c, args):
+    """List the cities whose data touch the planned strip, from the nationwide index (JP: 計画の帯にデータがかかる都市を、索引から機械的に絞る)."""
+    plan = load_plan(c)
+    idx = catalog.load_index()
+    if not idx.get("datasets"):
+        raise CityError("索引が無い: 先に python3 tools/city.py catalog build(約 3 分。ZIP の目次だけを読む。1 回だけ)")
+    have = {d["code"] for d in c.cfg["datasets"]}
+    rows, cur = catalog.match(plan, idx, have)
+    print("計画の帯: 区間 %d、今の設定の都市の地形メッシュがかかる帯の割合: %.0f %%(メッシュの名前の位置による目安。海・市域の外の空白は分からない)" % (len(catalog.plan_segments(plan)), cur * 100))
+    print("  (市境のメッシュは、隣の市のデータにも入っているので、「新規下限」は、今の設定の市のメッシュの外にある分だけ = 下限)")
+    print("索引の作成日: %s(%d 件)\n" % (idx.get("built"), len(idx["datasets"])))
+    print("%-4s %-10s %-9s %6s %6s %5s %9s %7s %8s  %s" % ("状態", "都市", "年度(版)", "地形", "建物", "LOD2", "取得(圧縮)", "帯の%", "新規下限%", "注意"))
+    for r in rows:
+        print("%-4s %-10s %4d(v%d) %6d %6d %5d %7.2fGB %7.0f %8.0f  %s" % (
+            "設定" if r["have"] else "候補", r["display"], r["year"], r["version"], r["dem_files"], r["bldg_meshes"], r["lod2_meshes"],
+            r["dem_csize_gb"], r["covers"] * 100, r["gain"] * 100, "、".join(r["notes"])))
+    cands = [r for r in rows if not r["have"] and r["dem_files"] > 0 and r["covers"] >= 0.01]
+    if not rows:
+        print("帯にデータがかかる都市が、索引に無い(索引は、市ごとの最新年度だけ。年度違いは catalog build --all-years)")
+    if cands:
+        print("\n足す候補(その市の地形メッシュが、帯にかかる割合の大きい順):")
+        for r in cands:
+            print("  python3 tools/city.py %s add %s%s      # +%.0f %%" % (c.name, r["code"], "" if r["year"] == max(e["year"] for e in idx["datasets"].values() if e["code"] == r["code"]) else " --year %d" % r["year"], r["covers"] * 100))
+    elif rows:
+        print("\n足す候補は無い(帯にかかる地形のメッシュが、ほかの市に無い)")
+    if getattr(args, "add", False):
+        if not cands:
+            return
+        if not args.yes:
+            raise CityError("--add は、上の候補をすべて足す。確認のうえ --yes を付ける")
+        done_codes = set()
+        for r in cands:                                        # 同じ市区町村コードは、1 つだけ(索引に複数の年度があっても、先頭 = 帯にかかる割合が同じなら最新の年度)
+            if r["code"] in done_codes:
+                continue
+            done_codes.add(r["code"])
+            add_dataset(c, idx, r["code"], r["year"], None, True)
+
+
+def add_dataset(c, idx, code_or_kw, year=None, dem=None, bldg=True, pick=None):
+    """Append a dataset of the index to the city config (JP: 索引の項目を、都市の設定の datasets へ足す)."""
+    found = catalog.entry_for(idx, code_or_kw, year)
+    codes = sorted({e["code"] for e in found})
+    if not found:
+        raise CityError("索引に見つからない: %s(`python3 tools/city.py catalog %s` で探す。PLATEAU が無い市かもしれない)" % (code_or_kw, code_or_kw))
+    if len(codes) > 1 and pick is None:
+        print("複数の候補がある(コードで指定する、または --pick N):")
+        for i, e in enumerate(found, 1):
+            print("  %d. %s %s %d 年度" % (i, e["code"], e["display"], e["year"]))
+        raise CityError("候補を 1 つに絞る")
+    if pick is not None and not (1 <= pick <= len(found)):
+        raise CityError("--pick は 1〜%d" % len(found))
+    e = found[pick - 1] if pick else found[0]
+    with open(config_path(c.name), encoding="utf-8") as f:           # 毎回、設定のファイルを読み直す(`suggest --add` のループで足した分も数える)
+        raw = json.load(f)
+    if any(d["code"] == e["code"] for d in raw["datasets"]):
+        raise CityError("すでに設定にある: %s %s(年度を変えるなら、設定の fiscal_year・zip_url を手で直す)" % (e["code"], e["display"]))
+    name = re.sub(r"-(shi|machi|cho|mura|ku|gun)$", "", e["romaji"]).replace("-", "_")
+    name = re.sub(r"_+", "_", name).strip("_") or "city"
+    taken = {d["name"] for d in raw["datasets"]}
+    base, k = name, 2
+    while name in taken:
+        name, k = "%s_%d" % (base, k), k + 1
+    ds = {"name": name, "romaji": e["romaji"], "display": e["display"], "code": e["code"], "fiscal_year": e["year"], "zip_url": e["zip_url"],
+          "dem": dem or ("std" if e.get("dem_std") else "none"), "bldg": bool(bldg), "lod2": False}
+    raw["datasets"].append(ds)
+    with open(config_path(c.name), "w", encoding="utf-8") as f:
+        json.dump(raw, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+    print("足した: %s %s(%d 年度 v%d)→ %s の datasets(dem = %s)" % (e["code"], e["display"], e["year"], e["version"], config_path(c.name), ds["dem"]))
+    print("  ライセンス: %s で利用条件を確かめ、INQUIRY-LICENSE.md の表と CREDITS.md に行を足す(check が CREDITS.md を検査する)" % e.get("page", "データセットのページ"))
+    print("  次: python3 tools/city.py %s coverage(範囲を取り直す)→ terrain 以降" % c.name)
+
+
+def do_add(c, args):
+    """Add a neighbouring city to the config (JP: 隣の都市を、設定へ足す)."""
+    if not args.rest:
+        raise CityError("使い方: python3 tools/city.py %s add <検索語|コード> [--year Y] [--dem std|lod3|none] [--no-bldg] [--pick N]" % c.name)
+    idx = catalog.load_index()
+    if not idx.get("datasets"):
+        raise CityError("索引が無い: 先に python3 tools/city.py catalog build")
+    add_dataset(c, idx, args.rest[0], args.year, args.dem, not args.no_bldg, args.pick)
+
+
+def do_init(argv):
+    """Create a config skeleton for a new city from a PLATEAU dataset search (JP: PLATEAU を検索して、都市の設定の雛形を作る)."""
+    import re
+    ap = argparse.ArgumentParser(prog="city.py init", description="都市の設定の雛形を作る")
+    ap.add_argument("name", help="都市の名前(半角英数。例: hamamatsu)")
+    ap.add_argument("keyword", help="データセットの検索語(例: 浜松)")
+    ap.add_argument("--pick", type=int, help="候補の番号(1 起点)。無ければ、一覧を出すだけ")
+    ap.add_argument("--sector", type=int, default=4, choices=(0, 2, 4))
+    a = ap.parse_args(argv)
+    if not NAME_RE.match(a.name):                           # 識別子は、ネットワークを使う前に検査する
+        raise CityError("識別子(1 つ目)は、半角の英小文字で始まり、英小文字・数字・_ だけ(32 字まで)。例: okayama、hamamatsu、toyohashi2: %r" % a.name)
+    if os.path.exists(config_path(a.name)):
+        raise CityError("その識別子の設定がすでにある: %s(別の識別子にする。例: %s2)" % (config_path(a.name), a.name))
+    left = [p for p in (os.path.join(PLANS, a.name + "_cut_plan.json"), os.path.join(PLANS, a.name + "_lod2_picks.json"),
+                        os.path.join(PLANS, a.name + "_lod2_numbers.json"), os.path.join(PLANS, a.name + "_lod2_adjust.json"),
+                        os.path.join(paths.data_root(), "cities", a.name)) if os.path.exists(p)]
+    if left:                                                  # 設定を消して作り直すとき、前の計画・選定・作業フォルダを、黙って引き継がない
+        raise CityError("同じ識別子の、前の計画・選定・作業フォルダが残っている:\n  %s\n  別の識別子にするか、消す(または、残したいなら、設定ファイルだけを作り直さず、そのまま使う)" % "\n  ".join(left))
+    sys.path.insert(0, PLATEAU)
+    import find_dataset
+    res = find_dataset.search(a.keyword, 10)
+    cands = []
+    for p in res["results"]:
+        m = re.match(r"plateau-(\d{5})-([a-z\-]+)-(\d{4})$", p["name"])
+        zips = [(x.get("name") or "", x["url"]) for x in p["resources"] if x["url"].endswith(".zip") and "CityGML" in (x.get("name") or "")]
+        if m and zips:
+            cands.append((p, m, zips))
+    for i, (p, m, zips) in enumerate(cands, 1):
+        print("%d. %s  (%s)\n     %s" % (i, p["title"], p["name"], "\n     ".join("%s: %s" % z for z in zips)))
+    if a.pick is None:
+        print("\n候補を選んで、--pick N を付けて、もう一度実行する")
+        return
+    if not cands:
+        raise CityError("候補が無い(PLATEAU が無い市かもしれない): %s" % a.keyword)
+    if not (1 <= a.pick <= len(cands)):
+        raise CityError("--pick は 1〜%d" % len(cands))
+    p, m, zips = cands[a.pick - 1]
+    url = pick_zip(zips)
+    disp = catalog.display_name(p["title"])
+    cfg = {"name": a.name, "display": disp or a.name, "sector": a.sector,
+           "note": "city.py init で作った雛形(%s)。display・params を確かめる" % p["name"],
+           "datasets": [{"name": a.name, "romaji": m.group(2), "display": disp, "code": m.group(1),
+                         "fiscal_year": int(m.group(3)), "zip_url": url, "dem": "std", "bldg": True, "lod2": False}],
+           "plan": a.name + "_cut_plan.json", "params": json.loads(json.dumps(DEFAULT_PARAMS))}
+    path = config_path(a.name)
+    if os.path.exists(path):
+        raise CityError("設定がすでにある: %s" % path)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+    print("作った: %s\n次: python3 tools/city.py %s doctor" % (path, a.name))
+    print("  ライセンス: %s のデータセットページで、利用条件を確かめ、INQUIRY-LICENSE.md の表と CREDITS.md に行を足す" % p["name"])
+
+
+COMMANDS = {
+    "status": do_status, "doctor": do_doctor, "coverage": do_coverage, "plan": do_plan, "terrain": do_terrain, "strip": do_strip,
+    "bldg": do_bldg, "photo": do_photo, "lod2-map": do_lod2_map, "lod2": do_lod2, "install": do_install, "check": do_check, "all": do_all,
+    "suggest": do_suggest, "add": do_add,
+}
+
+
+QUICKSTART = """city.py の簡単な使い方(詳しくは --help と SPECS/city-pipeline.md)。例: 岡山市
+
+  順番: init(設定を作る)→ plan(地図で範囲を決める)→ 以降は機械的。迷ったら: python3 tools/city.py <識別子> status
+
+  python3 tools/city.py catalog build                 初回だけ: 全国の PLATEAU の索引(約 3 分)
+  python3 tools/city.py init okayama 岡山              設定を作る: init <識別子> <検索語>。候補の番号が出る
+  python3 tools/city.py init okayama 岡山 --pick 1     番号を選ぶ(tools/plateau/cities/okayama.json ができる)
+  python3 tools/city.py okayama doctor                事前検査(形式・量)
+  python3 tools/city.py okayama coverage              データの範囲
+  python3 tools/city.py okayama plan                  地図で帯を決める(「保存して終了」/「保存せずに中断」)
+  python3 tools/city.py okayama suggest               帯にかかる都市(隣の市)を探す → add 33202 で足す
+  python3 tools/city.py okayama all                   terrain → strip → bldg → photo → install → check
+  python3 tools/city_slots.py use okayama             ゲームの枠へ置く(ゲームを終了してから)
+
+  識別子 = 内部で使う名前(半角の英小文字で始まり、英小文字・数字・_ だけ)。検索語 = 日本語の市名(PLATEAU が無い市は 0 件)。
+"""
+
+
+def main(argv=None):
+    """Command line entry point (JP: コマンドラインの入口)."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv:
+        print(QUICKSTART)
+        return 0
+    if argv[0] in ("-h", "--help"):
+        print(__doc__)
+        return 0
+    try:
+        if argv[0] == "init":
+            do_init(argv[1:])
+            return 0
+        if argv[0] == "catalog":
+            do_catalog(argv[1:])
+            return 0
+        ap = argparse.ArgumentParser(prog="city.py", add_help=False)
+        ap.add_argument("name")
+        ap.add_argument("command", choices=sorted(COMMANDS))
+        ap.add_argument("rest", nargs="*", help="add: 検索語またはコード")
+        ap.add_argument("--year", type=int, help="add: 年度")
+        ap.add_argument("--dem", choices=("std", "lod3", "any", "none"), help="add: 地形の種類")
+        ap.add_argument("--no-bldg", action="store_true", help="add: 建物を取らない")
+        ap.add_argument("--pick", type=int, help="add: 候補の番号")
+        ap.add_argument("--add", action="store_true", help="suggest: 候補をすべて足す(--yes が要る)")
+        ap.add_argument("--yes", action="store_true", help="suggest --add の確認")
+        ap.add_argument("--force", action="store_true", help="入力が変わっていなくても再実行する")
+        ap.add_argument("--no-serve", action="store_true", help="plan / lod2-map: 地図を配らず、HTML を作るだけ")
+        ap.add_argument("--no-browser", action="store_true", help="plan / lod2-map: ブラウザを自動で開かない")
+        ap.add_argument("--port", type=int, default=0, help="plan / lod2-map: 配るポート(既定: 空いている所)")
+        ap.add_argument("--samples", type=int, default=2, help="doctor: 建物 GML の標本の数(名前順に等間隔。既定 2)")
+        args = ap.parse_args(argv)
+        COMMANDS[args.command](City(args.name), args)
+        return 0
+    except CityAborted as e:
+        print("中断: %s" % e, file=sys.stderr)
+        return 2
+    except CityError as e:
+        print("エラー: %s" % e, file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\n中断した(各段階は、続きから再開できる)", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    sys.exit(main())

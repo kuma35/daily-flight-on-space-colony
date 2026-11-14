@@ -6,16 +6,23 @@ JP: 複数の市(PLATEAU の配布 ZIP)の地形ファイル(udx/dem/*.gml)を�
   キャッシュ: ファイルごとに、10 m の格子へ足し込んだ結果(面積の重み・面積 × 高さ。小さな npz)を保存する。**生の GML は保存しない**。
     固定の格子(緯度 34.0°・経度 137.0° を原点とする絶対の格子。換算は緯度 34.75° の値で固定)で足し込むので、別の切り出し・別の地域格子でも再利用できる。
     ダウンロードは、ファイルごとに 1 回だけ(キャッシュがあれば、読まない。ZIP の中のファイルの CRC・大きさが同じときだけ有効)。中断しても、続きから再開できる。
-    置き場所: `~/work/daily-flight-on-space-colony-data/plateau/cache/dem/<市の名前>/<メンバー名>.npz`(git の外)。
+    置き場所: `<データ置き場>/cache/dem/<市の名前>/<メンバー名>.npz`(git の外。データ置き場は `paths.py`。環境変数 `FLIGHT_DATA`)。全国の格子のキャッシュは、名前に `.g<基準緯度>` を足す。
   負荷: 接続は、並列数(既定 3)だけ。各プロセスは、ファイルの間に待ち時間(既定 0.5 秒)を入れる。
   出力: `dem_mosaic.py` と同じ形式(`height.npy` `mask.npy` `water.npy` `meta.json` `preview.png`)。meta の `sources` に、市ごとのファイル数・出所。
     原点は、固定の格子の升に合わせる(原点 = 選んだファイルの範囲の南西の角を、升の単位に切り下げたもの)。
   メッシュコード: 豊橋市・豊川市 = `523712_dem_6697_op.gml`(2 次メッシュ 6 桁、または `_00` `_05` `_50` `_55` の 4 分割)、
-    湖西市 = `523704231_dem_6697_op.gml`(3 次メッシュ 8 桁 + 4 分割 1 桁。1 = 南西、2 = 南東、3 = 北西、4 = 北東)。
+    湖西市 = `523704231_dem_6697_op.gml`(3 次メッシュ 8 桁 + 4 分割 1 桁。1 = 南西、2 = 南東、3 = 北西、4 = 北東)、
+    浜松市 = `51377588_dem_6697_op.gml`(3 次メッシュ 8 桁。分割なし。2026-11-14 に対応)と、`513775894_dem_6697_lod3_op.gml`(9 桁・LOD3。解凍後 3.6 TB で使わない)。
+  地形の種類(`--dem-kind`): `std`(既定。ファイル名に `lod3` を含まないもの)、`lod3`(含むもの)、`any`(両方。重なる所は二重に足されるので、通常は使わない)。
+    市ごとに変えるなら、`--kind <市の名前>=<種類>`(何度でも)。
+  格子の原点・縮尺(2026-11-14 に汎用化): 西・南の都市でも動くよう、既定は、全国をおおう固定の格子(緯度 20.0°・経度 120.0° を原点)。
+    換算(m / 度)は、計画の中心の緯度を 0.25° 単位に丸めた緯度(基準緯度)の値で固定する(縮尺 1:1 の決定。丸めの誤差は 0.1 % 未満)。
+    **これまでの豊橋(基準緯度 34.75°・原点 34.0°/137.0°)のキャッシュは、そのまま使える**(選んだファイルがすべて原点の北東にあり、基準緯度が 34.75° のときだけ、旧い原点を使う)。
+    キャッシュには、原点・換算も記録する(合わないキャッシュは使わない)。
 
 使い方:
     python3 -I tools/plateau/dem_mosaic_multi.py <計画 JSON> <出力フォルダ> <市の名前>=<ZIP の URL> [<市の名前>=<ZIP の URL> ...] [--cell 10] [--procs 3] [--sleep 0.5]
-        [--cache <キャッシュのフォルダ>] [--pad-m 700] [--dry-run] [--force]
+        [--cache <キャッシュのフォルダ>] [--pad-m 700] [--dem-kind std|lod3|any] [--kind <市の名前>=<種類>] [--dry-run] [--force]
   --dry-run: 取得せず、選んだファイル数・サイズ・キャッシュ済みの数だけを出す。
 **出力先とキャッシュは、git の作業ツリーの外**。
 """
@@ -36,14 +43,54 @@ from dem_mosaic import mesh_bounds as mesh_bounds_2nd  # noqa: E402
 from dem_stats import read_triangles  # noqa: E402
 from dem_to_grid import (LICENSE_NOTE, _fill_holes, _tool_version, check_outside_git, meters_per_degree,  # noqa: E402
                          write_output)
+from paths import cache_dir as _cache_dir  # noqa: E402
 from remote_zip import open_zip  # noqa: E402
 
-LAT0, LON0 = 34.0, 137.0                       # 固定の格子の原点(度)
-M_LAT, M_LON = meters_per_degree(34.75)        # 固定の格子の換算(m / 度)
+# 旧い格子(豊橋の、2026-11-11 のキャッシュ)。選んだファイルがすべて原点の北東にあり、基準緯度が 34.75° のときだけ使う
+LEGACY_LAT0, LEGACY_LON0, LEGACY_REF_LAT = 34.0, 137.0, 34.75
+# 全国の格子の原点(度)。日本のどこでも、原点の北東になる
+GLOBAL_LAT0, GLOBAL_LON0 = 20.0, 120.0
+REF_LAT_STEP = 0.25
 R = 3000.0
 HALF_W = math.pi * R / 3 / 2
-DEFAULT_CACHE = os.path.expanduser("~/work/daily-flight-on-space-colony-data/plateau/cache/dem")
-NAME_3RD = re.compile(r"(?:^|/)(\d{8})(\d)_dem_\d+_op\.gml$")
+DEFAULT_CACHE = _cache_dir("dem")
+NAME_3RD = re.compile(r"(?:^|/)(\d{8})(\d)_dem_\d+(?:_lod\d)?(?:_op)?\.gml$")      # 9 桁(3 次メッシュ + 4 分割)。LOD3 の名前(`_lod3_op`)も、範囲は同じ
+NAME_3RD_FULL = re.compile(r"(?:^|/)(\d{8})_dem_\d+(?:_lod\d)?(?:_op)?\.gml$")       # 8 桁(3 次メッシュ。分割なし)
+
+
+class Lattice:
+    """The fixed lattice of the cache: origin (deg) and the conversion (m per degree) at a reference latitude.
+
+    JP: キャッシュの固定の格子。原点(度)と、基準緯度での換算(m / 度)。キャッシュに記録し、合わないものは使わない。
+    """
+
+    def __init__(self, lat0, lon0, ref_lat):
+        self.lat0, self.lon0, self.ref_lat = lat0, lon0, ref_lat
+        self.m_lat, self.m_lon = meters_per_degree(ref_lat)
+
+    @property
+    def tag(self):
+        """Cache file suffix ('' for the legacy lattice) (JP: キャッシュのファイル名の接尾辞。旧い格子は空)."""
+        return "" if (self.lat0, self.lon0, self.ref_lat) == (LEGACY_LAT0, LEGACY_LON0, LEGACY_REF_LAT) else ".g%.2f" % self.ref_lat
+
+    def key(self):
+        """Return the identity tuple (JP: 同じ格子かの比較用)."""
+        return (round(self.lat0, 6), round(self.lon0, 6), round(self.ref_lat, 6))
+
+
+def ref_latitude(plan):
+    """Return the reference latitude: the plan's centre latitude rounded to 0.25 degrees (JP: 基準緯度)."""
+    segs = plan.get("segments") or [{"center": plan["center"]}]
+    lat = sum(g["center"]["lat"] for g in segs) / len(segs)
+    return round(lat / REF_LAT_STEP) * REF_LAT_STEP
+
+
+def choose_lattice(plan, bounds):
+    """Choose the lattice for the chosen files (JP: 選んだファイルの範囲 bounds = [(lat_min, lon_min, lat_max, lon_max), ...] に合う格子)."""
+    ref = ref_latitude(plan)
+    if abs(ref - LEGACY_REF_LAT) < 1e-9 and bounds and min(b[0] for b in bounds) >= LEGACY_LAT0 and min(b[1] for b in bounds) >= LEGACY_LON0:
+        return Lattice(LEGACY_LAT0, LEGACY_LON0, LEGACY_REF_LAT)
+    return Lattice(GLOBAL_LAT0, GLOBAL_LON0, ref)
 
 
 def file_bounds(name):
@@ -51,6 +98,12 @@ def file_bounds(name):
     b = mesh_bounds_2nd(name)
     if b is not None:
         return b
+    m8 = NAME_3RD_FULL.search(name)
+    if m8:                                              # 8 桁(3 次メッシュ。分割なし)
+        code = m8.group(1)
+        lat = int(code[0:2]) / 1.5 + int(code[4]) * 5 / 60 + int(code[6]) * 30 / 3600
+        lon = 100.0 + int(code[2:4]) + int(code[5]) * 7.5 / 60 + int(code[7]) * 45 / 3600
+        return lat, lon, lat + 30 / 3600, lon + 45 / 3600
     m = NAME_3RD.search(name)
     if not m:
         return None
@@ -81,18 +134,22 @@ def in_strip(plan, lat, lon, pad):
     return False
 
 
-def cache_path(cache_dir, city, member):
-    """Return the cache file path of a member (JP: メンバーのキャッシュのパス)."""
-    return os.path.join(cache_dir, city, os.path.basename(member) + ".npz")
+def cache_path(cache_dir, city, member, lat=None):
+    """Return the cache file path of a member (JP: メンバーのキャッシュのパス。lat = 格子 Lattice。旧い格子は接尾辞なし)."""
+    tag = lat.tag if lat is not None else ""
+    return os.path.join(cache_dir, city, os.path.basename(member) + tag + ".npz")
 
 
-def cache_valid(path, info):
-    """Whether the cache file matches the member's CRC and size (JP: キャッシュが、メンバーの CRC・大きさと合うか)."""
+def cache_valid(path, info, lat):
+    """Whether the cache file matches the member's CRC, size, cell and lattice (JP: キャッシュが、メンバーの CRC・大きさ・格子と合うか。
+    原点・換算の記録が無い古いキャッシュは、旧い格子のものとみなす)."""
     if not os.path.exists(path):
         return False
     try:
         with np.load(path) as z:
-            return int(z["crc"]) == info["crc"] and int(z["size"]) == info["size"] and float(z["cell"]) == info["cell"]
+            key = (round(float(z["lat0"]), 6), round(float(z["lon0"]), 6), round(float(z["ref_lat"]), 6)) if "lat0" in z.files else (
+                LEGACY_LAT0, LEGACY_LON0, LEGACY_REF_LAT)
+            return int(z["crc"]) == info["crc"] and int(z["size"]) == info["size"] and float(z["cell"]) == info["cell"] and key == lat.key()
     except (OSError, ValueError, KeyError):
         return False
 
@@ -102,9 +159,9 @@ _ZIPS = {}
 
 def _worker(job):
     """Download one member, rasterize it onto the fixed lattice and save the cache (JP: 1 ファイルを取得・足し込み・保存)."""
-    city, url, member, info, cache_dir, sleep_s = job
-    path = cache_path(cache_dir, city, member)
-    if cache_valid(path, info):
+    city, url, member, info, cache_dir, sleep_s, lat = job
+    path = cache_path(cache_dir, city, member, lat)
+    if cache_valid(path, info, lat):
         return city, member, 0, 0.0, True
     zf = _ZIPS.get(url)
     if zf is None:
@@ -116,8 +173,8 @@ def _worker(job):
         w, h, r0, c0 = np.zeros((0, 0)), np.zeros((0, 0)), 0, 0
         n = 0
     else:
-        x = (tris[:, :, 1] - LON0) * M_LON
-        y = (tris[:, :, 0] - LAT0) * M_LAT
+        x = (tris[:, :, 1] - lat.lon0) * lat.m_lon
+        y = (tris[:, :, 0] - lat.lat0) * lat.m_lat
         hh = tris[:, :, 2]
         area = 0.5 * np.abs((x[:, 1] - x[:, 0]) * (y[:, 2] - y[:, 0]) - (x[:, 2] - x[:, 0]) * (y[:, 1] - y[:, 0]))
         cx, cy, ch = x.mean(1), y.mean(1), hh.mean(1)
@@ -135,21 +192,71 @@ def _worker(job):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp.npz"
     np.savez_compressed(tmp, w=w, h=h, r0=r0, c0=c0, crc=info["crc"], size=info["size"], cell=cell, triangles=n, skipped=skipped,
+                        lat0=lat.lat0, lon0=lat.lon0, ref_lat=lat.ref_lat,
                         url=url, member=member, fetched=datetime.datetime.now().astimezone().isoformat(timespec="seconds"))
     os.replace(tmp, path)
     time.sleep(sleep_s)
     return city, member, n, time.time() - t0, False
 
 
+def self_test():
+    """Check file names, the lattice choice and the cache validity on small data (JP: ファイル名・格子の選び方・キャッシュの有効判定を自己検査する)."""
+    import tempfile
+    # 8 桁(浜松 = 51377588。3 次メッシュ。30 秒 × 45 秒)
+    b = file_bounds("udx/dem/51377588_dem_6697_op.gml")
+    assert b is not None and abs((b[2] - b[0]) - 30 / 3600) < 1e-12 and abs((b[3] - b[1]) - 45 / 3600) < 1e-12, b
+    assert abs(b[0] - (51 / 1.5 + 7 * 5 / 60 + 8 * 30 / 3600)) < 1e-9 and abs(b[1] - (100 + 37 + 5 * 7.5 / 60 + 8 * 45 / 3600)) < 1e-9, b
+    assert 34.4 < b[0] < 34.9 and 137.5 < b[1] < 137.8, b                      # 浜松市の付近
+    assert file_bounds("udx/dem/523712_dem_6697_op.gml") is not None            # 6 桁(従来)
+    assert file_bounds("udx/dem/533966_dem_6697.gml") is not None               # `_op` の付かない名前(厚木市・宮代町など)
+    assert file_bounds("udx/dem/523903_dem_6697_00.gml") is not None            # `_op` の付かない 4 分割
+    assert file_bounds("udx/dem/53390278_dem_6697_lod2_op.gml") is not None     # 細かい地形(LOD2 の名前。厚木市)
+    assert file_bounds("udx/dem/523704231_dem_6697_op.gml") is not None         # 9 桁(従来)
+    assert file_bounds("udx/dem/523704231_dem_6697_lod3_op.gml") == file_bounds("udx/dem/523704231_dem_6697_op.gml")   # LOD3 の名前も、範囲は同じ(std か lod3 かは --dem-kind が名前で分ける)
+    # 格子: 基準緯度の丸め
+    plan_tyh = {"center": {"lat": 34.7628, "lon": 137.3877}}
+    assert abs(ref_latitude(plan_tyh) - 34.75) < 1e-9
+    plan_ksr = {"center": {"lat": 34.60, "lon": 133.77}}
+    assert abs(ref_latitude(plan_ksr) - 34.5) < 1e-9
+    # 旧い格子は、豊橋(すべて原点の北東・基準緯度 34.75°)だけ
+    assert choose_lattice(plan_tyh, [(34.7, 137.3, 34.8, 137.4)]).tag == ""
+    assert choose_lattice(plan_tyh, [(33.9, 137.3, 34.0, 137.4)]).tag != ""     # 原点の南にはみ出す → 全国の格子
+    assert choose_lattice(plan_ksr, [(34.5, 133.7, 34.6, 133.8)]).tag == ".g34.50"
+    g = choose_lattice(plan_ksr, [(34.5, 133.7, 34.6, 133.8)])
+    assert g.lat0 == GLOBAL_LAT0 and g.lon0 == GLOBAL_LON0
+    # 西・南でも、升の座標が正になる(倉敷 東経 133.7°)
+    assert (133.7 - g.lon0) * g.m_lon > 0 and (34.5 - g.lat0) * g.m_lat > 0
+    # キャッシュの有効判定: 記録の無い古いキャッシュは、旧い格子として扱う
+    d = tempfile.mkdtemp()
+    old = os.path.join(d, "a.npz")
+    np.savez_compressed(old, crc=1, size=2, cell=10.0)
+    info = {"crc": 1, "size": 2, "cell": 10.0}
+    legacy, glob = Lattice(LEGACY_LAT0, LEGACY_LON0, LEGACY_REF_LAT), Lattice(GLOBAL_LAT0, GLOBAL_LON0, 34.75)
+    assert cache_valid(old, info, legacy) and not cache_valid(old, info, glob)
+    new = os.path.join(d, "b.npz")
+    np.savez_compressed(new, crc=1, size=2, cell=10.0, lat0=GLOBAL_LAT0, lon0=GLOBAL_LON0, ref_lat=34.75)
+    assert cache_valid(new, info, glob) and not cache_valid(new, info, legacy)
+    assert not cache_valid(new, {"crc": 9, "size": 2, "cell": 10.0}, glob)
+    assert cache_path("/c", "x", "udx/dem/a.gml", legacy) == "/c/x/a.gml.npz" and cache_path("/c", "x", "udx/dem/a.gml", glob) == "/c/x/a.gml.g34.75.npz"
+    print("自己検査 OK")
+
+
 def main():
     """Command line entry point."""
     argv = sys.argv[1:]
-    opts = {"--cell": "10", "--procs": "3", "--sleep": "0.5", "--cache": DEFAULT_CACHE, "--pad-m": "700"}
+    if argv == ["--self-test"]:
+        return self_test()
+    opts = {"--cell": "10", "--procs": "3", "--sleep": "0.5", "--cache": DEFAULT_CACHE, "--pad-m": "700", "--dem-kind": "std"}
     flags = {"--dry-run": False, "--force": False}
+    kinds = {}
     pos = []
     i = 0
     while i < len(argv):
-        if argv[i] in opts:
+        if argv[i] == "--kind":
+            k, _, v = argv[i + 1].partition("=")
+            kinds[k] = v
+            i += 2
+        elif argv[i] in opts:
             opts[argv[i]] = argv[i + 1]
             i += 2
         elif argv[i] in flags:
@@ -174,24 +281,38 @@ def main():
     if os.path.exists(out_dir) and os.listdir(out_dir) and not flags["--force"] and not flags["--dry-run"]:
         sys.exit("出力先が空でない: %s (上書きするなら --force)" % out_dir)
     # --- 選ぶファイル ---
-    jobs, chosen = [], {}
+    picked, chosen = [], {}
+    ref = ref_latitude(plan)
+    m_lat_ref, m_lon_ref = meters_per_degree(ref)
     for city, url in sources.items():
+        kind = kinds.get(city, opts["--dem-kind"])
+        if kind not in ("std", "lod3", "any"):
+            sys.exit("--dem-kind は std / lod3 / any: %s" % kind)
         zf = open_zip(url)
         n_all = 0
         for info in zf.infolist():
             if "/dem/" not in info.filename or not info.filename.endswith(".gml"):
                 continue
+            is_lod3 = re.search(r"_lod\d", os.path.basename(info.filename)) is not None        # 細かい地形(LOD2・LOD3 の名前)。std には入れない
+            if (kind == "std" and is_lod3) or (kind == "lod3" and not is_lod3):
+                continue
             n_all += 1
             b = file_bounds(info.filename)
             if b is None:
                 continue
-            half_diag = 0.5 * math.hypot((b[2] - b[0]) * M_LAT, (b[3] - b[1]) * M_LON)
+            half_diag = 0.5 * math.hypot((b[2] - b[0]) * m_lat_ref, (b[3] - b[1]) * m_lon_ref)
             if in_strip(plan, (b[0] + b[2]) / 2, (b[1] + b[3]) / 2, pad + half_diag):
                 meta = {"crc": info.CRC, "size": info.file_size, "csize": info.compress_size, "cell": cell}
                 chosen.setdefault(city, []).append((info.filename, b, meta))
-                jobs.append((city, url, info.filename, meta, cache_dir, sleep_s))
-        print("%s: 地形ファイル %d 個のうち、帯にかかる %d 個" % (city, n_all, len(chosen.get(city, []))), flush=True)
-    todo = [j for j in jobs if not cache_valid(cache_path(cache_dir, j[0], j[2]), j[3])]
+                picked.append((city, url, info.filename, meta))
+        print("%s: 地形ファイル(種類 %s)%d 個のうち、帯にかかる %d 個" % (city, kind, n_all, len(chosen.get(city, []))), flush=True)
+    if not picked:
+        sys.exit("帯にかかる地形ファイルが 1 つも無い(地形の種類・計画の位置・ZIP を確認する)")
+    lattice = choose_lattice(plan, [b for v in chosen.values() for _, b, _ in v])
+    print("格子: 原点 緯度 %.1f°・経度 %.1f°、基準緯度 %.2f°(%.2f m/度・%.2f m/度)%s" % (
+        lattice.lat0, lattice.lon0, lattice.ref_lat, lattice.m_lat, lattice.m_lon, "(旧い格子。これまでのキャッシュを使う)" if lattice.tag == "" else ""), flush=True)
+    jobs = [(c, u, m, meta, cache_dir, sleep_s, lattice) for c, u, m, meta in picked]
+    todo = [j for j in jobs if not cache_valid(cache_path(cache_dir, j[0], j[2], lattice), j[3], lattice)]
     csz = sum(j[3]["csize"] for j in todo) / 1e9
     usz = sum(j[3]["size"] for j in todo) / 1e9
     print("選んだファイル %d 個(キャッシュ済み %d、取得する %d 個。圧縮 %.2f GB・解凍後 %.1f GB)。見積もり: ダウンロード %.0f 秒 + 解析 %.0f 秒(1 プロセス。並列 %d で割る)" % (
@@ -213,10 +334,10 @@ def main():
     lon_min = min(b[1] for v in chosen.values() for _, b, _ in v)
     lat_max = max(b[2] for v in chosen.values() for _, b, _ in v)
     lon_max = max(b[3] for v in chosen.values() for _, b, _ in v)
-    r_lo = int(math.floor((lat_min - LAT0) * M_LAT / cell))
-    c_lo = int(math.floor((lon_min - LON0) * M_LON / cell))
-    r_hi = int(math.ceil((lat_max - LAT0) * M_LAT / cell))
-    c_hi = int(math.ceil((lon_max - LON0) * M_LON / cell))
+    r_lo = int(math.floor((lat_min - lattice.lat0) * lattice.m_lat / cell))
+    c_lo = int(math.floor((lon_min - lattice.lon0) * lattice.m_lon / cell))
+    r_hi = int(math.ceil((lat_max - lattice.lat0) * lattice.m_lat / cell))
+    c_hi = int(math.ceil((lon_max - lattice.lon0) * lattice.m_lon / cell))
     rows, cols = r_hi - r_lo, c_hi - c_lo
     print("地域格子: 北緯 %.4f〜%.4f、東経 %.4f〜%.4f → %d x %d 升(%.0f m)" % (lat_min, lat_max, lon_min, lon_max, rows, cols, cell), flush=True)
     wsum = np.zeros((rows, cols))
@@ -224,7 +345,7 @@ def main():
     per_city, tri_total, skipped_total = {}, 0, 0
     for city, items in chosen.items():
         for member, b, meta in items:
-            with np.load(cache_path(cache_dir, city, member)) as z:
+            with np.load(cache_path(cache_dir, city, member, lattice)) as z:
                 w, h, r0, c0 = z["w"], z["h"], int(z["r0"]), int(z["c0"])
                 tri_total += int(z["triangles"])
                 skipped_total += int(z["skipped"])
@@ -244,15 +365,16 @@ def main():
     height = np.zeros((rows, cols))
     np.divide(hsum, wsum, out=height, where=mask)
     height, water, _, _ = _fill_holes(height, mask, cell, float("inf"))
-    origin_lat = LAT0 + r_lo * cell / M_LAT
-    origin_lon = LON0 + c_lo * cell / M_LON
+    origin_lat = lattice.lat0 + r_lo * cell / lattice.m_lat
+    origin_lon = lattice.lon0 + c_lo * cell / lattice.m_lon
     meta = {
-        "origin_lat_deg": origin_lat, "origin_lon_deg": origin_lon, "center_lat_deg": origin_lat + rows * cell / M_LAT / 2,
-        "cell_m": cell, "rows": rows, "cols": cols, "m_per_deg_lat": M_LAT, "m_per_deg_lon": M_LON,
+        "origin_lat_deg": origin_lat, "origin_lon_deg": origin_lon, "center_lat_deg": origin_lat + rows * cell / lattice.m_lat / 2,
+        "cell_m": cell, "rows": rows, "cols": cols, "m_per_deg_lat": lattice.m_lat, "m_per_deg_lon": lattice.m_lon,
+        "lattice": {"lat0": lattice.lat0, "lon0": lattice.lon0, "ref_lat": lattice.ref_lat},
         "extent_m": [cols * cell, rows * cell], "triangles": tri_total, "sources": per_city,
         "mask_true_fraction": float(mask.mean()), "h_min": float(height.min()), "h_max": float(height.max()),
-        "axes": "行 0 = 最も南、列 0 = 最も西。x = 東、y = 北。標高は m(元データの標高値のまま)。換算は固定(緯度 34.75° の値)",
-        "cell_semantics": "升 (r, c) = x in [c*cell, (c+1)*cell)、y in [r*cell, (r+1)*cell)。原点 = 固定の格子(緯度 34.0°・経度 137.0°、cell の整数倍)の升の角。"
+        "axes": "行 0 = 最も南、列 0 = 最も西。x = 東、y = 北。標高は m(元データの標高値のまま)。換算は固定(基準緯度 %.2f° の値)" % lattice.ref_lat,
+        "cell_semantics": "升 (r, c) = x in [c*cell, (c+1)*cell)、y in [r*cell, (r+1)*cell)。原点 = 固定の格子(緯度 %.1f°・経度 %.1f°、cell の整数倍)の升の角。" % (lattice.lat0, lattice.lon0) +
                           "値は、重心がその升に入った三角形の、水平に投影した面積による重みつき平均(ファイル・市をまたいで足し込む)",
         "fill": "mask=False の升: 最も近い実測の升の値で埋めた(複製)。湖の判定はしない(water.npy は全部 False)。",
         "plan": os.path.abspath(os.path.expanduser(pos[0])), "skipped_poslists": skipped_total,

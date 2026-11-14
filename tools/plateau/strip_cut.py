@@ -13,7 +13,7 @@ JP: 地域格子(`dem_mosaic.py` + `wtr_to_grid.py` の出力)から、コロニ
   高度 0 = 帯の中の最も下流の川の水面(1% 点。`--zero auto`)。地形がある範囲の外は、今の床のまま(h' = 0、covered = 0)。
 
 使い方:
-    python3 -I tools/plateau/strip_cut.py <地域格子のフォルダ> <出力フォルダ> [--bearing 69.5] [--k 0] [--sector 2] [--zero auto|auto:<パーセント>|<標高 m>] [--mapping plane|cylinder] [--plan <計画 JSON>] [--force]
+    python3 -I tools/plateau/strip_cut.py <地域格子のフォルダ> <出力フォルダ> [--bearing <度>] [--k 0] [--sector <0|2|4>] [--zero auto|auto:<パーセント>|<標高 m>] [--mapping plane|cylinder] [--plan <計画 JSON>] [--force]
     --plan: 切り出し計画(`cut_planner.py` の JSON。中心・方位・sector)。水部モデルが無い地域用(水なし)。--zero auto:60 = 帯の範囲の標高の 60% 点
     python3 -I tools/plateau/strip_cut.py --self-test
 
@@ -353,7 +353,7 @@ def main():
         sys.exit(1 if self_test() else 0)
     force = "--force" in argv
     argv = [a for a in argv if a != "--force"]
-    opts = {"--bearing": "69.5", "--k": "0", "--sector": "2", "--zero": "auto", "--cell": "10", "--plan": "", "--mapping": "plane"}
+    opts = {"--bearing": "", "--k": "0", "--sector": "", "--zero": "auto", "--cell": "10", "--plan": "", "--mapping": "plane"}
     pos = []
     i = 0
     while i < len(argv):
@@ -370,8 +370,11 @@ def main():
     if len(pos) < 2:
         sys.exit(__doc__)
     grid_dir, out_dir = os.path.expanduser(pos[0]).rstrip("/") + "/", os.path.expanduser(pos[1]).rstrip("/")
+    if not opts["--plan"] and (not opts["--bearing"] or not opts["--sector"]):       # 都市の固有値(奥多摩の 69.5°・セクタ 2)を、既定にしない(2026-11-14)
+        sys.exit("--plan を使わない経路(水部モデルつき。奥多摩で作った旧い経路)では、--bearing と --sector が必須。計画 JSON(--plan)があれば、そこから取る")
     try:
-        bearing, k_shift, sector, cell_out = float(opts["--bearing"]), float(opts["--k"]), int(opts["--sector"]), float(opts["--cell"])
+        bearing = float(opts["--bearing"] or 0.0)
+        k_shift, sector, cell_out = float(opts["--k"]), int(opts["--sector"] or 0), float(opts["--cell"])
     except ValueError as e:
         sys.exit("オプションの値が数値でない: %s" % e)
     terrain_mapping = opts["--mapping"]
@@ -383,7 +386,9 @@ def main():
             plan = json.load(f)
         bearing = float(plan["bearing_deg"])
         if "--sector" not in argv_raw:
-            sector = int(plan.get("sector", sector))
+            if "sector" not in plan:
+                sys.exit("計画 JSON に sector が無い(--sector で指定する)")
+            sector = int(plan["sector"])
         if abs(float(plan.get("length_m", LENGTH)) - LENGTH) > 1.0:
             print("注意: 計画の長さ %.0f m は 30 km ではない。帯は 30 km 全体を切り出す(計画の外は、地形がなければ、床のまま)" % plan["length_m"])
     if not (0 <= sector <= 5 and sector % 2 == 0):

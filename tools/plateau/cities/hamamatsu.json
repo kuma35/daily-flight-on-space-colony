@@ -1,0 +1,69 @@
+{
+ "name": "hamamatsu",
+ "display": "浜松市",
+ "sector": 4,
+ "note": "2026-11-14 に追加。地形は PLATEAU の 8 桁メッシュ(LOD1 相当。dem = std)。9 桁の LOD3(解凍後 3.6 TB)は使わない。建物の足跡は lod0FootPrint。LOD2 は、形状が一部(標本で約 1 %)にあり、テクスチャ付き(appearance)は無い(lod2: true は、LOD2 の ZIP の指定。テクスチャなしの動作は、浜松で確かめる)",
+ "datasets": [
+  {
+   "name": "hamamatsu",
+   "romaji": "hamamatsu-shi",
+   "display": "浜松市",
+   "code": "22130",
+   "fiscal_year": 2023,
+   "zip_url": "https://assets.cms.plateau.reearth.io/assets/f0/ed11d3-e112-4d83-bd6f-d5f41ef75c79/22130_hamamatsu-shi_city_2023_citygml_2_op.zip",
+   "dem": "std",
+   "bldg": true,
+   "lod2": true
+  }
+ ],
+ "plan": "hamamatsu_cut_plan.json",
+ "params": {
+  "mapping": "cylinder",
+  "zero": "auto:60",
+  "bldg": {
+   "max_spread": 15.0,
+   "min_side": 10.0,
+   "min_height": 12.0,
+   "allow_cut": true
+  },
+  "photo": {
+   "cell": 2,
+   "zoom": 16
+  },
+  "lod2": {
+   "max_texture": 1024
+  }
+ },
+ "landmarks": [
+  {
+   "name": "浜松駅付近(砂山町)",
+   "lat": 34.7019,
+   "lon": 137.734604
+  },
+  {
+   "name": "浜松城(元城町)",
+   "lat": 34.711349,
+   "lon": 137.726501
+  },
+  {
+   "name": "浜松基地の近く(西山町)",
+   "lat": 34.741135,
+   "lon": 137.688538
+  },
+  {
+   "name": "中田島砂丘(中田島町)",
+   "lat": 34.668755,
+   "lon": 137.741867
+  },
+  {
+   "name": "浜北(浜名区)",
+   "lat": 34.791546,
+   "lon": 137.783157
+  },
+  {
+   "name": "二俣町(天竜区)",
+   "lat": 34.864529,
+   "lon": 137.815796
+  }
+ ]
+}

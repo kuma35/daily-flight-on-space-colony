@@ -5,21 +5,25 @@ JP: ロボット・ビークルが登れない崖(描画メッシュの節(30 m)
 `--write` で、その 1 つを、開発用の屋外の開始位置(`user://dev.cfg` の `[outdoor_start]`。ロボットが立った状態で、屋外から始まる)にする。
 
 使い方:
-    python3 -I tools/plateau/find_cliffs.py <名前(kurashiki / okutama / toyohashi)> [--near-center] [--list 10] [--pick K] [--write] [--off]
+    python3 -I tools/plateau/find_cliffs.py <地形の名前(都市名)> [--near-center] [--list 10] [--pick K] [--write] [--off]
     python3 -I tools/plateau/find_cliffs.py --self-test
   --near-center: セクタの中心線(角度 0)に近い崖から(既定は、段差の大きい順)。--list N: N 件の表(既定 10)。
   --pick K: 表の K 番(1 起点)の崖(既定 1)。--write: dev.cfg の [outdoor_start] に書く(ほかの項目は消さない)。--off: [outdoor_start] を無効にする(enabled = false)。
 低い側のセルに立ち、崖(高い側)のほうを向く。立つ位置は、崖の手前 20 m(軸方向の崖)・同じ角度の列(角度方向の崖は、弧長 20 m)。
-dev.cfg の場所: `~/.local/share/godot/app_userdata/Daily Flight on Space Colony/dev.cfg`(リポジトリの外。個人の設定)。
+dev.cfg の場所: `<ユーザーデータ>/dev.cfg`(`paths.py`。既定 `~/.local/share/godot/app_userdata/Daily Flight on Space Colony`。環境変数 `FLIGHT_USERDATA`。リポジトリの外。個人の設定)。
 """
 import math
 import os
 import sys
 
+import json
+
 import numpy as np
 
-USER = os.path.expanduser("~/.local/share/godot/app_userdata/Daily Flight on Space Colony")
-SECTOR = {"kurashiki": 0, "okutama": 2, "toyohashi": 4}
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import paths  # noqa: E402
+
+USER = paths.user_dir()
 NODE_CELLS = 3                        # 描画メッシュの節の間隔(セル。terrain_step 3 = 30 m)
 CLIFF_RISE = 51.0                     # 30 m で 51 m = 傾き 1.7(約 60°)
 CELL = 10.0
@@ -31,7 +35,9 @@ def find(name):
 
     JP: 崖の一覧。(段差(30 m)、方向(0 = 軸方向、1 = 角度方向)、低い側の軸方向 m・角度度、高い側の同、低い側・高い側の高さ)。
     """
-    h = np.fromfile(os.path.join(USER, "terrain", name, "height.f32"), "<f4").reshape(3000, 314)
+    folder = paths.terrain_path(name)
+    meta = json.load(open(os.path.join(folder, "meta.json"), encoding="utf-8"))
+    h = np.fromfile(os.path.join(folder, "height.f32"), "<f4").reshape(meta["axial_cells"], meta["angle_cells"])
     out = []
     d_ax = h[NODE_CELLS:, :] - h[:-NODE_CELLS, :]
     for i, j in np.argwhere(np.abs(d_ax) > CLIFF_RISE):
@@ -150,9 +156,12 @@ def main():
         else:
             print("[outdoor_start] を無効にした: %s" % cfg_path)
         return
-    if not pos or pos[0] not in SECTOR:
+    if not pos:
         sys.exit(__doc__)
     name = pos[0]
+    if not os.path.exists(os.path.join(paths.terrain_path(name), "meta.json")):
+        sys.exit("地形が無い: %s(meta.json が無い)" % paths.terrain_path(name))
+    SECTOR = {name: int(json.load(open(os.path.join(paths.terrain_path(name), "meta.json"), encoding="utf-8"))["sector"])}
     cliffs = find(name)
     if not cliffs:
         sys.exit("崖が無い")

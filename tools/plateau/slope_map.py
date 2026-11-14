@@ -8,7 +8,7 @@ JP: 陸(帯)の中の、**斜面の建物**(フットプリント内の高さの
 Artifact などへ載せない(`lod2_map.py` と同じ)。
 
 使い方:
-    python3 -I tools/plateau/slope_map.py <建物 GML のフォルダ> <bldg_to_strip の出力> <出力の HTML> --land toyohashi --center-deg 240 [--min-spread 2]
+    python3 -I tools/plateau/slope_map.py <建物 GML のフォルダ> <bldg_to_strip の出力> <出力の HTML> --land <都市の名前> --center-deg <セクタ × 60。0 / 120 / 240> [--min-spread 2]
         [--strip <帯のフォルダ> --region <地域格子のフォルダ>]
   --strip と --region を付けると、地図に**3 つの切り出し片の範囲を、枠(片 0・片 1・片 2)で書き込む**(2026-11-10。ユーザー要望)。
   片 = 幅 `piece_width_m`(新しい帯は 3.14 km、古い帯は 3 km)× 南北 10 km(帯の meta.json の `pieces`)。床は、中心線から弧 ±1571 m = 幅 3.14 km まで使う。
@@ -102,7 +102,7 @@ function select(n) {
 def main():
     """Command line entry point."""
     argv = sys.argv[1:]
-    opts = {"--land": "toyohashi", "--center-deg": "240", "--min-spread": "2", "--strip": "", "--region": ""}
+    opts = {"--land": "", "--center-deg": "", "--min-spread": "2", "--strip": "", "--region": ""}
     pos = []
     i = 0
     while i < len(argv):
@@ -115,6 +115,8 @@ def main():
     if len(pos) != 3:
         sys.exit(__doc__)
     gml_dir, bs_dir, out = [os.path.expanduser(p).rstrip("/") for p in pos]
+    if not opts["--land"] or not opts["--center-deg"]:
+        sys.exit("--land(都市の名前)と --center-deg(セクタ × 60。0 / 120 / 240)は必須\n" + __doc__)
     land, center, min_spread = opts["--land"], float(opts["--center-deg"]), float(opts["--min-spread"])
     check_outside_git(os.path.dirname(os.path.abspath(out)))
     table = np.load(os.path.join(bs_dir, "buildings.npy"))

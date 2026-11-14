@@ -81,7 +81,9 @@ mkdir -p "${DEST}/game" "$UD"
 cp -r "${TARGETS[@]}" "${DEST}/game/"
 if [ "$WITH_TERRAIN" = "1" ]; then
 	mkdir -p "${UD}/terrain"
-	( cd "${USER_DATA}/terrain" && tar cf - --exclude='meta_dev.json' . ) | ( cd "${UD}/terrain" && tar xf - )
+	# JP: 枠(terrain/)の中身は、ライブラリへのシンボリックリンクのことがある(city_slots.py)。-h でリンクの先を実ファイルとして入れる(別の PC にはリンクの先が無い)。
+	# .from_library はこの PC の絶対パスを含むので除く(meta_dev.json と同じ理由)
+	( cd "${USER_DATA}/terrain" && tar chf - --exclude='meta_dev.json' --exclude='.from_library' . ) | ( cd "${UD}/terrain" && tar xf - )
 fi
 if [ "$WITH_GODOT" = "1" ]; then
 	mkdir -p "${DEST}/godot"

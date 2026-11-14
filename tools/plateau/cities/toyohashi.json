@@ -1,0 +1,81 @@
+{
+ "name": "toyohashi",
+ "display": "豊橋市(+ 湖西市・豊川市)",
+ "sector": 4,
+ "note": "2026-11-11 の multi 版(豊橋市 + 湖西市 + 豊川市)。コマンドの記録は meta.json の sources から復元(2026-11-14)。高度 0 は v1 と揃えて 25.9 m に固定した",
+ "datasets": [
+  {
+   "name": "toyohashi",
+   "romaji": "toyohashi-shi",
+   "display": "豊橋市",
+   "code": "23201",
+   "fiscal_year": 2024,
+   "zip_url": "https://assets.cms.plateau.reearth.io/assets/9b/bf5782-2bcd-46ae-8ba5-20830f0777c2/23201_toyohashi-shi_city_2024_citygml_2_op.zip",
+   "dem": "std",
+   "bldg": true,
+   "lod2": true
+  },
+  {
+   "name": "kosai",
+   "romaji": "kosai-shi",
+   "display": "湖西市",
+   "code": "22221",
+   "fiscal_year": 2023,
+   "zip_url": "https://assets.cms.plateau.reearth.io/assets/1d/94e107-dc5d-4f80-9bf4-00716a1e5d85/22221_kosai-shi_city_2023_citygml_2_op.zip",
+   "dem": "std",
+   "bldg": true,
+   "lod2": false
+  },
+  {
+   "name": "toyokawa",
+   "romaji": "toyokawa-shi",
+   "display": "豊川市",
+   "code": "23207",
+   "fiscal_year": 2022,
+   "zip_url": "https://assets.cms.plateau.reearth.io/assets/55/0a64e5-1b55-488c-af39-0f96b5d78eca/23207_toyokawa-shi_city_2022_citygml_4_op.zip",
+   "dem": "std",
+   "bldg": true,
+   "lod2": false
+  }
+ ],
+ "plan": "toyohashi_cut_plan.json",
+ "params": {
+  "mapping": "cylinder",
+  "zero": "25.890061187744138",
+  "bldg": {
+   "max_spread": 15.0,
+   "min_side": 10.0,
+   "min_height": 12.0,
+   "allow_cut": true
+  },
+  "photo": {
+   "cell": 2,
+   "zoom": 16
+  },
+  "lod2": {
+   "max_texture": 1024
+  }
+ },
+ "landmarks": [
+  {
+   "name": "豊橋駅",
+   "lat": 34.7629,
+   "lon": 137.3829
+  },
+  {
+   "name": "豊橋市瓦町",
+   "lat": 34.760494,
+   "lon": 137.409164
+  },
+  {
+   "name": "豊橋市豊清町",
+   "lat": 34.713001,
+   "lon": 137.470367
+  },
+  {
+   "name": "新所原駅(湖西市)",
+   "lat": 34.72302,
+   "lon": 137.48447
+  }
+ ]
+}

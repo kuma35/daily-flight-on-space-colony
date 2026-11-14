@@ -25,7 +25,7 @@ from remote_zip import open_zip  # noqa: E402
 
 HALF_WIDTH_M = math.pi * 3000.0 / 3 / 2          # JP: 帯の半幅(R=3000 m、60° の弧の半分)
 
-NAME = re.compile(r"(?:^|/)(\d{8})_bldg_\d+_op\.gml$")
+NAME = re.compile(r"(?:^|/)(\d{8})_bldg_\d+(?:_[a-z]+)?(?:_op)?\.gml$")      # `_op` の付かない名前、英字の接尾辞(`_psc_op`・`_aas_op`。静岡市・菊川市)もある
 
 
 def mesh3_bounds(code):

@@ -1,0 +1,37 @@
+{
+ "name": "kurashiki",
+ "display": "倉敷市",
+ "sector": 0,
+ "legacy_pipeline": true,
+ "note": "旧い経路(3 片の strip_pieces.py)で作った。city.py では再生成できない(データは移行ツールでライブラリへ入れる)。記録用",
+ "datasets": [
+  {
+   "name": "kurashiki",
+   "romaji": "kurashiki-shi",
+   "display": "倉敷市",
+   "code": "33202",
+   "fiscal_year": 2024,
+   "zip_url": "https://assets.cms.plateau.reearth.io/assets/02/12130c-8b20-4a9f-a686-77d18db6bac0/33202_kurashiki-shi_city_2024_citygml_1_op.zip",
+   "dem": "std",
+   "bldg": true,
+   "lod2": true
+  }
+ ],
+ "params": {
+  "mapping": "cylinder",
+  "zero": "auto:60",
+  "bldg": {
+   "max_spread": 15.0,
+   "min_side": 10.0,
+   "min_height": 12.0,
+   "allow_cut": true
+  },
+  "photo": {
+   "cell": 2,
+   "zoom": 16
+  },
+  "lod2": {
+   "max_texture": 1024
+  }
+ }
+}

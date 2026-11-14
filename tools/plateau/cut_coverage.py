@@ -34,7 +34,7 @@ def main():
         names = open_zip(url).namelist()
         cov[name] = {
             "url": url,
-            "bldg": sorted({m.group(1) for n in names for m in [re.search(r"udx/bldg/(\d{8})_bldg_\d+_op\.gml$", n)] if m}),
+            "bldg": sorted({m.group(1) for n in names for m in [re.search(r"udx/bldg/(\d{8})_bldg_\d+(?:_[a-z]+)?(?:_op)?\.gml$", n)] if m}),
             "lod2": sorted({m.group(1) for n in names for m in [re.search(r"udx/bldg/(\d{8})_bldg_\d+_appearance/", n)] if m}),
             "dem": sorted({m.group(1) for n in names for m in [re.search(r"udx/dem/(\d{6,9})_dem_", n)] if m}),
         }
