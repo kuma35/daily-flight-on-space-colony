@@ -49,7 +49,22 @@
   `meta.json` の `sources.gsi_photo`。`provenance.sqlite` に、焼き 3 件を追加
   (未コミット)。元の 6 m 版は、データ置き場の元の帯に残してある。
 
+**2026-11-14 追記(奥多摩の地形のずらし。未コミット)**: 青梅市へ
+の延長は、ユーザーが中止した(飯能市は PLATEAU が無く入れない)。
+奥多摩の地形を軸の始め側へ 11.01 km ずらし、東(x +4〜+15 km)を空
+けた(`tools/plateau/strip_shift.py`。`user://terrain/okutama` に
+配置済み。退避は
+`~/work/daily-flight-on-space-colony-data/backup/okutama_before_shift_20261114/`)。
+**空いた所に、独立した人工の地形を作る(ユーザー。後で)**。詳細は
+`terrain-design.md`・`pending-checks.md` の 2026-11-14。そのほか:
+`cut_planner.py` が旧い単一の帯の枠と `--plan` の初期の枠に対応、
+`public_meta.py` に青梅市、`INQUIRY-LICENSE.md` に青梅市の行、
+`terrain_check.gd` を `axial_shift_m` に対応、
+`terrain_render_check.gd` に環境変数 `TERRAIN_FRAMES`(読み込み中
+の画面を撮らないよう、待つフレーム数)。
+
 **次の作業**:
+0. 奥多摩の地形のずらしの実機確認(`pending-checks.md` の 2026-11-14 の「奥多摩の地形を軸の始め側へ」)。そのあと、空いた東側(x +4〜+15 km)の人工地形(ユーザー。後で)。
 1. 2 m の 3 地形の実機確認(奥多摩・豊橋。`pending-checks.md` の
    2026-11-14)。許容できなければ 6 m に戻せる(データ置き場の元の
    帯の `photo.webp`。手順は `terrain-godot.md` の D5)。

@@ -21,6 +21,7 @@ claude.ai の Artifact などへ載せない。HTML は、開いたブラウザ�
   coverage.json: {"<市の名前>": {"bldg": [3 次メッシュ(8 桁)], "lod2": [...], "dem": [2 次(6 桁)または 3 次(8・9 桁)メッシュ]}}(`cut_planner_coverage` で作る)
 """
 import glob
+import hashlib
 import json
 import math
 import os
@@ -144,7 +145,7 @@ map.on("click", e => {
 // ---- 提案の帯(区間は最大 3 つ。軸方向へ順に並べる) ----
 const MAXSEG = 3, SEGC = ["#f80", "#0bf", "#c0f"];
 const newSeg = () => Object.assign({}, D.start);
-let plan = {segs: [newSeg()], active: 0};
+let plan = {segs: D.initial_segs ? D.initial_segs.map(g => ({lat: g.lat, lon: g.lon, bearing: g.bearing, length: g.length})) : [newSeg()], active: 0};
 try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s && s.base === D.base && s.plan && Array.isArray(s.plan.segs) && s.plan.segs.length) plan = s.plan; } catch (e) {}
 const segLayer = L.layerGroup().addTo(map);
 const markers = [0, 1, 2].map(i => {
@@ -384,11 +385,30 @@ def main():
             cur_polys.append([[gm["origin_lat_deg"] + (ly + sa * hl * math.cos(bb) - sw * hw * math.sin(bb)) / gm["m_per_deg_lat"],
                                gm["origin_lon_deg"] + (lx + sa * hl * math.sin(bb) + sw * hw * math.cos(bb)) / gm["m_per_deg_lon"]]
                               for sa, sw in ((-1, -1), (-1, 1), (1, 1), (1, -1))])
+        if not sm.get("segments") and not sm.get("pieces") and sm.get("strip_center_grid_m") and "bearing_deg" in sm:
+            # 単一の帯(奥多摩の旧い形。向き・中心・長さが meta 直下にある)も、回転した長方形で出す
+            lx, ly = sm["strip_center_grid_m"]
+            bb = math.radians(sm["bearing_deg"])
+            hl, hw = sm["length_m"] / 2, WIDTH / 2
+            cur_polys.append([[gm["origin_lat_deg"] + (ly + sa * hl * math.cos(bb) - sw * hw * math.sin(bb)) / gm["m_per_deg_lat"],
+                               gm["origin_lon_deg"] + (lx + sa * hl * math.sin(bb) + sw * hw * math.cos(bb)) / gm["m_per_deg_lon"]]
+                              for sa, sw in ((-1, -1), (-1, 1), (1, 1), (1, -1))])
+            if not landmarks and not opts["--plan"]:   # 目印も計画も無いときは、いまの帯を提案の初期値にする
+                start = {"lat": gm["origin_lat_deg"] + ly / gm["m_per_deg_lat"], "lon": gm["origin_lon_deg"] + lx / gm["m_per_deg_lon"],
+                         "bearing": float(sm["bearing_deg"]), "length": 30000.0}
         for pc in sm.get("pieces", []):
             x1, y1 = pc["piece_east"], pc["y_top"]
             x0, y0 = x1 - sm["piece_width_m"], y1 - sm["piece_length_m"]
             current.append([[gm["origin_lat_deg"] + y0 / gm["m_per_deg_lat"], gm["origin_lon_deg"] + x0 / gm["m_per_deg_lon"]],
                             [gm["origin_lat_deg"] + y1 / gm["m_per_deg_lat"], gm["origin_lon_deg"] + x1 / gm["m_per_deg_lon"]]])
+    initial_segs, base = None, "v1"
+    if opts["--plan"]:                    # 計画 JSON を初期の枠にする(ブラウザに残った前回の編集より優先するため、base を変える)
+        raw = open(os.path.expanduser(opts["--plan"]), "rb").read()
+        pj = json.loads(raw.decode("utf-8"))
+        src = pj.get("segments") or [{"center": pj["center"], "bearing_deg": pj["bearing_deg"], "length_m": pj["length_m"]}]
+        initial_segs = [{"lat": g["center"]["lat"], "lon": g["center"]["lon"], "bearing": g["bearing_deg"], "length": g.get("length_m", 30000.0)} for g in src]
+        base = "plan-" + hashlib.md5(raw).hexdigest()[:8]
+        start = dict(initial_segs[0])
     dots = []
     if opts["--lod2-dots"]:
         for path in sorted(glob.glob(os.path.join(os.path.expanduser(opts["--lod2-dots"]), "*_bldg_*.gml"))):
@@ -401,7 +421,7 @@ def main():
     lons = [m["lon"] for m in landmarks] + [c[1] for c in cc] + [p[1] for r in current for p in r] + [p[1] for q in cur_polys for p in q]
     pad = 0.03
     data = {"land": land, "sector": int(opts["--sector"]), "width": WIDTH, "start": start, "coverage": coverage, "landmarks": landmarks, "current": current, "current_polys": cur_polys,
-            "lod2_dots": dots, "base": "v1", "bounds": [[min(lats) - pad, min(lons) - pad], [max(lats) + pad, max(lons) + pad]] if lats else [[34, 137], [35, 138]]}
+            "lod2_dots": dots, "base": base, "initial_segs": initial_segs, "bounds": [[min(lats) - pad, min(lons) - pad], [max(lats) + pad, max(lons) + pad]] if lats else [[34, 137], [35, 138]]}
     page = PAGE.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/")).replace("__LAND__", land).replace("__SECTOR__", opts["--sector"])
     with open(out, "w", encoding="utf-8") as f:
         f.write(page)

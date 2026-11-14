@@ -187,12 +187,18 @@ func _test_user_data() -> void:
 		return
 	_expect("セル数が、meta.json と合う", field.heights.size(), field.axial_cells * field.angle_cells)
 	var c: float = field.center_deg()
-	var lake_alt: float = field.ground_altitude(c, 0.0)
-	var lake_flags: int = field.flags_at(c, 0.0)
-	print("  帯の中心(湖の重心): 地面の高さ %.1f m、flags %d(セクタ %d)" % [lake_alt, lake_flags, field.sector])
+	# 軸方向にずらした帯(`strip_shift.py`。meta の axial_shift_m)は、湖の重心が x = −ずらした量 に動く
+	var shift: float = float(field.meta.get("axial_shift_m", 0.0))
+	var lake_x: float = -shift
+	var lake_alt: float = field.ground_altitude(c, lake_x)
+	var lake_flags: int = field.flags_at(c, lake_x)
+	print("  湖の重心(軸方向 %.0f m): 地面の高さ %.1f m、flags %d(セクタ %d)" % [lake_x, lake_alt, lake_flags, field.sector])
 	_expect("湖の重心は、湖(flags に湖のビット)", lake_flags & Field.FLAG_LAKE, Field.FLAG_LAKE)
 	_expect("湖の水面は、高度 0 より上の台地(200〜400 m。ダム下流の川を高度 0 にした)", lake_alt > 200.0 and lake_alt < 400.0, true)
-	_expect("西の端(軸方向 -10 km)は、地形なし(0 m)", field.ground_altitude(c, -10000.0), 0.0)
+	# 地形のない側: 始め側へずらしていれば(shift > 0)終わり側の +10 km、ずらしていなければ元のとおり始め側の −10 km
+	# (終わり側へずらした帯(shift < 0)は、この検査では使わない。必要になったら足す)
+	var empty_x: float = 10000.0 if shift > 0.0 else -10000.0
+	_expect("地形のない側(軸方向 %.0f km)は、地形なし(0 m)" % (empty_x / 1000.0), field.ground_altitude(c, empty_x), 0.0)
 	_expect("セクタの外は 0", field.ground_altitude(c + 45.0, 0.0), 0.0)
 
 

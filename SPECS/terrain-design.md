@@ -485,3 +485,57 @@ LOD2 は、手元の範囲で 482 棟あり、ほぼ全部が、駅の東 0.4〜
 - 計画の地図(`cut_planner.py`)は、3 区間に対応した(2026-11-11。区間の追加・削除、区間ごとの中心・方位・長さ、目印がどの区間の何 km か、保存は `segments` つきの JSON、旧い形の読み込みも可。**方位は、区間の終わりの赤い丸のドラッグでも変えられる**(0.5° 刻み)。区間は常に3つ分の入力欄(中心の緯度経度・方位・長さ・消す)が見え、選択中は枠と「選択中」で示す。「消す」は確認ダイアログつき。**区間どうしが重なったら、番号の大きい方を、2 つの中心を結ぶ線の反対向き(番号の小さい方から離れる向き)へ、重ならなくなるまで自動でずらす**(ユーザー指示 2026-11-11)。**目印は既定で無し**(豊橋固有だったため。`--landmarks toyohashi` か JSON で初期値にでき、画面で「目印を足す(地図をクリック)」「消す」、計画の JSON にも保存・読み込み)。ブラウザの自動操作で動作を確認。**ユーザーの画面での確認待ち**)。
 - 未: ゲームでの確認、写真の焼き直しの実地確認。
 - 既知(critic 2026-11-11): 複数の `--plan` を並べて使えるのは `strip_segments.py` だけ。`bldg_fetch.py --plan` と `dem_mosaic_multi.py` は計画 1 つ(区間つき 1 ファイルなら可)。区間が地理的に重なると、建物は横が最も近い側にだけ置かれる。`cut_planner.py` の現在の枠・`lod2_map.py`・`slope_map.py` のツールチップは区間に未対応。
+
+## 奥多摩の地形を軸の始め側へずらす(2026-11-14。ユーザー決定。青梅への延長は中止)
+
+**経緯**: 奥多摩の帯を青梅市まで延ばす案(計画ツールの試作。
+`cut_planner.py` に旧い単一の帯の枠と `--plan` の初期の枠を足し
+た。青梅 2025 年度の範囲も
+`cut_coverage.py` で列挙した)は、**「さほどの効果が得られない」
+としてユーザーが中止**。飯能市は PLATEAU が無く入れない(
+2026-11-14 に確認。G空間情報センターに無い)。
+青梅市のライセンスは、他の 5 市と同じ(出典のみ。
+`INQUIRY-LICENSE.md` の表に追記済み。`public_meta.py` の市名の表
+にも `ome-shi`)。データは取り込んでいない。
+
+**決定**: 奥多摩の地形は元のまま、**陸の中の位置を、軸の始め(x −
+15 km = 西のエンド)側へ 11.01 km ずらす**。地形は軸方向 −3.99〜
++15 km だった(西の 11 km は床のまま)ので、
+ずらすと **−15〜+4 km** に収まり、**東(終わり側)の +4〜+15 km が、
+床のまま大きく空く**。この空いた部分には、**完全に独立した人工的
+な地形を、後で作る**(ユーザー)。
+
+**実施**: 地形の写像は軸方向に不変なので、再計算せずにずらした。
+新ツール `tools/plateau/strip_shift.py`(`--to-start`。自己検査
+`--self-test`)が、高さ・フラグ・写真・プレビューの列、建物の
+`a_m`、
+meta の `strip_center_grid_m`(軸に沿って +11010 m。建物の
+`buildings.json` も同じ値に)を直す。建物は 357 棟すべて、ずらし
+たあとも地形のある升の上。
+```sh
+P=~/work/daily-flight-on-space-colony-data/plateau
+python3 -I tools/plateau/strip_shift.py $P/okutama_strip_lake_2m $P/okutama_strip_lake_2m_shift --to-start \
+  --bldg $P/okutama_bldg_strip_lake $P/okutama_bldg_strip_lake_shift
+```
+- 配置: `user://terrain/okutama/` の `height.f32`・`flags.u8`・
+  `photo.webp`・`buildings.f32`・`buildings.json`・`meta.json`(
+  `strip_center_grid_m`・`axial_shift_m`・`stats`・`shift_note`
+  だけ書き換え。`sources` などは残した)。
+  **元のデータの退避:
+  `~/work/daily-flight-on-space-colony-data/backup/okutama_before_shift_20261114/`
+  **(戻すときは、これを `user://terrain/okutama/` へコピー)。
+- 写真は、ずらしたあと WebP で再保存した(品質 90。元の焼きは
+  `photo_bake.py` の既定の品質 80 で、非可逆の圧縮を重ねたので、
+  わずかに劣化する(画素の差は平均 1.6、最大 135)。ファイルは 3.8
+  → 5.3 MB(約 +40 %)。元の写真は、
+  `okutama_strip_lake_2m/photo.webp` が無傷で残っている)。
+- 検査: `terrain_check.gd` は、meta の `axial_shift_m` を読んで、
+  湖の重心の位置(x = −ずらした量)と「地形のない側」を合わせた(ず
+  らす前の位置を前提にしていた)。`terrain_buildings_check`・
+  `terrain_walk_check`・`credits_check` OK。
+- 副作用: 地形の東の端(旧 +15 km の端)が、陸の中ほど(x +4 km)で
+  切れる(切れ目の先は床)。切れ目の見た目は、人工的な地形を作ると
+  きに整える。
+- 次(後で): +4〜+15 km の人工地形。奥多摩の湖(奥多摩湖)は x −11
+  km 付近。F-16 の既定の出現位置や、`dev.cfg` の開始位置が奥多摩
+  の座標を指していれば、ずれる(ユーザーの設定)。

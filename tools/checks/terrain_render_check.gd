@@ -10,7 +10,7 @@ const DEV_CFG := "user://dev_terrain_check.cfg"    # 利用者の dev.cfg は触
 var SHOTS := [
 	# [ラベル, 角度(度), 軸方向(m), 高度(m), 向き]
 	["谷の入口を東へ", 105.0, -6000.0, 900.0, 1],
-	["湖の上空", 120.0, -1500.0, 1400.0, 1],
+	["湖の上空(奥多摩の地形を軸の始め側へ 11 km ずらしたあとの位置)", 120.0, -12500.0, 1400.0, 1],
 	["帯の端(壁)へ", 120.0, 11000.0, 900.0, 1],
 	["地形の外(隣の陸。いまは倉敷の上)", 0.0, 0.0, 600.0, 1],
 	["端の壁(+x 端を、軸の近くから正面に。緑・茶・灰の帯)", 120.0, 0.0, 2600.0, 1],
@@ -18,12 +18,16 @@ var SHOTS := [
 	["セクタの縁(-30°側)", 93.0, -2000.0, 300.0, 1],
 ]
 
+# JP: 撮るまでに待つフレーム数。読み込み中の画面(進捗バー)が出ているうちは撮れないので、環境変数 TERRAIN_FRAMES で延ばせる(既定 20)
+var _shot_frame := 20
 var _frames := 0
 var _index := 0
 var _scene: Node
 
 
 func _initialize() -> void:
+	if OS.get_environment("TERRAIN_FRAMES") != "":
+		_shot_frame = int(OS.get_environment("TERRAIN_FRAMES"))
 	var any := false
 	for n in ["okutama", "kurashiki", "toyohashi"]:
 		any = any or FileAccess.file_exists("user://terrain/%s/meta.json" % n)
@@ -88,14 +92,14 @@ func _start_shot() -> void:
 
 func _physics_process(_delta: float) -> bool:
 	_frames += 1
-	if _frames == 20 and _scene != null:
+	if _frames == _shot_frame and _scene != null:
 		var image: Image = root.get_texture().get_image()
 		var path := "user://terrain_render_%d.png" % _index
 		image.save_png(path)
 		print("保存(%s): %s" % [SHOTS[_index][0], ProjectSettings.globalize_path(path)])
 		_scene.queue_free()
 		_scene = null
-	elif _frames == 22:
+	elif _frames == _shot_frame + 2:
 		_index += 1
 		if _index >= SHOTS.size():
 			_finish()

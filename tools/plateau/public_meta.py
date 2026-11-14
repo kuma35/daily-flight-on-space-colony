@@ -20,7 +20,7 @@ DEV_SEGMENT_KEYS = ("center_lat_lon",)
 # JP: PLATEAU の配布 ZIP のファイル名 `<自治体コード>_<ローマ字>_<city|pref>_<年度>_...` から、都市名(日本語)を引く表
 CITY_NAMES = {
     "kurashiki-shi": "倉敷市", "okutama-machi": "奥多摩町", "toyohashi-shi": "豊橋市",
-    "kosai-shi": "湖西市", "toyokawa-shi": "豊川市",
+    "kosai-shi": "湖西市", "toyokawa-shi": "豊川市", "ome-shi": "青梅市",
 }
 DATASET_URL = "https://www.geospatial.jp/ckan/dataset/plateau-%s-%s-%s"          # 自治体コード・ローマ字(ハイフン)・年度
 _ZIP_RE = re.compile(r"/(\d{5})_([a-z\-]+)_(?:city|pref)_(\d{4})_")
