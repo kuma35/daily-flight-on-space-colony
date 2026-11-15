@@ -16,8 +16,8 @@ JP: 陸(帯。幅 3.14 km × 長さ 30 km)を、航空写真の地図の上で�
 claude.ai の Artifact などへ載せない。HTML は、開いたブラウザが、Leaflet(cdnjs)と地理院タイルを読み込む。
 
 使い方:
-    python3 -I tools/plateau/cut_planner.py <出力の HTML> --land <都市の名前> --sector <0|2|4> --coverage <coverage.json> [--strip <帯のフォルダ> --region <地域格子のフォルダ>]
-        [--lod2-dots <建物 GML のフォルダ>] [--landmarks <JSON>] [--plan <計画 JSON>]
+    python3 -I tools/plateau/cut_planner.py <出力の HTML> --land <都市の名前> [--sector <0|2|4>] --coverage <coverage.json> [--strip <帯のフォルダ> --region <地域格子のフォルダ>]
+        [--lod2-dots <建物 GML のフォルダ>] [--landmarks <JSON>] [--plan <計画 JSON>] [--lod2-scan <lod2_scan.py の結果 JSON>]
   coverage.json: {"<市の名前>": {"bldg": [3 次メッシュ(8 桁)], "lod2": [...], "dem": [2 次(6 桁)または 3 次(8・9 桁)メッシュ]}}(`cut_planner_coverage` で作る)
 """
 import glob
@@ -66,6 +66,8 @@ PAGE = """<!doctype html>
  td,th{border-bottom:1px solid #8883;padding:2px 4px;text-align:left}
  .ok{color:#080}.ng{color:#c00;font-weight:bold}
  .note{font-size:12px;opacity:.75}
+ code{background:#8882;padding:0 4px;border-radius:3px;user-select:all;font-size:12px}      /* クリックで全体が選択される(コピーしやすい) */
+ details{margin:6px 0}
  .lab{background:#fffd;border:1px solid #333;border-radius:3px;padding:0 3px;font:bold 12px sans-serif;color:#000;white-space:nowrap}
  fieldset{margin:6px 0;padding:4px 8px;border:1px solid #8884}
  legend{font-size:12px}
@@ -83,6 +85,10 @@ PAGE = """<!doctype html>
   <input id="file" type="file" accept=".json,application/json" hidden>
  </fieldset>
  <div id="stats"></div>
+ <fieldset><legend>LOD2(形状だけの LOD2 も。GML を読んで調べる)</legend>
+  <button id="scan" style="display:none" title="いまの帯にかかる建物の GML を取得して(初回は数分)、LOD2 の建物の位置を地図に出す。帯を動かしたら、もう一度">この帯の LOD2 を調べる</button>
+  <div id="scanmsg" class="note">ボタンは、<code>city.py __LAND__ plan</code> で配っているときだけ出る。単独では <code>python3 tools/city.py __LAND__ lod2-scan</code>(保存済みの計画)→ この地図を開き直す。</div>
+ </fieldset>
  <fieldset><legend>目印の、帯の中の位置(軸方向は始めから。横は右 = スピンワード側が +)</legend><table id="lm"></table>
   <button id="addlm">目印を足す(地図をクリック)</button><span id="lmhint" class="note"></span></fieldset>
  <fieldset><legend>表示</legend>
@@ -91,6 +97,18 @@ PAGE = """<!doctype html>
   <label><input type="checkbox" id="vL2" checked> LOD2 のメッシュ / 建物</label>
   <label><input type="checkbox" id="vD"> 地形(DEM)のメッシュ</label>
  </fieldset>
+ <details><summary><b>隣の市のデータを足すには</b>(帯が市境をまたぐとき)</summary>
+  <div class="note">
+   1. 帯を置いて、「保存して終了」(サーバーが止まる)。<br>
+   2. 端末で、帯にデータがかかる都市と、地形の被覆の表を出す:<br>
+   <code>python3 tools/city.py __LAND__ suggest</code><br>
+   3. 足したい市を、コード(5 桁)か名前で足す(例: 倉敷市 = 33202):<br>
+   <code>python3 tools/city.py __LAND__ add 33202</code><br>
+   4. 範囲を取り直して、もう一度、この地図を開く(足した市の範囲が出る):<br>
+   <code>python3 tools/city.py __LAND__ coverage</code> → <code>python3 tools/city.py __LAND__ plan</code><br>
+   (索引は、初回だけ <code>python3 tools/city.py catalog build</code>。約 3 分。PLATEAU が無い市は、候補に出ない。)
+  </div>
+ </details>
  <div class="note">地図: 地理院タイル。データの範囲: 3D都市モデル(PLATEAU。国土交通省)の配布 ZIP の目次から。</div>
 </div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js"></script>
@@ -307,6 +325,36 @@ function saveJson(name, obj) {     // 配信中(map_server.py)なら plans/ へ�
     window._lastSave.then(ok => { if (ok) stop("saved", "保存して終了した。サーバーを止めた。このタブを閉じてよい。"); });
   };
 })();
+// ---- LOD2 の建物の位置(形状だけの LOD2 も。GML を読んで調べた結果。`city.py lod2-scan` の結果、または、このボタン)----
+const scanLayer = L.layerGroup().addTo(layers.vL2);
+function planSegs() { return plan.segs.map(s => ({center: {lat: s.lat, lon: s.lon}, bearing_deg: s.bearing, length_m: s.length})); }
+function drawScan(r) {
+  scanLayer.clearLayers();
+  (r.lod2 || []).forEach(p => L.circleMarker([p[0], p[1]], {radius: 3, color: p[2] ? "#f0f" : "#888", weight: 1, fillOpacity: .8}).addTo(scanLayer));
+  const same = JSON.stringify(r.segments) === JSON.stringify(planSegs());
+  document.getElementById("scanmsg").textContent = "LOD2 の建物 " + r.n_lod2 + " 棟(帯の中 " + r.n_lod2_in_strip + " 棟。灰色 = 帯の外)/ 調べた建物 " + r.n_bldg + " 棟・GML " + r.files + " ファイル(" + (r.created || "").slice(0, 16) + ")" + (same ? "" : "。※ 前の帯の結果。帯を動かしたので、調べ直す");
+}
+if (D.lod2_scan) drawScan(D.lod2_scan);
+(function () {
+  const sb = document.getElementById("scan");
+  if (!sb || !window.SCAN_ENDPOINT) return;
+  sb.style.display = "";
+  const msg = t => { document.getElementById("scanmsg").textContent = t; };
+  const post = (path, body) => fetch(window.SCAN_ENDPOINT + path, {method: "POST", headers: {"Content-Type": "application/json", "X-Save-Token": window.SAVE_TOKEN || ""}, body: JSON.stringify(body)})
+    .then(r => r.json().then(j => ({ok: r.ok, status: r.status, j})));
+  sb.onclick = () => {
+    sb.disabled = true;
+    post("/start", {segments: planSegs()}).then(({ok, status, j}) => {
+      if (!ok && status !== 409) { msg("調べられない: " + (j.error || status)); sb.disabled = false; return; }
+      const poll = () => post("/status", {}).then(({j}) => {
+        if (j.running) { msg("調べている… " + (j.msg || "")); setTimeout(poll, 1500); return; }
+        sb.disabled = false;
+        if (j.error) msg("失敗: " + j.error); else if (j.result) drawScan(j.result);
+      }).catch(e => { msg("通信エラー: " + e); sb.disabled = false; });
+      poll();
+    }).catch(e => { msg("通信エラー: " + e); sb.disabled = false; });
+  };
+})();
 document.getElementById("save").onclick = () => {
   const tot = plan.segs.reduce((t, s) => t + s.length, 0);
   if (tot > 30000) { alert("区間の長さの合計が 30 km を超えている"); return; }
@@ -336,7 +384,7 @@ refresh();
 def main():
     """Command line entry point."""
     argv = sys.argv[1:]
-    opts = {"--land": "", "--sector": "", "--coverage": "", "--strip": "", "--region": "", "--lod2-dots": "", "--landmarks": "", "--plan": ""}
+    opts = {"--land": "", "--sector": "", "--coverage": "", "--strip": "", "--region": "", "--lod2-dots": "", "--landmarks": "", "--plan": "", "--lod2-scan": ""}
     pos = []
     i = 0
     while i < len(argv):
@@ -346,10 +394,10 @@ def main():
         else:
             pos.append(argv[i])
             i += 1
-    if len(pos) != 1 or not opts["--coverage"] or not opts["--land"] or not opts["--sector"]:
-        sys.exit("--land(都市の名前)・--sector(陸のセクタ 0 / 2 / 4)・--coverage は必須\n" + __doc__)
-    if opts["--sector"] not in ("0", "2", "4"):
-        sys.exit("--sector は 0 / 2 / 4(陸のセクタ)")
+    if len(pos) != 1 or not opts["--coverage"] or not opts["--land"]:
+        sys.exit("--land(都市の名前)・--coverage は必須(--sector は任意)\n" + __doc__)
+    if opts["--sector"] and opts["--sector"] not in ("0", "2", "4"):       # セクタは、あとから割り当てる(city.py assign)ので、省略できる
+        sys.exit("--sector は 0 / 2 / 4(陸のセクタ)。省略可")
     out = os.path.expanduser(pos[0])
     check_outside_git(os.path.dirname(os.path.abspath(out)))
     land = opts["--land"]
@@ -421,6 +469,10 @@ def main():
             x0, y0 = x1 - sm["piece_width_m"], y1 - sm["piece_length_m"]
             current.append([[gm["origin_lat_deg"] + y0 / gm["m_per_deg_lat"], gm["origin_lon_deg"] + x0 / gm["m_per_deg_lon"]],
                             [gm["origin_lat_deg"] + y1 / gm["m_per_deg_lat"], gm["origin_lon_deg"] + x1 / gm["m_per_deg_lon"]]])
+    lod2_scan = None
+    if opts["--lod2-scan"] and os.path.exists(os.path.expanduser(opts["--lod2-scan"])):        # `city.py lod2-scan` の結果(LOD2 の建物の位置)。あれば、地図に出す
+        with open(os.path.expanduser(opts["--lod2-scan"]), encoding="utf-8") as f:
+            lod2_scan = json.load(f)
     initial_segs, base = None, "v1"
     if opts["--plan"]:                    # 計画 JSON を初期の枠にする(ブラウザに残った前回の編集より優先するため、base を変える)
         raw = open(os.path.expanduser(opts["--plan"]), "rb").read()
@@ -440,9 +492,9 @@ def main():
     lats = [m["lat"] for m in landmarks] + [c[0] for c in cc] + [p[0] for r in current for p in r] + [p[0] for q in cur_polys for p in q]
     lons = [m["lon"] for m in landmarks] + [c[1] for c in cc] + [p[1] for r in current for p in r] + [p[1] for q in cur_polys for p in q]
     pad = 0.03
-    data = {"land": land, "sector": int(opts["--sector"]), "width": WIDTH, "start": start, "coverage": coverage, "landmarks": landmarks, "current": current, "current_polys": cur_polys,
-            "lod2_dots": dots, "base": base, "initial_segs": initial_segs, "bounds": [[min(lats) - pad, min(lons) - pad], [max(lats) + pad, max(lons) + pad]] if lats else [[34, 137], [35, 138]]}
-    page = PAGE.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/")).replace("__LAND__", land).replace("__SECTOR__", opts["--sector"])
+    data = {"land": land, "sector": int(opts["--sector"]) if opts["--sector"] else None, "width": WIDTH, "start": start, "coverage": coverage, "landmarks": landmarks, "current": current, "current_polys": cur_polys,
+            "lod2_dots": dots, "base": base, "initial_segs": initial_segs, "lod2_scan": lod2_scan, "bounds": [[min(lats) - pad, min(lons) - pad], [max(lats) + pad, max(lons) + pad]] if lats else [[34, 137], [35, 138]]}
+    page = PAGE.replace("__DATA__", json.dumps(data, ensure_ascii=False).replace("</", "<\\/")).replace("__LAND__", land).replace("__SECTOR__", opts["--sector"] or "未割り当て")
     with open(out, "w", encoding="utf-8") as f:
         f.write(page)
     print("計画ツール: 目印 %d、いまの切り出し %d 片、LOD2 の点 %d、提案の帯: 方位 %.0f°、中心 %.4f, %.4f → %s" % (len(landmarks), len(current), len(dots), start["bearing"], start["lat"], start["lon"], out))

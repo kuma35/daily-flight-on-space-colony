@@ -31,12 +31,31 @@ def allowed_names(city):
     return {"%s_cut_plan.json" % city, "%s_lod2_picks.json" % city}
 
 
-def make_handler(html_text, city, plans_dir, token=None):
-    """Build the request handler class (JP: 要求の処理の class を作る。token = 起動ごとの合言葉)."""
+def make_handler(html_text, city, plans_dir, token=None, scan=None):
+    """Build the request handler class (JP: 要求の処理の class を作る。token = 起動ごとの合言葉。scan = 帯の LOD2 を調べる関数)。
+
+    scan(plan, progress) -> result dict(`lod2_scan.scan` を、都市の設定でくるんだもの。None ならボタンを出さない)。
+    """
     ok_names = allowed_names(city)
     token = token or secrets.token_hex(16)
+    scan_state = {"running": False, "done": 0, "total": 0, "msg": "", "result": None, "error": None}
+    scan_lock = threading.Lock()
     state = {"reason": None, "saved": []}                 # 止まった理由(abort = 保存せずに中断 / saved = 保存して終了 / None = Ctrl-C)と、この間に保存したファイル
-    page = html_text.replace("</head>", '<script>window.SAVE_ENDPOINT = "/save"; window.SAVE_TOKEN = "%s";</script></head>' % token, 1)
+    extra = ' window.SCAN_ENDPOINT = "/lod2scan";' if scan else ""
+    page = html_text.replace("</head>", '<script>window.SAVE_ENDPOINT = "/save"; window.SAVE_TOKEN = "%s";%s</script></head>' % (token, extra), 1)
+
+    def run_scan(plan):
+        """Run the scan in a thread and keep its progress (JP: 調べる処理を別のスレッドで走らせ、進みを記録する)."""
+        def progress(done, total, msg):
+            with scan_lock:
+                scan_state.update(done=done, total=total, msg=msg)
+        try:
+            result = scan(plan, progress)
+            with scan_lock:
+                scan_state.update(running=False, result=result, error=None, msg="完了")
+        except BaseException as e:                              # noqa: BLE001  失敗は、画面に出す(サーバーは止めない)
+            with scan_lock:
+                scan_state.update(running=False, result=None, error="%s: %s" % (type(e).__name__, e))
 
     class Handler(http.server.BaseHTTPRequestHandler):
         """Serve the page and accept saves (JP: ページを配り、保存を受ける)."""
@@ -84,6 +103,30 @@ def make_handler(html_text, city, plans_dir, token=None):
 
         def do_POST(self):
             """Save a JSON file into plans/, or stop the server (JP: JSON を plans/ へ保存する。/quit でサーバーを止める)."""
+            if self.path in ("/lod2scan/start", "/lod2scan/status"):
+                if not scan:
+                    return self._send(404, json.dumps({"error": "not found"}))
+                if not self._authorized():
+                    return None
+                n = int(self.headers.get("Content-Length") or 0)
+                if n > MAX_BYTES:
+                    return self._send(400, json.dumps({"error": "大きすぎる"}, ensure_ascii=False))
+                try:
+                    body = json.loads(self.rfile.read(n).decode("utf-8") or "{}")
+                except ValueError:
+                    body = {}
+                if self.path == "/lod2scan/status":
+                    with scan_lock:
+                        return self._send(200, json.dumps(scan_state, ensure_ascii=False))
+                segs = body.get("segments") if isinstance(body, dict) else None
+                if not (isinstance(segs, list) and segs and all(isinstance(g, dict) and isinstance(g.get("center"), dict) and "bearing_deg" in g for g in segs)):
+                    return self._send(400, json.dumps({"error": "計画の segments(中心・方位・長さ)が要る"}, ensure_ascii=False))
+                with scan_lock:
+                    if scan_state["running"]:
+                        return self._send(409, json.dumps({"error": "調べている最中(終わるまで待つ)"}, ensure_ascii=False))
+                    scan_state.update(running=True, done=0, total=0, msg="始める", result=None, error=None)
+                threading.Thread(target=run_scan, args=({"segments": segs},), daemon=True).start()
+                return self._send(200, json.dumps({"started": True}))
             if self.path == "/quit":
                 if not self._authorized():
                     return None
@@ -131,11 +174,11 @@ def make_handler(html_text, city, plans_dir, token=None):
     return Handler
 
 
-def serve(html_path, city, port=0, open_browser=True, plans_dir=PLANS):
+def serve(html_path, city, port=0, open_browser=True, plans_dir=PLANS, scan=None):
     """Serve the page until a button or Ctrl-C; return {"reason": "saved" / "abort" / None (Ctrl-C), "saved": [files]} (JP: ボタンか Ctrl-C まで配る。止まった理由と、保存したファイルを返す)."""
     with open(html_path, encoding="utf-8") as f:
         text = f.read()
-    handler = make_handler(text, city, plans_dir)
+    handler = make_handler(text, city, plans_dir, scan=scan)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", port), handler)
     url = "http://127.0.0.1:%d/" % server.server_address[1]
     print("地図を配っている: %s\n  保存先: %s\n  止めるのは、ページの「保存せずに中断」「保存して終了」ボタン、または Ctrl-C" % (url, plans_dir), flush=True)
@@ -154,6 +197,18 @@ def serve(html_path, city, port=0, open_browser=True, plans_dir=PLANS):
     elif st["reason"] == "saved":
         print("終了した: 保存して止めた(%s)。" % saved, flush=True)
     return {"reason": st["reason"], "saved": list(st["saved"])}
+
+
+def post_to(base, path, body, token="tok123", want_body=False):
+    """POST a JSON body to a path with the valid headers; return the status (or the body) (JP: テスト用。JSON を POST して、状態(または本文)を返す)."""
+    import urllib.error
+    import urllib.request
+    req = urllib.request.Request(base + path, data=json.dumps(body).encode(), method="POST", headers={"Content-Type": "application/json", "X-Save-Token": token})
+    try:
+        r = urllib.request.urlopen(req)
+        return r.read().decode() if want_body else r.status
+    except urllib.error.HTTPError as e:
+        return e.code
 
 
 def post_quit(base, headers, reason=None):
@@ -231,6 +286,41 @@ def self_test():
         code = e.code
     check("Host が違うと、ページも配らない(合言葉を読ませない)", code == 403)
     check("一時ファイルを残さない", not [f for f in os.listdir(tmp) if f.endswith(".tmp")])
+    # --- LOD2 を調べる窓口(偽の scan)---
+    import queue
+    gate = queue.Queue()
+
+    def fake_scan(plan, progress):
+        progress(1, 2, "1/2 a")
+        gate.get(timeout=5)
+        progress(2, 2, "2/2 b")
+        return {"n_lod2": 3, "segments": plan["segments"]}
+    h2 = make_handler("<html><head></head><body>x</body></html>", "abc", tmp, token, scan=fake_scan)
+    s2 = http.server.ThreadingHTTPServer(("127.0.0.1", 0), h2)
+    threading.Thread(target=s2.serve_forever, daemon=True).start()
+    b2 = "http://127.0.0.1:%d" % s2.server_address[1]
+    check("scan があると、ページに SCAN_ENDPOINT が入る", "SCAN_ENDPOINT" in urllib.request.urlopen(b2 + "/").read().decode())
+    check("scan が無いサーバーでは、SCAN_ENDPOINT が入らず、窓口は 404", "SCAN_ENDPOINT" not in page and post_to(base, "/lod2scan/start", {"segments": []}) == 404)
+    seg = {"segments": [{"center": {"lat": 35.0, "lon": 139.0}, "bearing_deg": 90.0, "length_m": 1000.0}]}
+    check("調べる: 合言葉が無いと断る", post_to(b2, "/lod2scan/start", seg, token="wrong") == 403)
+    check("調べる: 計画の形が不正なら断る", post_to(b2, "/lod2scan/start", {"segments": []}) == 400)
+    check("調べる: 開始できる", post_to(b2, "/lod2scan/start", seg) == 200)
+    check("調べている最中の 2 回目の開始は 409", post_to(b2, "/lod2scan/start", seg) == 409)
+    st = None
+    for _ in range(30):
+        st = json.loads(post_to(b2, "/lod2scan/status", {}, want_body=True))
+        if st["done"] >= 1:
+            break
+        time.sleep(0.1)
+    check("進みが取れる(1/2)", st["running"] and st["done"] == 1 and st["total"] == 2)
+    gate.put(1)
+    for _ in range(50):
+        st = json.loads(post_to(b2, "/lod2scan/status", {}, want_body=True))
+        if not st["running"]:
+            break
+        time.sleep(0.1)
+    check("終わると、結果が取れる", not st["running"] and st["result"] and st["result"]["n_lod2"] == 3 and st["error"] is None)
+    s2.shutdown()
     check("/quit は、合言葉が無いと断る(サーバーは止まらない)", post_quit(base, {"X-Save-Token": "wrong"}) == 403 and urllib.request.urlopen(base + "/").status == 200)
     check("/quit は、別の Origin からだと断る", post_quit(base, {"Origin": "https://evil.example"}) == 403)
     check("/quit は、正しい要求で 200 を返し、サーバーが止まる", post_quit(base, {}) == 200 and _server_stopped(base))

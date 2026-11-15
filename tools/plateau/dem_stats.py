@@ -80,6 +80,71 @@ def read_triangles(zf, name):
     return np.concatenate(parts).reshape(-1, 3, 3), skipped
 
 
+POINT_CLOSE = b"</gml:pos>"
+POINT = re.compile(rb"<gml:pos[^>]*>([^<]*)</gml:pos>")
+
+
+def read_points(zf, name):
+    """Return (points, skipped): an (N, 3) lat/lon/height array of the `gml:pos` points of a mass-point DEM file.
+
+    JP: 標高点(`gml:pos` の点群)の地形ファイルを読む(浜松市の標準の地形はこの形式。約 1 m 間隔)。TIN でない地形。
+    値が 3 個でないものは数えて捨てる。チャンクの境目で切れないよう、最後の閉じタグまでを処理して、残りを持ち越す。
+    """
+    parts, skipped = [], 0
+    with zf.open(name) as e:
+        rest = b""
+        while True:
+            chunk = e.read(CHUNK)
+            if not chunk:
+                break
+            buf = rest + chunk
+            last = buf.rfind(POINT_CLOSE)
+            if last < 0:
+                rest = buf
+                if len(rest) > MAX_PENDING:
+                    raise ValueError("閉じタグが見つからないまま %d MB に達した" % (len(rest) // 1048576))
+                continue
+            cut = last + len(POINT_CLOSE)
+            found = POINT.findall(buf[:cut])
+            if found:
+                flat = np.array(b" ".join(found).split(), dtype=float)
+                if flat.size == 3 * len(found):
+                    parts.append(flat.reshape(-1, 3))
+                else:                                          # 値が 3 個でない点が混じる(まれ): 1 点ずつ確かめる
+                    for f in found:
+                        v = f.split()
+                        if len(v) == 3:
+                            parts.append(np.array(v, dtype=float).reshape(1, 3))
+                        else:
+                            skipped += 1
+            rest = buf[cut:]
+    if not parts:
+        return np.empty((0, 3)), skipped
+    return np.concatenate(parts), skipped
+
+
+def read_dem(zf, name):
+    """Read a dem GML once, whichever form it has; return (kind, array, skipped).
+
+    JP: 地形ファイルを、形式を見分けて、**1 回だけ**読む(kind = "triangles"(TIN。(N, 3, 3))/ "points"(標高点。(N, 3)))。
+    先頭の 2 MB を見て、`gml:posList` があれば TIN、`gml:pos` があれば標高点。どちらも見えなければ、TIN → 標高点の順に試す(まれ)。
+    以前は、TIN で読んで 0 件だったときに、標高点でもう一度読んでいた(ダウンロードが 2 倍)。
+    """
+    with zf.open(name) as e:
+        head = e.read(2 * 1048576)
+    if b"<gml:posList" in head:
+        tris, skipped = read_triangles(zf, name)
+        return "triangles", tris, skipped
+    if re.search(rb"<gml:pos[ >]", head):
+        pts, skipped = read_points(zf, name)
+        return "points", pts, skipped
+    tris, skipped = read_triangles(zf, name)
+    if len(tris):
+        return "triangles", tris, skipped
+    pts, sk2 = read_points(zf, name)
+    return "points", pts, skipped + sk2
+
+
 def weighted_quantiles(vals, weights, qs):
     """Weighted quantiles.
 

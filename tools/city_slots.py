@@ -48,9 +48,11 @@ def check_name(name):
 
 def godot_running():
     """Whether a Godot process is running (the game reads user://terrain) (JP: Godot が動いているか。ゲームが枠を読んでいる間は変えない)."""
-    r = subprocess.run(["pgrep", "-fa", "godot"], capture_output=True, text=True)
+    # プロセス名で探す(-i = 大文字小文字を区別しない。`godot4` も `Godot_v4.7.1-stable_linux.x86_64` も)。コマンド行(-f)では探さない
+    # (パスに godot を含む別のプロセス、例 `.local/share/godot`、を、起動中と誤判定しないため)
+    r = subprocess.run(["pgrep", "-i", "godot"], capture_output=True, text=True)
     mine = str(os.getpid())
-    return any(line.split(" ", 1)[0] != mine and "city_slots" not in line and "pgrep" not in line for line in r.stdout.splitlines())
+    return any(line.strip() and line.strip() != mine for line in r.stdout.splitlines())
 
 
 def require_stopped(force=False):
@@ -151,7 +153,7 @@ def cmd_slots():
         print("  (空。city.py <都市> install で入れる。または migrate)")
     for n, (d, m) in lib.items():
         used = [s for s, v in cur.items() for x in v if x[0] == n]
-        print("  %-12s 作られたセクタ %s  %.0f MB  %s" % (n, m.get("sector"), tree_size(d) / 1e6, "使用中(セクタ %s)" % used[0] if used else ""))
+        print("  %-12s 作られたセクタ %s  %.0f MB  %s" % (n, "未割り当て" if m.get("sector_unassigned") else m.get("sector"), tree_size(d) / 1e6, "使用中(セクタ %s)" % used[0] if used else ""))
 
 
 def remove_slot(name):
@@ -165,16 +167,24 @@ def remove_slot(name):
     shutil.rmtree(d)                                   # 中身は、ライブラリへのリンクと、meta.json だけ(リンクの先は消えない)
 
 
-def cmd_use(name, sector=None, copy=False, force=False):
-    """Put a library city into the slots (JP: ライブラリの都市を、枠へ置く。一時フォルダで作ってから置き換える = 途中で失敗しても、枠は元のまま)."""
+def meta_unassigned(folder):
+    """Whether the library city was built without a sector (JP: ライブラリの都市が、セクタ未割り当てで作られたか)."""
+    m = read_meta(folder)
+    return bool(m and m.get("sector_unassigned"))
+
+
+def prepare_use(name, sector=None):
+    """Validate a `use` without changing anything; return (src, meta, built, sec, cur) (JP: `use` の検査だけ。何も変えない。`city.py assign` が、実行の前に、全部を検査するのに使う)."""
     check_name(name)
-    require_stopped(force)
     slot_dir, lib_dir, _ = dirs()
     src = os.path.join(lib_dir, name)
     meta = read_meta(src)
     if meta is None:
         raise SlotError("ライブラリに %s が無い: %s\n  先に: python3 tools/city.py %s install(または migrate)" % (name, src, name))
     built = meta.get("sector")
+    if sector is None and meta.get("sector_unassigned"):
+        raise SlotError("%s は、セクタ未割り当ての都市(作成時にセクタを決めていない)。セクタを指定する: python3 tools/city_slots.py use %s --sector N(0 / 2 / 4)\n"
+                        "  または: python3 tools/city.py assign %s <セクタ>" % (name, name, name))
     sec = int(meta.get("sector", -1)) if sector is None else int(sector)
     if sec not in LAND_SECTORS:
         raise SlotError("セクタ %s は陸ではない(0 / 2 / 4)" % sec)
@@ -185,6 +195,15 @@ def cmd_use(name, sector=None, copy=False, force=False):
     for n, d, marker in cur.get(sec, []):
         if n != name and marker is None:
             raise SlotError("セクタ %d に、旧い実フォルダ %s がある。先に: python3 tools/city_slots.py migrate --yes" % (sec, n))
+    return src, meta, built, sec, cur
+
+
+def cmd_use(name, sector=None, copy=False, force=False):
+    """Put a library city into the slots (JP: ライブラリの都市を、枠へ置く。一時フォルダで作ってから置き換える = 途中で失敗しても、枠は元のまま)."""
+    check_name(name)
+    require_stopped(force)
+    slot_dir, lib_dir, _ = dirs()
+    src, meta, built, sec, cur = prepare_use(name, sector)
     os.makedirs(slot_dir, exist_ok=True)
     tmp = os.path.join(slot_dir, ".tmp_" + name)
     if os.path.exists(tmp):
@@ -200,6 +219,7 @@ def cmd_use(name, sector=None, copy=False, force=False):
             else:
                 os.symlink(os.path.abspath(s_), d_)
         meta["sector"] = sec
+        meta.pop("sector_unassigned", None)                  # 割り当てたので、未割り当ての印は外す(枠の meta.json だけ。ライブラリの元は、そのまま)
         with open(os.path.join(tmp, "meta.json"), "w", encoding="utf-8") as f:
             json.dump(meta, f, ensure_ascii=False, indent=1)
             f.write("\n")
@@ -216,7 +236,8 @@ def cmd_use(name, sector=None, copy=False, force=False):
     remove_slot(name)
     dst = os.path.join(slot_dir, name)
     os.rename(tmp, dst)
-    note = "" if sec == built else "(データが作られたセクタ %s とは別。meta.json の sector だけ書き換えた)" % built
+    note = "" if (sec == built and not meta_unassigned(src)) else ("(セクタ未割り当てだった都市。meta.json の sector を書いた)" if meta_unassigned(src) else
+                                                                  "(データが作られたセクタ %s とは別。meta.json の sector だけ書き換えた)" % built)
     print("セクタ %d に %s を置いた(%s)%s: %s" % (sec, name, "コピー" if copy else "リンク", note, dst))
 
 
@@ -224,6 +245,9 @@ def cmd_unuse(name, force=False):
     """Take a city out of the slots (JP: 枠から外す)."""
     check_name(name)
     require_stopped(force)
+    if not os.path.isdir(os.path.join(dirs()[0], name)):
+        print("枠に無い: %s(何も変えていない)" % name)
+        return
     remove_slot(name)
     print("枠から外した: %s(ライブラリには残っている)" % name)
 
@@ -367,6 +391,21 @@ def self_test():
         check("中身の違う同名がライブラリにあれば、migrate は止まる", True)
     cmd_migrate(True, replace_library=True, force=True)
     check("--replace-library: ライブラリが今の実フォルダの内容になる", open(os.path.join(lib_dir, "a", "height.f32"), "rb").read() == b"NEW")
+    # セクタ未割り当てで作られた都市(city.py init で --sector を省いた都市)
+    d_un = os.path.join(lib_dir, "u")
+    os.makedirs(d_un)
+    with open(os.path.join(d_un, "meta.json"), "w", encoding="utf-8") as f:
+        json.dump({"sector": 0, "sector_unassigned": True, "axial_cells": 1, "angle_cells": 1}, f)
+    open(os.path.join(d_un, "height.f32"), "wb").write(b"u" * 4)
+    try:
+        cmd_use("u", force=True)
+        check("セクタ未割り当ての都市は、セクタを指定しないと置けない", False)
+    except SlotError as e:
+        check("セクタ未割り当ての都市は、セクタを指定しないと置けない(案内つき)", "未割り当て" in str(e) and "--sector" in str(e))
+    cmd_use("u", sector=2, force=True)
+    sm = read_meta(os.path.join(slot_dir, "u"))
+    check("セクタを指定して置くと、枠の meta.json は sector = 2・未割り当ての印なし", sm["sector"] == 2 and "sector_unassigned" not in sm)
+    check("ライブラリの元は、そのまま(未割り当て)", meta_unassigned(d_un))
     cmd_slots()
     shutil.rmtree(tmp)
     print("city_slots 自己検査: %s" % ("OK" if not fails else "NG %d 件" % fails))

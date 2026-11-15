@@ -19,7 +19,7 @@ python3 tools/city.py catalog build
 # 1. 設定を作る(init): 識別子 okayama、検索語「岡山」
 python3 tools/city.py init okayama 岡山              # 候補の一覧(番号つき)が出る: 1. 岡山市(2025 年度)、2. 岡山市(2024 年度)
 python3 tools/city.py init okayama 岡山 --pick 1     # 1 番(最新)で、tools/plateau/cities/okayama.json ができる
-#    --sector 0|2|4 で、置く陸のセクタを選べる(既定 4)。設定の display・params は、必要なら、ファイルを開いて直す
+#    セクタは、ここでは決めない(あとで assign で割り当てる)。設定の display・params は、必要なら、ファイルを開いて直す
 
 # 2. 事前検査・範囲の列挙・地図
 python3 tools/city.py okayama doctor                  # ZIP の目次を調べる(地形の種類・量・建物の形式・LOD2 の有無)。NG が出たら、ここで止まる
@@ -40,7 +40,10 @@ python3 tools/city.py okayama photo                   # 航空写真(取得 + �
 #    (任意)LOD2: python3 tools/city.py okayama lod2-map → 地図で選んで「保存して終了」→ bldg をもう一度 → lod2
 python3 tools/city.py okayama install                 # ゲームのライブラリへ
 python3 tools/city.py okayama check                   # 出来上がりの検査
-python3 tools/city_slots.py use okayama               # ゲームの枠へ置く(ゲームを終了してから)。→ ゲームで確認
+python3 tools/city.py list                            # 作成済みの都市の一覧(進み・ライブラリ・割り当て)
+python3 tools/city.py slots                           # セクタ 0・2・4 の、いまの割り当て
+python3 tools/city.py assign 4=okayama                # セクタ 4 へ割り当てる(軽い処理。ゲームを終了してから)。まとめて: assign 0=kurashiki 2=okutama 4=okayama
+#    (assign の前に、install でライブラリへ入れる。割り当て = 都市をセクタに置く。データはセクタに依存しないので、あとから何度でも替えられる)
 ```
 - 手順 4 は、計画ができたあと、`python3 tools/city.py okayama all`(terrain → … → check)で、まとめて回せる(LOD2 の選定は含まない)。
 - 迷ったら `python3 tools/city.py okayama status`(段階ごとの状態と、次にやること)。`python3 tools/city.py`(引数なし)で、この使い方の要約が出る。
@@ -66,7 +69,8 @@ python3 tools/city.py <名前> photo       # 航空写真(取得 + 焼き込み)
 python3 tools/city.py <名前> lod2-map    # (任意)LOD2 の建物を選ぶ地図。選んで保存。→ bldg をもう一度(足切りの例外を反映)→ lod2
 python3 tools/city.py <名前> install     # ゲームのライブラリへ(user://terrain_library/<名前>/)
 python3 tools/city.py <名前> check       # 出来上がりの検査
-python3 tools/city_slots.py use <名前> [--sector N]   # 枠へ置く(ゲームを終了してから)。→ ゲームで確認
+python3 tools/city.py list / slots                      # 一覧と、いまの割り当て
+python3 tools/city.py assign 0=<名前> 2=<名前> 4=<名前>   # セクタへ割り当てる(軽い処理。ゲームを終了してから)。→ ゲームで確認。外す: unassign <名前|セクタ>
 ```
 `all` は、計画があれば terrain から check までを順に回す(対話の段階は含まない)。`status` で、各段階の状態(済・古い・未)と次にやることが分かる。
 各段階は、入力(設定・計画・上流の段階)のハッシュを記録し、変わっていなければ飛ばす。中断しても続きから再開できる。`--force` で再実行。
@@ -107,7 +111,7 @@ python3 tools/city.py <名前> coverage → terrain …   # 足した分が「�
 |---|---|
 | `name` | 都市の名前(半角英数。ファイル名と同じ) |
 | `display` | 日本語名 |
-| `sector` | 陸のセクタ(0・2・4)。データを作るときのセクタ。置くときに、別のセクタへ替えられる(下の「選択方式」) |
+| `sector` | **任意**(`init` は書かない = セクタ未割り当て)。陸のセクタ(0・2・4)の「既定の割り当て」の目安。割り当ては `city.py assign` で、あとから決める(下の「選択方式」) |
 | `datasets[]` | PLATEAU の ZIP の一覧。`name`・`romaji`・`display`・`code`・`fiscal_year`・`zip_url`・`dem`(`std` = 地形 LOD1 相当 / `lod3` / `any` / `none`)・`bldg`(建物を取る)・`lod2`(互換のために残している。今は使わない。LOD2 の画像は、建物を取る全データセットの ZIP から、その建物の市の ZIP を読む) |
 | `plan` | 計画の JSON(`tools/plateau/plans/` の下。既定 `<名前>_cut_plan.json`) |
 | `params.mapping` | 地形の貼り付け方(`plane` / `cylinder`。場所ごとに決める。`terrain-design.md`) |
@@ -137,7 +141,12 @@ python3 tools/city.py <名前> coverage → terrain …   # 足した分が「�
 
 - **ライブラリ** `user://terrain_library/<都市>/`: しまってある都市(元のデータ)。`install` が入れる。消さない。
 - **枠** `user://terrain/<都市>/`: ゲームが読む場所(使用中)。`meta.json` の `sector` でセクタが決まる。**ゲームと既存の検査は、これまでどおりここだけを読む**(GDScript の変更なし)。
-- `tools/city_slots.py use <都市> [--sector N] [--copy]`: ライブラリの都市を枠へ置く。ファイルはライブラリへのシンボリックリンク(既定)かコピー。`meta.json` だけ、置くセクタを書いた実ファイル
+- **割り当ては軽い**(ミリ秒。リンクと `meta.json` の `sector` の書き換えだけ。データは、セクタの中心からの角度で持つので、セクタに依存しない)。
+  `python3 tools/city.py assign 0=kurashiki 2=okutama 4=hamamatsu`(まとめて。**実行の前に**全部を検査し、1 つでも駄目なら何も変えない。入れ替えも 1 回の指定でできる。実行中のディスク・権限の失敗は、ここまでに適用した分を知らせて止まる)、`assign <都市> <セクタ>`(1 つ)、
+  `unassign <都市|セクタ>`(外す。ライブラリには残る)、`list`(作成済みの都市の一覧: 進み・ライブラリ・割り当て)、`slots`(いまの割り当て)。ゲームを終了してから実行する。
+  セクタ 0 は部屋・家のある陸(`home.cfg` の建物の行は、その都市の表の行を指す = `pick_home.py` で選び直す)、セクタ 2 は仮のエアレースのコース(奥多摩を前提)。割り当て時に、この注意が出る。
+- セクタ未割り当てで作った都市(`init` で `--sector` を省く)は、仮のセクタ 0 で作り、ライブラリの `meta.json` に `sector_unassigned: true` が付く。`assign` が、枠の `meta.json` に `sector` を書く。
+- `tools/city_slots.py use <都市> [--sector N] [--copy]`(`assign` の下の道具): ライブラリの都市を枠へ置く。ファイルはライブラリへのシンボリックリンク(既定)かコピー。`meta.json` だけ、置くセクタを書いた実ファイル
   (高さ・建物・写真・LOD2 は、セクタの中心からの角度で持つので、別のセクタへ置ける)。同じセクタの別の都市は、枠から外れる(ライブラリには残る)。
 - `slots`(一覧)・`unuse <都市>`(枠から外す)・`migrate --yes`(旧い実フォルダを、ライブラリへ移す。元は `<データ置き場>/backup/` へ退避)。
 - **2026-11-14 に、倉敷・奥多摩・豊橋を移行した**(再計算なし)。退避: `<データ置き場>/backup/terrain_legacy_<都市>_20261114/`。

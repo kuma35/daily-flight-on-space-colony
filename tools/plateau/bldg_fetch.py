@@ -5,7 +5,7 @@ JP: PLATEAU の CityGML ZIP から、帯(`strip_pieces.py` の出力。片 3 つ
 
 1 本の帯(`strip_cut.py --plan` の出力。`strip_center_grid_m` と `bearing_deg`)にも対応する(2026-11-11)。帯の長方形(回転)に重なるメッシュを取る。
 
-計画モード(2026-11-11): `--plan <計画 JSON> <ZIP の URL> <出力フォルダ> [--prefix <市の名前>]`。計画の帯(中心・方位・長さ)に重なるメッシュを取る(地域格子・帯は要らない)。
+計画モード(2026-11-11): `--plan <計画 JSON> <ZIP の URL> <出力フォルダ> [--prefix <市の名前>] [--cache <GML のキャッシュ>]`(キャッシュは、LOD2 を調べる地図のボタン(`lod2_scan.py`)と共有)。計画の帯(中心・方位・長さ)に重なるメッシュを取る(地域格子・帯は要らない)。
 ファイル名の頭に `<市の名前>__` を付ける(複数の市で、同じメッシュ番号のファイルがぶつからない)。取得済みのファイルは、再取得しない(キャッシュ)。
 
 使い方:
@@ -98,19 +98,71 @@ def plan_overlaps(code, plan, margin):
     return False
 
 
+def url_key(url):
+    """Return a short key of a ZIP URL (JP: ZIP の URL の短い鍵。年度の更新で URL が変わるので、古い GML のキャッシュを使い回さない)."""
+    import hashlib
+    return hashlib.sha256(url.encode("utf-8")).hexdigest()[:10]
+
+
+def _tmp_name(path):
+    """A temporary file name unique to the process and the thread (JP: プロセス・スレッドごとに別の、一時ファイル名。同時実行でぶつからない)."""
+    import threading
+    return "%s.%d.%d.tmp" % (path, os.getpid(), threading.get_ident())
+
+
+def fetch_member(zf, member, dst, cache="", force=False, key=""):
+    """Write a ZIP member to dst, through a shared GML cache if given; return the bytes newly downloaded.
+
+    JP: ZIP のメンバーを dst へ書く。共有キャッシュ(`--cache`。LOD2 を調べる地図のボタンも、同じ置き場に取る)があれば、そこにあるものは取り直さず
+    (ハードリンク。できなければコピー)、無ければ取得してキャッシュにも置く。
+    """
+    cpath = os.path.join(cache, key, os.path.basename(dst)) if cache else ""       # キャッシュは、ZIP の URL の鍵ごと(key)
+    if cpath and os.path.exists(cpath) and not force:
+        _link_or_copy(cpath, dst)
+        return 0
+    data = zf.read(member)
+    if cpath:
+        os.makedirs(os.path.dirname(cpath), exist_ok=True)
+        tmp = _tmp_name(cpath)
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, cpath)
+        _link_or_copy(cpath, dst)
+    else:
+        tmp = _tmp_name(dst)                                  # 途中で止まっても、中途半端なファイルを残さない
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.replace(tmp, dst)
+    return len(data)
+
+
+def _link_or_copy(src, dst):
+    """Hard-link src to dst, or copy if that fails (JP: ハードリンク。できなければコピー)."""
+    if os.path.exists(dst):
+        os.remove(dst)
+    try:
+        os.link(src, dst)
+    except OSError:
+        import shutil
+        shutil.copyfile(src, dst)
+
+
 def main_plan(argv):
     """Plan mode: fetch the bldg GML files overlapping a cut plan from one ZIP (JP: 計画 JSON の帯に重なる建物の GML を、1 つの ZIP から取る)."""
     margin = 300.0
     prefix = ""
     force = "--force" in argv
     argv = [a for a in argv if a != "--force"]
-    for opt in ("--margin-m", "--prefix"):
+    cache = ""
+    for opt in ("--margin-m", "--prefix", "--cache"):
         if opt in argv:
             i = argv.index(opt)
             if i + 1 >= len(argv):
                 sys.exit("%s に値が必要" % opt)
             if opt == "--margin-m":
                 margin = float(argv[i + 1])
+            elif opt == "--cache":
+                cache = os.path.expanduser(argv[i + 1])
             else:
                 prefix = argv[i + 1]
             del argv[i:i + 2]
@@ -132,10 +184,7 @@ def main_plan(argv):
         dst = os.path.join(out_dir, (prefix + "__" if prefix else "") + os.path.basename(n))
         if os.path.exists(dst) and not force:
             continue                                      # 取得済み(キャッシュ。再取得しない)
-        data = zf.read(n)
-        with open(dst, "wb") as f:
-            f.write(data)
-        total += len(data)
+        total += fetch_member(zf, n, dst, cache, force, url_key(url))
     print("建物の GML %d ファイル(新しく取得 %.0f MB)を保存: %s(接頭辞 %r)" % (len(names), total / 1e6, out_dir, prefix))
 
 

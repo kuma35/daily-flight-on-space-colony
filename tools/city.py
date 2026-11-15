@@ -7,7 +7,11 @@ JP: 都市 1 つぶんの、陸(帯)の作成の全工程を、設定ファイ�
 
 使い方:
     python3 tools/city.py <都市> <段階> [--force] [オプション]
-    python3 tools/city.py init <都市> <検索語> [--pick N] [--sector 0|2|4]   設定の雛形を作る(PLATEAU のデータセットを検索)
+    python3 tools/city.py init <都市> <検索語> [--pick N]   設定の雛形を作る(PLATEAU のデータセットを検索。セクタは、あとから assign で決める)
+    python3 tools/city.py list                 作成済みの都市の一覧(進み・ライブラリ・割り当て)
+    python3 tools/city.py slots                セクタ 0・2・4 の、いまの割り当て
+    python3 tools/city.py assign 0=kurashiki 2=okutama 4=hamamatsu   作成済みの都市を、セクタへ割り当てる(軽い処理。ゲームを終了してから)。1 つだけ: assign <都市> <セクタ>
+    python3 tools/city.py unassign <都市>      セクタから外す(ライブラリには残る)
     python3 tools/city.py <都市> status        段階ごとの状態(済・未・古い)と、次にやること
     python3 tools/city.py <都市> doctor        ZIP の目次を調べる(形式・量・LOD2 の有無・読み込めるか)と、見積もり
     python3 tools/city.py <都市> coverage      データの範囲を列挙(cut_coverage.py)
@@ -22,8 +26,10 @@ JP: 都市 1 つぶんの、陸(帯)の作成の全工程を、設定ファイ�
     python3 tools/city.py <都市> check         出来上がりの検査(ファイル・整合・出典)
     python3 tools/city.py <都市> all           計画があれば、terrain から check まで順に(対話の段階は含まない)
     python3 tools/city.py catalog build        全国の PLATEAU の索引を作る(ZIP の目次だけ。約 3 分。1 回だけ)。`catalog [検索語]` で一覧
+    python3 tools/city.py <都市> lod2-scan     保存済みの計画の帯の LOD2 の建物(形状だけの LOD2 も)を、GML を読んで調べる。plan の地図に出る
     python3 tools/city.py <都市> suggest       計画の帯にデータがかかる都市を、索引から機械的に絞る(足す候補と、地形の被覆)
-    python3 tools/city.py <都市> add <検索語|コード> [--year Y]   隣の都市を、設定の datasets へ足す
+    python3 tools/city.py <都市> add <検索語|コード> [...] [--year Y]   隣の都市を、設定の datasets へ足す(複数をまとめて指定できる)
+    python3 tools/city.py <都市> remove <コード|name|市の名前> [...]   設定の datasets から外す(帯にかからなくなった都市。複数可。取得済みのデータは消さない)
     (割り当ては `tools/city_slots.py`: use / slots / migrate)
 
 置き場: データは `<データ置き場>/cities/<都市>/`(環境変数 FLIGHT_DATA。既定 ~/work/daily-flight-on-space-colony-data/plateau)。
@@ -42,6 +48,7 @@ import time
 import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)                 # `python3 -I tools/city.py` でも、同じフォルダの city_slots.py を読めるように
 REPO = os.path.dirname(HERE)
 PLATEAU = os.path.join(HERE, "plateau")
 GSI = os.path.join(HERE, "gsi")
@@ -50,9 +57,14 @@ PLANS = os.path.join(PLATEAU, "plans")
 sys.path.insert(0, PLATEAU)
 import paths  # noqa: E402
 import catalog  # noqa: E402
+import city_slots  # noqa: E402
+import lod2_scan  # noqa: E402
+from dem_mosaic_multi import READER_VERSION  # noqa: E402
 from catalog import pick_zip  # noqa: E402,F401  (city_check.py が city.pick_zip を使う)
 
 NAME_RE = re.compile(r"^(?=.{1,32}$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")      # 識別子(半角の英小文字で始まり、英小文字・数字・_。`__` と末尾の `_` は不可: GML の接頭辞 `<名前>__` の区切りと紛れるため)
+RESERVED_NAMES = {"init", "catalog", "list", "slots", "assign", "unassign", "help"}      # 都市の名前に使えない(`city.py <コマンド>` と紛れる)
+BUILD_SECTOR = 0          # セクタ未割り当てで作るときの、仮のセクタ(データはセクタに依存しない。割り当ては city.py assign)
 STAGES = ["coverage", "plan", "terrain", "strip", "bldg", "photo", "lod2", "install"]
 DEFAULT_PARAMS = {
     "mapping": "cylinder", "zero": "auto:60", "dem_cell": 10.0,
@@ -81,6 +93,8 @@ def load_config(name):
 
     JP: 都市の設定を読み、検査して、既定のパラメータを補う。
     """
+    if (name or "") in RESERVED_NAMES:
+        raise CityError("この名前は、コマンド名と紛れるので使えない: %s(予約: %s)" % (name, "・".join(sorted(RESERVED_NAMES))))
     if not NAME_RE.match(name or ""):
         raise CityError("都市の名前は、半角の英小文字で始まり、英小文字・数字・_ だけ(32 字まで): %r" % name)
     path = config_path(name)
@@ -90,8 +104,8 @@ def load_config(name):
         cfg = json.load(f)
     if cfg.get("name") != name:
         raise CityError("設定の name(%r)が、ファイル名(%s)と違う" % (cfg.get("name"), name))
-    if cfg.get("sector") not in (0, 2, 4):
-        raise CityError("設定の sector は、陸のセクタ 0 / 2 / 4 のどれか: %r" % cfg.get("sector"))
+    if cfg.get("sector") is not None and cfg.get("sector") not in (0, 2, 4):       # sector は任意(無ければ未割り当て。あとから city.py assign で決める)
+        raise CityError("設定の sector は、陸のセクタ 0 / 2 / 4 のどれか(または、無し = 未割り当て): %r" % cfg.get("sector"))
     ds = cfg.get("datasets")
     if not ds or not isinstance(ds, list):
         raise CityError("設定の datasets(PLATEAU の ZIP の一覧)が無い")
@@ -134,6 +148,9 @@ class City:
         self.strip = os.path.join(self.work, "strip")
         self.bldg_raw = os.path.join(self.work, "bldg_raw_" + self.raw_key())     # ZIP の URL・計画ごと(年度の更新・計画の変更で、古い GML を使い回さない)
         self.bldg_strip = os.path.join(self.work, "bldg_strip")
+        self.gml_cache = os.path.join(self.work, "gml_cache")                  # 建物の GML の共有キャッシュ(LOD2 を調べる処理と bldg 段階が共有)
+        self.scan_cache = os.path.join(self.work, "lod2scan")                  # LOD2 を調べた結果の、ファイルごとのキャッシュ
+        self.lod2_scan_json = os.path.join(self.work, "lod2_scan.json")        # 帯の LOD2 を調べた結果(plan の地図が読む)
         self.lod2_map = os.path.join(self.work, "lod2_map.html")
         self.lod2 = os.path.join(self.work, "lod2")
         self.plan = os.path.join(PLANS, self.cfg["plan"])
@@ -177,12 +194,12 @@ class City:
         table = {
             "coverage": {"datasets": [d["zip_url"] for d in c["datasets"]]},
             "plan": {"coverage": up("coverage")},
-            "terrain": {"plan": plan, "datasets": ds_dem, "cell": p["dem_cell"]},
-            "strip": {"terrain": up("terrain"), "plan": plan, "mapping": p["mapping"], "zero": p["zero"], "sector": c["sector"]},
+            "terrain": {"plan": plan, "datasets": ds_dem, "cell": p["dem_cell"], "reader": READER_VERSION},
+            "strip": {"terrain": up("terrain"), "plan": plan, "mapping": p["mapping"], "zero": p["zero"], "sector": c.get("sector")},
             "bldg": {"strip": up("strip"), "plan": plan, "datasets": ds_bldg, "bldg": p["bldg"], "picks": file_hash(self.picks)},
             "photo": {"strip": up("strip"), "photo": p["photo"]},
             "lod2": {"bldg": up("bldg"), "picks": file_hash(self.picks), "adjust": file_hash(self.adjust), "lod2": p["lod2"], "zips": ds_lod2},
-            "install": {"strip": up("strip"), "bldg": up("bldg"), "photo": up("photo"), "lod2": up("lod2"), "sector": c["sector"]},
+            "install": {"strip": up("strip"), "bldg": up("bldg"), "photo": up("photo"), "lod2": up("lod2"), "sector": c.get("sector")},
         }
         return table[stage]
 
@@ -291,15 +308,40 @@ def do_coverage(c, args):
     stage_wrapper(c, "coverage", go, args.force)
 
 
-def serve_map(html, name, args):
-    """Serve a map and save into plans/ until Ctrl-C (JP: 地図を配り、保存を plans/ へ直接書く)."""
+def run_lod2_scan(c, plan, progress=None):
+    """Scan the building GMLs of the plan's strip for LOD2 buildings and save the result (JP: 帯の建物の GML から LOD2 を調べ、結果を保存する)."""
+    ds = [d for d in c.cfg["datasets"] if d["bldg"]]
+    r = lod2_scan.scan(plan, ds, c.gml_cache, c.scan_cache, progress=progress)
+    os.makedirs(c.work, exist_ok=True)
+    tmp = c.lod2_scan_json + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(r, f, ensure_ascii=False)
+    os.replace(tmp, c.lod2_scan_json)
+    return r
+
+
+def do_lod2_scan(c, args):
+    """Find the LOD2 buildings along the saved plan (shapes too) (JP: 保存済みの計画の帯の LOD2 の建物を調べる。形状だけの LOD2 も)."""
+    plan = load_plan(c)
+    print("帯にかかる建物の GML を取得して、LOD2 を調べる(初回は数分。取得した GML は、あとの bldg 段階でも使う)")
+    r = run_lod2_scan(c, plan, lambda d, t, m: print("  " + m, flush=True))
+    print("\n" + lod2_scan.summary(r))
+    for n, s in r["datasets"].items():
+        print("  %-10s GML %d ファイル・建物 %d 棟・LOD2 %d 棟" % (n, s["files"], s["n_bldg"], s["n_lod2"]))
+    print("結果: %s\n  地図で見る: python3 tools/city.py %s plan(LOD2 の建物の位置が、紫の点で出る)" % (c.lod2_scan_json, c.name))
+
+
+def serve_map(c, html, args, with_scan=False):
+    """Serve a map and save into plans/ until Ctrl-C (JP: 地図を配り、保存を plans/ へ直接書く。with_scan = LOD2 を調べるボタンを出す)."""
     import map_server
+    name = c.name
+    scan = (lambda plan, progress: run_lod2_scan(c, plan, progress)) if with_scan else None
     # ポートは、都市ごとに決まった番号(ブラウザの下書き localStorage は、origin = ポートごとに残るので、毎回変わると復元されない)。使用中なら、空いている所
     port = getattr(args, "port", 0) or 20000 + int(hashlib.sha256(name.encode("utf-8")).hexdigest()[:6], 16) % 20000
     try:
-        result = map_server.serve(html, name, port=port, open_browser=not getattr(args, "no_browser", False))
+        result = map_server.serve(html, name, port=port, open_browser=not getattr(args, "no_browser", False), scan=scan)
     except OSError:
-        result = map_server.serve(html, name, port=0, open_browser=not getattr(args, "no_browser", False))
+        result = map_server.serve(html, name, port=0, open_browser=not getattr(args, "no_browser", False), scan=scan)
     if result["reason"] == "abort":                                 # 「保存せずに中断」: 次の段階へ進めない(`plan && terrain` のような連続実行が止まる)
         raise CityAborted("中断した(決めずに止めた)")
     return result
@@ -308,9 +350,13 @@ def serve_map(html, name, args):
 def do_plan(c, args):
     """Make the planning map (the user decides the strip) (JP: 計画の地図を作る。切り出し範囲はユーザーが決める)."""
     need(c.coverage, "データの範囲", "python3 tools/city.py %s coverage" % c.name)
-    cmd = [tool("plateau/cut_planner.py"), c.planner, "--land", c.name, "--sector", str(c.cfg["sector"]), "--coverage", c.coverage]
+    cmd = [tool("plateau/cut_planner.py"), c.planner, "--land", c.name, "--coverage", c.coverage]
+    if c.cfg.get("sector") is not None:
+        cmd += ["--sector", str(c.cfg["sector"])]
     if os.path.exists(c.plan):
         cmd += ["--plan", c.plan]
+    if os.path.exists(c.lod2_scan_json):
+        cmd += ["--lod2-scan", c.lod2_scan_json]
     if c.cfg.get("landmarks"):
         lm = os.path.join(c.work, "landmarks.json")
         with open(lm, "w", encoding="utf-8") as f:
@@ -322,7 +368,7 @@ def do_plan(c, args):
         return
     print("\nブラウザで、帯の位置・方位・長さを決める。「保存して終了」で、%s へ保存して止まる(続き: python3 tools/city.py %s terrain)。" % (c.plan, c.name))
     print("決めずに止めるときは「保存せずに中断」(終了コード 2。保存したものは無い)。")
-    serve_map(c.planner, c.name, args)
+    serve_map(c, c.planner, args, with_scan=True)
     if os.path.exists(c.plan):
         print("計画: %s\n  次: python3 tools/city.py %s doctor(取得量の見積もり)→ terrain" % (c.plan, c.name))
 
@@ -350,7 +396,7 @@ def do_strip(c, args):
     def go():
         clear_output(c, c.strip)
         run([tool("plateau/strip_segments.py"), c.region, c.strip, "--plan", c.plan, "--mapping", p["mapping"], "--zero", str(p["zero"]),
-             "--sector", str(c.cfg["sector"]), "--force"])
+             "--sector", str(c.cfg["sector"] if c.cfg.get("sector") is not None else BUILD_SECTOR), "--force"])
     stage_wrapper(c, "strip", go, args.force)
 
 
@@ -363,7 +409,7 @@ def do_bldg(c, args):
         os.makedirs(c.bldg_raw, exist_ok=True)
         for d in c.cfg["datasets"]:
             if d["bldg"]:
-                run([tool("plateau/bldg_fetch.py"), "--plan", c.plan, d["zip_url"], c.bldg_raw, "--prefix", d["name"]])
+                run([tool("plateau/bldg_fetch.py"), "--plan", c.plan, d["zip_url"], c.bldg_raw, "--prefix", d["name"], "--cache", c.gml_cache])
         clear_output(c, c.bldg_strip)
         cmd = [tool("plateau/bldg_to_strip.py"), c.region, c.strip, c.bldg_raw, c.bldg_strip, "--max-spread", str(b["max_spread"]),
                "--min-side", str(b["min_side"]), "--min-height", str(b["min_height"]), "--force"]
@@ -399,7 +445,7 @@ def do_lod2_map(c, args):
         return
     print("\nブラウザで、LOD2 の建物を選ぶ。「保存して終了」で、%s へ保存して止まる(続き: python3 tools/city.py %s bldg(足切りの例外を反映)→ lod2)。" % (c.picks, c.name))
     print("決めずに止めるときは「保存せずに中断」(終了コード 2)。")
-    serve_map(c.lod2_map, c.name, args)
+    serve_map(c, c.lod2_map, args)
 
 
 def do_lod2(c, args):
@@ -459,6 +505,14 @@ def do_install(c, args):
             src = os.path.join(c.strip, f)
             if os.path.exists(src):
                 shutil.copy2(src, os.path.join(c.library, f))
+        if c.cfg.get("sector") is None:                            # セクタ未割り当て: 印を付ける(割り当ては city.py assign / city_slots.py use --sector N)
+            mp = os.path.join(c.library, "meta.json")
+            with open(mp, encoding="utf-8") as f:
+                m = json.load(f)
+            m["sector"], m["sector_unassigned"] = BUILD_SECTOR, True
+            with open(mp, "w", encoding="utf-8") as f:
+                json.dump(m, f, ensure_ascii=False, indent=1)
+                f.write("\n")
         for f in ("buildings.f32", "buildings.json"):
             shutil.copy2(os.path.join(c.bldg_strip, f), os.path.join(c.library, f))
         if os.path.isdir(c.lod2):
@@ -466,7 +520,8 @@ def do_install(c, args):
         print("  ライブラリへ入れた: %s" % c.library)
     stage_wrapper(c, "install", go, args.force)
     refresh_slot(c)
-    print("  ゲームで使うには: python3 tools/city_slots.py use %s --sector %d(ゲームを終了してから)" % (c.name, c.cfg["sector"]))
+    print("  ゲームで使うには、セクタ(0 / 2 / 4)に割り当てる(ゲームを終了してから): python3 tools/city.py assign %s <セクタ>\n"
+          "  いまの割り当て: python3 tools/city.py slots" % c.name)
 
 
 # --- 検査・状態・調査 ---------------------------------------------------------------
@@ -494,7 +549,10 @@ def do_check(c, args):
         hp, fp = os.path.join(lib, "height.f32"), os.path.join(lib, "flags.u8")
         expect(os.path.exists(hp) and os.path.getsize(hp) == na * nt * 4, "height.f32 の大きさ = %d x %d x 4" % (na, nt))
         expect(os.path.exists(fp) and os.path.getsize(fp) == na * nt, "flags.u8 の大きさ = %d x %d" % (na, nt))
-        expect(meta.get("sector") == c.cfg["sector"], "meta の sector(%s)= 設定の sector(%s)" % (meta.get("sector"), c.cfg["sector"]))
+        if c.cfg.get("sector") is not None:                    # 設定に sector があるときだけ(未割り当てなら、ライブラリの meta は sector_unassigned)
+            expect(meta.get("sector") == c.cfg["sector"], "meta の sector(%s)= 設定の sector(%s)" % (meta.get("sector"), c.cfg["sector"]))
+        else:
+            expect(bool(meta.get("sector_unassigned")), "セクタ未割り当て(meta に sector_unassigned)。割り当ては city.py assign")
         bp = os.path.join(lib, "buildings.f32")
         if os.path.exists(bp):
             expect(os.path.getsize(bp) % 36 == 0 and os.path.getsize(bp) // 36 == bj.get("count"), "buildings.f32 の棟数 = buildings.json の count(%s)" % bj.get("count"))
@@ -518,8 +576,9 @@ def do_check(c, args):
         try:
             sm = json.load(open(os.path.join(slot, "meta.json"), encoding="utf-8"))
             lm = json.load(open(os.path.join(lib, "meta.json"), encoding="utf-8"))
-            sm.pop("sector", None)
-            lm.pop("sector", None)
+            for k_ in ("sector", "sector_unassigned"):
+                sm.pop(k_, None)
+                lm.pop(k_, None)
             expect(sm == lm, "枠の meta.json が、ライブラリと同じ(sector だけ違ってよい。違えば city_slots.py use で置き直す)")
         except (OSError, ValueError):
             expect(False, "枠の meta.json を読める")
@@ -539,7 +598,7 @@ def do_check(c, args):
 
 def do_status(c, args):
     """Show the state of every stage and what to do next (JP: 段階ごとの状態と、次にやること)."""
-    print("都市 %s(%s)  セクタ %d  置き場 %s" % (c.name, c.cfg["display"], c.cfg["sector"], c.work))
+    print("都市 %s(%s)  設定のセクタ %s  置き場 %s" % (c.name, c.cfg["display"], c.cfg["sector"] if c.cfg.get("sector") is not None else "未割り当て(city.py assign で割り当てる)", c.work))
     if c.cfg.get("legacy_pipeline"):
         print("  注意: 旧い経路で作った都市(%s)。city.py では再生成できない(記録用の設定)" % c.cfg.get("note", ""))
     print("  計画: %s %s" % (c.plan, "(ある)" if os.path.exists(c.plan) else "(まだ無い。plan で決める)"))
@@ -690,18 +749,25 @@ def do_suggest(c, args):
     print("計画の帯: 区間 %d、今の設定の都市の地形メッシュがかかる帯の割合: %.0f %%(メッシュの名前の位置による目安。海・市域の外の空白は分からない)" % (len(catalog.plan_segments(plan)), cur * 100))
     print("  (市境のメッシュは、隣の市のデータにも入っているので、「新規下限」は、今の設定の市のメッシュの外にある分だけ = 下限)")
     print("索引の作成日: %s(%d 件)\n" % (idx.get("built"), len(idx["datasets"])))
-    print("%-4s %-10s %-9s %6s %6s %5s %9s %7s %8s  %s" % ("状態", "都市", "年度(版)", "地形", "建物", "LOD2", "取得(圧縮)", "帯の%", "新規下限%", "注意"))
+    print("%-4s %-6s %-10s %-9s %6s %6s %5s %9s %7s %8s  %s" % ("状態", "コード", "都市", "年度(版)", "地形", "建物", "LOD2", "取得(圧縮)", "帯の%", "新規下限%", "注意"))
     for r in rows:
-        print("%-4s %-10s %4d(v%d) %6d %6d %5d %7.2fGB %7.0f %8.0f  %s" % (
-            "設定" if r["have"] else "候補", r["display"], r["year"], r["version"], r["dem_files"], r["bldg_meshes"], r["lod2_meshes"],
+        print("%-4s %-6s %-10s %4d(v%d) %6d %6d %5d %7.2fGB %7.0f %8.0f  %s" % (
+            "設定" if r["have"] else "候補", r["code"], r["display"], r["year"], r["version"], r["dem_files"], r["bldg_meshes"], r["lod2_meshes"],
             r["dem_csize_gb"], r["covers"] * 100, r["gain"] * 100, "、".join(r["notes"])))
+    used = {r["code"] for r in rows}
+    unused = [d for d in c.cfg["datasets"] if d["code"] not in used]
+    if unused:
+        print("\n設定にあるが、帯にかからない都市(外してよい): %s\n  python3 tools/city.py %s remove %s" % (
+            "、".join("%s(%s)" % (d["display"], d["code"]) for d in unused), c.name, " ".join(d["code"] for d in unused)))
     cands = [r for r in rows if not r["have"] and r["dem_files"] > 0 and r["covers"] >= 0.01]
     if not rows:
         print("帯にデータがかかる都市が、索引に無い(索引は、市ごとの最新年度だけ。年度違いは catalog build --all-years)")
     if cands:
         print("\n足す候補(その市の地形メッシュが、帯にかかる割合の大きい順):")
         for r in cands:
-            print("  python3 tools/city.py %s add %s%s      # +%.0f %%" % (c.name, r["code"], "" if r["year"] == max(e["year"] for e in idx["datasets"].values() if e["code"] == r["code"]) else " --year %d" % r["year"], r["covers"] * 100))
+            print("  python3 tools/city.py %s add %s%s      # %s +%.0f %%" % (c.name, r["code"], "" if r["year"] == max(e["year"] for e in idx["datasets"].values() if e["code"] == r["code"]) else " --year %d" % r["year"], r["display"], r["covers"] * 100))
+        if len(cands) > 1:
+            print("\nまとめて足す(上の候補すべて):\n  python3 tools/city.py %s add %s" % (c.name, " ".join(r["code"] for r in cands)))
     elif rows:
         print("\n足す候補は無い(帯にかかる地形のメッシュが、ほかの市に無い)")
     if getattr(args, "add", False):
@@ -717,7 +783,7 @@ def do_suggest(c, args):
             add_dataset(c, idx, r["code"], r["year"], None, True)
 
 
-def add_dataset(c, idx, code_or_kw, year=None, dem=None, bldg=True, pick=None):
+def add_dataset(c, idx, code_or_kw, year=None, dem=None, bldg=True, pick=None, next_hint=True):
     """Append a dataset of the index to the city config (JP: 索引の項目を、都市の設定の datasets へ足す)."""
     found = catalog.entry_for(idx, code_or_kw, year)
     codes = sorted({e["code"] for e in found})
@@ -744,22 +810,62 @@ def add_dataset(c, idx, code_or_kw, year=None, dem=None, bldg=True, pick=None):
     ds = {"name": name, "romaji": e["romaji"], "display": e["display"], "code": e["code"], "fiscal_year": e["year"], "zip_url": e["zip_url"],
           "dem": dem or ("std" if e.get("dem_std") else "none"), "bldg": bool(bldg), "lod2": False}
     raw["datasets"].append(ds)
-    with open(config_path(c.name), "w", encoding="utf-8") as f:
-        json.dump(raw, f, ensure_ascii=False, indent=1)
-        f.write("\n")
+    save_config(config_path(c.name), raw)
     print("足した: %s %s(%d 年度 v%d)→ %s の datasets(dem = %s)" % (e["code"], e["display"], e["year"], e["version"], config_path(c.name), ds["dem"]))
     print("  ライセンス: %s で利用条件を確かめ、INQUIRY-LICENSE.md の表と CREDITS.md に行を足す(check が CREDITS.md を検査する)" % e.get("page", "データセットのページ"))
-    print("  次: python3 tools/city.py %s coverage(範囲を取り直す)→ terrain 以降" % c.name)
+    if next_hint:
+        print("  次: python3 tools/city.py %s coverage(範囲を取り直す)→ terrain 以降" % c.name)
+
+
+def do_remove(c, args):
+    """Remove datasets (neighbouring cities) from the config (JP: 設定の datasets から、都市を外す。コード・datasets の name・市の名前で指定。複数可)."""
+    if not args.rest:
+        raise CityError("使い方: python3 tools/city.py %s remove <コード|name|市の名前> [...]\n  設定の datasets から外す(取得済みのデータは消さない)" % c.name)
+    with open(config_path(c.name), encoding="utf-8") as f:
+        raw = json.load(f)
+    drop, unknown = [], []
+    for term in args.rest:
+        hit = [d for d in raw["datasets"] if term in (d["code"], d["name"], d["romaji"], d["display"])]
+        if not hit:
+            unknown.append(term)
+        for d in hit:
+            if d not in drop:
+                drop.append(d)
+    if unknown:
+        raise CityError("設定に無い都市: %s(設定の都市: %s)" % ("、".join(unknown), "、".join("%s(%s)" % (d["display"], d["code"]) for d in raw["datasets"])))
+    if len(drop) >= len(raw["datasets"]):
+        raise CityError("すべての都市は外せない(datasets が空になる)。設定の都市: %s" % "、".join("%s(%s)" % (d["display"], d["code"]) for d in raw["datasets"]))
+    raw["datasets"] = [d for d in raw["datasets"] if d not in drop]
+    save_config(config_path(c.name), raw)
+    for d in drop:
+        print("外した: %s %s(%d 年度)" % (d["code"], d["display"], d["fiscal_year"]))
+    print("残り: %s\n  次: python3 tools/city.py %s coverage(範囲を取り直す)→ terrain 以降(取得済みのキャッシュは、そのまま使える)" % ("、".join("%s(%s)" % (d["display"], d["code"]) for d in raw["datasets"]), c.name))
+    print("  出典: CREDITS.md の行は、他の都市で使っていれば、残す。使わなくなった市は、公開前に消す(check は、設定の都市の行だけ確かめる)")
 
 
 def do_add(c, args):
     """Add a neighbouring city to the config (JP: 隣の都市を、設定へ足す)."""
     if not args.rest:
-        raise CityError("使い方: python3 tools/city.py %s add <検索語|コード> [--year Y] [--dem std|lod3|none] [--no-bldg] [--pick N]" % c.name)
+        raise CityError("使い方: python3 tools/city.py %s add <検索語|コード> [<検索語|コード> ...] [--year Y] [--dem std|lod3|none] [--no-bldg] [--pick N]\n  複数をまとめて指定できる(例: add 22221 23201)。--year・--pick は、1 つのときだけ" % c.name)
+    if len(args.rest) > 1 and (args.year or args.pick):
+        raise CityError("--year・--pick は、足す都市が 1 つのときだけ(複数のときは、1 つずつ足す)")
     idx = catalog.load_index()
     if not idx.get("datasets"):
         raise CityError("索引が無い: 先に python3 tools/city.py catalog build")
-    add_dataset(c, idx, args.rest[0], args.year, args.dem, not args.no_bldg, args.pick)
+    added, failed = 0, []
+    for term in args.rest:                                   # 1 つが失敗しても、残りは足す(最後にまとめて報告)
+        try:
+            add_dataset(c, idx, term, args.year, args.dem, not args.no_bldg, args.pick, next_hint=False)
+            added += 1
+        except CityError as e:
+            if len(args.rest) == 1:                          # 1 つだけのときは、元のエラーをそのまま(理由・次の手がかりが分かる)
+                raise
+            failed.append(term)
+            print("  スキップ: %s: %s" % (term, str(e).splitlines()[0]))
+    if added:
+        print("足した都市: %d 件。次: python3 tools/city.py %s coverage(範囲を取り直す)→ terrain 以降" % (added, c.name))
+    if failed:
+        raise CityError("足せなかった: %s" % "、".join(failed))
 
 
 def do_init(argv):
@@ -769,8 +875,10 @@ def do_init(argv):
     ap.add_argument("name", help="都市の名前(半角英数。例: hamamatsu)")
     ap.add_argument("keyword", help="データセットの検索語(例: 浜松)")
     ap.add_argument("--pick", type=int, help="候補の番号(1 起点)。無ければ、一覧を出すだけ")
-    ap.add_argument("--sector", type=int, default=4, choices=(0, 2, 4))
+    ap.add_argument("--sector", type=int, default=None, choices=(0, 2, 4), help="(省略可。通常は指定しない)陸のセクタ。あとから city.py assign で割り当てる")
     a = ap.parse_args(argv)
+    if a.name in RESERVED_NAMES:
+        raise CityError("この識別子は、コマンド名と紛れるので使えない: %s(予約: %s)" % (a.name, "・".join(sorted(RESERVED_NAMES))))
     if not NAME_RE.match(a.name):                           # 識別子は、ネットワークを使う前に検査する
         raise CityError("識別子(1 つ目)は、半角の英小文字で始まり、英小文字・数字・_ だけ(32 字まで)。例: okayama、hamamatsu、toyohashi2: %r" % a.name)
     if os.path.exists(config_path(a.name)):
@@ -801,17 +909,17 @@ def do_init(argv):
     p, m, zips = cands[a.pick - 1]
     url = pick_zip(zips)
     disp = catalog.display_name(p["title"])
-    cfg = {"name": a.name, "display": disp or a.name, "sector": a.sector,
+    cfg = {"name": a.name, "display": disp or a.name,
            "note": "city.py init で作った雛形(%s)。display・params を確かめる" % p["name"],
            "datasets": [{"name": a.name, "romaji": m.group(2), "display": disp, "code": m.group(1),
                          "fiscal_year": int(m.group(3)), "zip_url": url, "dem": "std", "bldg": True, "lod2": False}],
            "plan": a.name + "_cut_plan.json", "params": json.loads(json.dumps(DEFAULT_PARAMS))}
+    if a.sector is not None:                                   # 指定したときだけ書く(既定は、セクタ未割り当て)
+        cfg["sector"] = a.sector
     path = config_path(a.name)
     if os.path.exists(path):
         raise CityError("設定がすでにある: %s" % path)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, ensure_ascii=False, indent=1)
-        f.write("\n")
+    save_config(path, cfg)
     print("作った: %s\n次: python3 tools/city.py %s doctor" % (path, a.name))
     print("  ライセンス: %s のデータセットページで、利用条件を確かめ、INQUIRY-LICENSE.md の表と CREDITS.md に行を足す" % p["name"])
 
@@ -819,8 +927,151 @@ def do_init(argv):
 COMMANDS = {
     "status": do_status, "doctor": do_doctor, "coverage": do_coverage, "plan": do_plan, "terrain": do_terrain, "strip": do_strip,
     "bldg": do_bldg, "photo": do_photo, "lod2-map": do_lod2_map, "lod2": do_lod2, "install": do_install, "check": do_check, "all": do_all,
-    "suggest": do_suggest, "add": do_add,
+    "suggest": do_suggest, "add": do_add, "remove": do_remove, "lod2-scan": do_lod2_scan,
 }
+
+
+def save_config(path, raw):
+    """Write a config atomically so that an interruption never leaves an empty file (JP: 設定を、一時ファイル経由で書く。途中で止まっても、空のファイルを残さない)."""
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(raw, f, ensure_ascii=False, indent=1)
+        f.write("\n")
+    os.replace(tmp, path)
+
+
+def city_display(name):
+    """Return the display name of a city from its config, or '' (JP: 設定から、都市の日本語名。無ければ空)."""
+    try:
+        with open(config_path(name), encoding="utf-8") as f:
+            return json.load(f).get("display", "")
+    except (OSError, ValueError):
+        return ""
+
+
+def print_assignments():
+    """Print the current assignment of the sectors 0 / 2 / 4 (JP: セクタ 0・2・4 の、いまの割り当てを表示する)."""
+    cur = city_slots.slots()
+    print("セクタの割り当て(ゲームが読む枠 = user://terrain/):")
+    for sec in city_slots.LAND_SECTORS:
+        items = cur.get(sec, [])
+        if not items:
+            print("  セクタ %d  (空)" % sec)
+        for n, d, marker in items:
+            kind = {"symlink": "リンク", "copy": "コピー"}.get(marker.get("mode"), "?") if marker else "旧い実フォルダ(ライブラリに未移行。city_slots.py migrate)"
+            print("  セクタ %d  %-12s %-10s %s  %.0f MB%s" % (sec, n, city_display(n), kind, city_slots.tree_size(d) / 1e6, "   ← 重複" if len(items) > 1 else ""))
+
+
+def do_slots():
+    """Show the current assignment (JP: いまのセクタの割り当てを表示する)."""
+    print_assignments()
+
+
+def do_list():
+    """List the cities that were created (configs), with progress, library and assignment (JP: 作成済みの都市の一覧。読み取りだけ)."""
+    names = sorted(os.path.splitext(f)[0] for f in os.listdir(CITIES) if f.endswith(".json")) if os.path.isdir(CITIES) else []
+    if not names:
+        print("都市の設定が無い(python3 tools/city.py init <識別子> <検索語> で作る)")
+        return
+    lib = city_slots.library()
+    cur = city_slots.slots()
+    where = {n: sec for sec, items in cur.items() for n, _, _ in items}
+    mark = {"done": "○", "stale": "△", "todo": "-"}
+    print("作成済みの都市(設定 %d 件。進み: ○済 △古い -未)\n" % len(names))
+    for n in names:
+        try:
+            c = City(n)
+        except CityError as e:
+            print("%-12s (設定エラー: %s)\n" % (n, str(e).splitlines()[0]))
+            continue
+        used = " + ".join(d["display"] for d in c.cfg["datasets"])
+        if c.cfg.get("legacy_pipeline"):
+            prog = "(旧い経路で作成。city.py では再生成できない。記録用)"
+        else:
+            prog = " ".join("%s%s" % (s, mark[c.state(s)]) for s in ("terrain", "strip", "bldg", "photo", "lod2", "install"))
+        entry = lib.get(n)
+        lib_s = ("有 %.0f MB%s" % (city_slots.tree_size(entry[0]) / 1e6, "(セクタ未割り当てで作成)" if entry[1].get("sector_unassigned") else "")) if entry else "無(install で入れる)"
+        asg = "セクタ %s" % where[n] if n in where else "未割り当て"
+        print("%-12s %s%s\n  進み: %s\n  ライブラリ: %s / 割り当て: %s" % (n, c.cfg["display"], "" if used == c.cfg["display"] else "(使う市: %s)" % used, prog, lib_s, asg))
+        print()
+    print_assignments()
+    print("\n割り当て: python3 tools/city.py assign 0=<都市> 2=<都市> 4=<都市>(軽い処理。ゲームを終了してから)")
+
+
+def parse_assign_items(items):
+    """Parse ['0=kurashiki', '4=hamamatsu'] or ['hamamatsu', '4'] into [(sector, city)] (JP: assign の引数を、[(セクタ, 都市)] にする)."""
+    pairs = []
+    if len(items) == 2 and "=" not in items[0] and "=" not in items[1]:
+        items = ["%s=%s" % (items[1], items[0])]
+    for it in items:
+        sec, _, name = it.partition("=")
+        if not name or not sec.isdigit():
+            raise CityError("assign の指定は <セクタ>=<都市>(例: 0=kurashiki 2=okutama 4=hamamatsu)、または <都市> <セクタ>: %r" % it)
+        pairs.append((int(sec), name))
+    return pairs
+
+
+def do_assign(argv):
+    """Assign created cities to the sectors 0 / 2 / 4 (light: links and meta.json only) (JP: 作成済みの都市を、セクタへ割り当てる。先に全部を検査してから実行する)."""
+    copy = "--copy" in argv
+    force = "--force" in argv
+    items = [a for a in argv if not a.startswith("--")]
+    if not items:
+        raise CityError("使い方: python3 tools/city.py assign 0=kurashiki 2=okutama 4=hamamatsu(まとめて)/ assign <都市> <セクタ>(1 つ)\n"
+                        "  一覧: python3 tools/city.py list / いまの割り当て: python3 tools/city.py slots")
+    pairs = parse_assign_items(items)
+    secs = [s for s, _ in pairs]
+    names = [n for _, n in pairs]
+    bad = [s for s in secs if s not in city_slots.LAND_SECTORS]
+    if bad:
+        raise CityError("セクタは 0 / 2 / 4: %s" % bad)
+    if len(set(secs)) != len(secs) or len(set(names)) != len(names):
+        raise CityError("同じセクタ、または同じ都市が、複数ある: %s" % " ".join("%d=%s" % p for p in pairs))
+    try:
+        city_slots.require_stopped(force)
+        for sec, name in pairs:                                  # 先に、全部を検査する(1 つでも駄目なら、何も変えない)
+            city_slots.prepare_use(name, sec)
+        done = []
+        try:
+            for sec, name in pairs:
+                city_slots.cmd_use(name, sec, copy, force)
+                done.append("%d=%s" % (sec, name))
+        except OSError as e:                                    # 検査のあとの、実行中の失敗(ディスク・権限など)。ここまでに適用した分を知らせる
+            raise CityError("割り当ての途中で失敗した: %s\n  ここまでに適用した分: %s\n  いまの状態: python3 tools/city.py slots" % (e, " ".join(done) or "なし"))
+    except city_slots.SlotError as e:
+        raise CityError(str(e))
+    print()
+    print_assignments()
+    notes = []
+    if 0 in secs:
+        notes.append("セクタ 0 は、部屋・家のある陸。屋内の建物(home.cfg の building)は、その都市の表の行を指す必要がある(pick_home.py で選び直す)")
+    if 2 in secs:
+        notes.append("セクタ 2 は、仮のエアレースのコース(120°・奥多摩の地形を前提)がある。別の都市を置くと、地形にめり込むことがある")
+    for n in notes:
+        print("注意: " + n)
+
+
+def do_unassign(argv):
+    """Take a city (or the city of a sector) out of the slots (JP: 都市(またはセクタの都市)を、枠から外す。ライブラリには残る)."""
+    force = "--force" in argv
+    items = [a for a in argv if not a.startswith("--")]
+    if not items:
+        raise CityError("使い方: python3 tools/city.py unassign <都市|セクタ>(ライブラリには残る)")
+    cur = city_slots.slots()
+    try:
+        for it in items:
+            if it.isdigit():
+                found = [n for n, _, _ in cur.get(int(it), [])]
+                if not found:
+                    raise CityError("セクタ %s は空" % it)
+                for n in found:
+                    city_slots.cmd_unuse(n, force)
+            else:
+                city_slots.cmd_unuse(it, force)
+    except city_slots.SlotError as e:
+        raise CityError(str(e))
+    print()
+    print_assignments()
 
 
 QUICKSTART = """city.py の簡単な使い方(詳しくは --help と SPECS/city-pipeline.md)。例: 岡山市
@@ -835,7 +1086,8 @@ QUICKSTART = """city.py の簡単な使い方(詳しくは --help と SPECS/city
   python3 tools/city.py okayama plan                  地図で帯を決める(「保存して終了」/「保存せずに中断」)
   python3 tools/city.py okayama suggest               帯にかかる都市(隣の市)を探す → add 33202 で足す
   python3 tools/city.py okayama all                   terrain → strip → bldg → photo → install → check
-  python3 tools/city_slots.py use okayama             ゲームの枠へ置く(ゲームを終了してから)
+  python3 tools/city.py list / slots                  作成済みの都市の一覧 / セクタの割り当て
+  python3 tools/city.py assign 4=okayama              セクタ 4 へ割り当てる(軽い。ゲームを終了してから)。まとめて: assign 0=<都市> 2=<都市> 4=<都市>
 
   識別子 = 内部で使う名前(半角の英小文字で始まり、英小文字・数字・_ だけ)。検索語 = 日本語の市名(PLATEAU が無い市は 0 件)。
 """
@@ -856,6 +1108,18 @@ def main(argv=None):
             return 0
         if argv[0] == "catalog":
             do_catalog(argv[1:])
+            return 0
+        if argv[0] == "list":
+            do_list()
+            return 0
+        if argv[0] == "slots":
+            do_slots()
+            return 0
+        if argv[0] == "assign":
+            do_assign(argv[1:])
+            return 0
+        if argv[0] == "unassign":
+            do_unassign(argv[1:])
             return 0
         ap = argparse.ArgumentParser(prog="city.py", add_help=False)
         ap.add_argument("name")

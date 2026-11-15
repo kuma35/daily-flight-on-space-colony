@@ -40,7 +40,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from dem_mosaic import mesh_bounds as mesh_bounds_2nd  # noqa: E402
-from dem_stats import read_triangles  # noqa: E402
+from dem_stats import read_dem  # noqa: E402
 from dem_to_grid import (LICENSE_NOTE, _fill_holes, _tool_version, check_outside_git, meters_per_degree,  # noqa: E402
                          write_output)
 from paths import cache_dir as _cache_dir  # noqa: E402
@@ -51,6 +51,7 @@ LEGACY_LAT0, LEGACY_LON0, LEGACY_REF_LAT = 34.0, 137.0, 34.75
 # 全国の格子の原点(度)。日本のどこでも、原点の北東になる
 GLOBAL_LAT0, GLOBAL_LON0 = 20.0, 120.0
 REF_LAT_STEP = 0.25
+READER_VERSION = 2                   # 地形ファイルの読み方の版。2 = 標高点(gml:pos)の地形も読む(浜松市。2026-11-15)。1 = 三角形だけ(標高点のファイルは、空のキャッシュになっていた)
 R = 3000.0
 HALF_W = math.pi * R / 3 / 2
 DEFAULT_CACHE = _cache_dir("dem")
@@ -149,9 +150,39 @@ def cache_valid(path, info, lat):
         with np.load(path) as z:
             key = (round(float(z["lat0"]), 6), round(float(z["lon0"]), 6), round(float(z["ref_lat"]), 6)) if "lat0" in z.files else (
                 LEGACY_LAT0, LEGACY_LON0, LEGACY_REF_LAT)
+            if "reader" not in z.files and "triangles" in z.files and int(z["triangles"]) == 0:        # 読み方の版 1 で、三角形が 0 のキャッシュ(標高点のファイルが空になったもの)は、読み直す
+                return False
             return int(z["crc"]) == info["crc"] and int(z["size"]) == info["size"] and float(z["cell"]) == info["cell"] and key == lat.key()
     except (OSError, ValueError, KeyError):
         return False
+
+
+def rasterize_points(pts, lat, cell):
+    """Bin mass points (lat, lon, height) onto the lattice; return (w, h, r0, c0, n) like the triangle path.
+
+    JP: 標高点を格子の升に集める。升に点があれば、重み = 升の面積(三角形の面積の重みと同じ単位。升を覆う三角形の面積の合計に相当)、高さ = 点の平均。
+    戻り値は、三角形の経路と同じ形(w、h = 重み × 高さ、r0、c0、点の数)。点が無ければ、空。
+    """
+    if len(pts) == 0:
+        return np.zeros((0, 0)), np.zeros((0, 0)), 0, 0, 0
+    x = (pts[:, 1] - lat.lon0) * lat.m_lon
+    y = (pts[:, 0] - lat.lat0) * lat.m_lat
+    hh = pts[:, 2]
+    ok = np.isfinite(x) & np.isfinite(y) & np.isfinite(hh) & (x >= 0) & (y >= 0)
+    if not ok.any():
+        return np.zeros((0, 0)), np.zeros((0, 0)), 0, 0, 0
+    ix = (x[ok] / cell).astype(np.int64)
+    iy = (y[ok] / cell).astype(np.int64)
+    r0, c0 = int(iy.min()), int(ix.min())
+    rows, cols = int(iy.max()) - r0 + 1, int(ix.max()) - c0 + 1
+    idx = (iy - r0) * cols + (ix - c0)
+    count = np.bincount(idx, minlength=rows * cols).astype(np.float64)
+    hsum = np.bincount(idx, weights=hh[ok], minlength=rows * cols)
+    occupied = count > 0
+    mean = np.zeros_like(count)
+    mean[occupied] = hsum[occupied] / count[occupied]
+    w = np.where(occupied, cell * cell, 0.0).reshape(rows, cols)
+    return w, (w * mean.reshape(rows, cols)), r0, c0, int(ok.sum())
 
 
 _ZIPS = {}
@@ -167,11 +198,12 @@ def _worker(job):
     if zf is None:
         zf = _ZIPS[url] = open_zip(url)
     t0 = time.time()
-    tris, skipped = read_triangles(zf, member)
+    kind, tris, skipped = read_dem(zf, member)                              # TIN か標高点(gml:pos)かを見分けて、1 回だけ読む
     cell = info["cell"]
-    if len(tris) == 0:
-        w, h, r0, c0 = np.zeros((0, 0)), np.zeros((0, 0)), 0, 0
-        n = 0
+    if kind == "points":
+        w, h, r0, c0, n = rasterize_points(tris, lat, cell)
+    elif len(tris) == 0:
+        w, h, r0, c0, n = np.zeros((0, 0)), np.zeros((0, 0)), 0, 0, 0
     else:
         x = (tris[:, :, 1] - lat.lon0) * lat.m_lon
         y = (tris[:, :, 0] - lat.lat0) * lat.m_lat
@@ -191,7 +223,7 @@ def _worker(job):
     del tris
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp.npz"
-    np.savez_compressed(tmp, w=w, h=h, r0=r0, c0=c0, crc=info["crc"], size=info["size"], cell=cell, triangles=n, skipped=skipped,
+    np.savez_compressed(tmp, w=w, h=h, r0=r0, c0=c0, crc=info["crc"], size=info["size"], cell=cell, triangles=n, skipped=skipped, reader=READER_VERSION,
                         lat0=lat.lat0, lon0=lat.lon0, ref_lat=lat.ref_lat,
                         url=url, member=member, fetched=datetime.datetime.now().astimezone().isoformat(timespec="seconds"))
     os.replace(tmp, path)
@@ -237,6 +269,24 @@ def self_test():
     np.savez_compressed(new, crc=1, size=2, cell=10.0, lat0=GLOBAL_LAT0, lon0=GLOBAL_LON0, ref_lat=34.75)
     assert cache_valid(new, info, glob) and not cache_valid(new, info, legacy)
     assert not cache_valid(new, {"crc": 9, "size": 2, "cell": 10.0}, glob)
+    empty_v1 = os.path.join(d, "c.npz")                  # 読み方の版 1 で、三角形が 0(標高点のファイルが空になったもの)→ 読み直す
+    np.savez_compressed(empty_v1, crc=1, size=2, cell=10.0, triangles=0)
+    assert not cache_valid(empty_v1, info, legacy)
+    ok_v1 = os.path.join(d, "e.npz")                     # 読み方の版 1 で、三角形が 1 以上のキャッシュ(豊橋・湖西の既存)は、そのまま使える
+    np.savez_compressed(ok_v1, crc=1, size=2, cell=10.0, triangles=5)
+    assert cache_valid(ok_v1, info, legacy)
+    empty_v2 = os.path.join(d, "f.npz")                  # 読み方の版 2 で、本当に空のファイルは、そのまま(読み直さない)
+    np.savez_compressed(empty_v2, crc=1, size=2, cell=10.0, triangles=0, reader=READER_VERSION)
+    assert cache_valid(empty_v2, info, legacy)
+    # 標高点の升への集計: 升 1 つに 3 点(10, 20, 30 m)→ 重み = 升の面積、高さ = 平均 20 m。別の升に 1 点
+    lt = Lattice(GLOBAL_LAT0, GLOBAL_LON0, 35.0)
+    base_lat, base_lon = GLOBAL_LAT0 + 1000.0 / lt.m_lat, GLOBAL_LON0 + 1000.0 / lt.m_lon
+    pts = np.array([[base_lat + 1 / lt.m_lat, base_lon + 1 / lt.m_lon, 10.0], [base_lat + 2 / lt.m_lat, base_lon + 3 / lt.m_lon, 20.0],
+                    [base_lat + 3 / lt.m_lat, base_lon + 5 / lt.m_lon, 30.0], [base_lat + 15 / lt.m_lat, base_lon + 15 / lt.m_lon, 7.0]])
+    w, hw, r0, c0, n = rasterize_points(pts, lt, 10.0)
+    assert n == 4 and r0 == 100 and c0 == 100 and w.shape == (2, 2), (n, r0, c0, w.shape)
+    assert w[0, 0] == 100.0 and abs(hw[0, 0] / w[0, 0] - 20.0) < 1e-9 and w[1, 1] == 100.0 and abs(hw[1, 1] / w[1, 1] - 7.0) < 1e-9 and w[0, 1] == 0.0
+    assert rasterize_points(np.empty((0, 3)), lt, 10.0)[4] == 0
     assert cache_path("/c", "x", "udx/dem/a.gml", legacy) == "/c/x/a.gml.npz" and cache_path("/c", "x", "udx/dem/a.gml", glob) == "/c/x/a.gml.g34.75.npz"
     print("自己検査 OK")
 

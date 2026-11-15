@@ -215,7 +215,9 @@ with open(c11.plan, "w", encoding="utf-8") as f:
 buf = io.StringIO()
 with redirect_stdout(buf):
     city.do_suggest(c11, args_s)
-check("suggest: 出力に浜松市と湖西市が出る(帯にかかる)。磐田市(データなし)は出ない", "浜松市" in buf.getvalue() and "湖西市" in buf.getvalue() and "磐田市" not in buf.getvalue())
+out_s = buf.getvalue()
+check("suggest: 出力に浜松市と湖西市が出る(帯にかかる)。磐田市(データなし)は、表に出ず、『外してよい』に出る", "浜松市" in out_s and "湖西市" in out_s and "外してよい" in out_s and "磐田市" not in out_s.split("外してよい")[0].split("状態")[-1])
+check("suggest: 外してよい都市の remove コマンドが出る", "remove 22210" in out_s)
 check("suggest: 湖西市(設定にある・LOD3 のみ)に注意が出る", "LOD3 だけ" in buf.getvalue())
 raw = json.load(open(city.config_path("t11"), encoding="utf-8"))
 raw["datasets"] = [d for d in raw["datasets"] if d["code"] != "22130"]
@@ -227,6 +229,28 @@ args_sa.yes = True
 with redirect_stdout(io.StringIO()):
     city.do_suggest(city.City("t11"), args_sa)
 check("suggest --add --yes: 候補(浜松市)が足される", "22130" in [d["code"] for d in json.load(open(city.config_path("t11"), encoding="utf-8"))["datasets"]])
+write_cfg("t15", datasets=[{"name": "base", "romaji": "base-shi", "display": "基準市", "code": "11111", "fiscal_year": 2024, "zip_url": "http://x/b.zip", "dem": "none", "bldg": True}])
+args_multi = type("A", (), {"rest": ["22130", "nowhere", "22221"], "year": None, "dem": None, "no_bldg": False, "pick": None, "force": False})()
+buf = io.StringIO()
+with redirect_stdout(buf):
+    msg_multi = raises(lambda: city.do_add(city.City("t15"), args_multi)) or ""
+codes_multi = [d["code"] for d in json.load(open(city.config_path("t15"), encoding="utf-8"))["datasets"]]
+check("add: 複数をまとめて指定できる(見つからない 1 つがあっても、残りは足す)", codes_multi == ["11111", "22130", "22221"])
+check("add: 足せなかったものを、最後に報告する(終了は失敗)", "nowhere" in msg_multi and "スキップ" in buf.getvalue())
+args_multi2 = type("A", (), {"rest": ["22210", "22221"], "year": 2023, "dem": None, "no_bldg": False, "pick": None, "force": False})()
+check("add: 複数のとき --year は断る", "1 つのとき" in (raises(lambda: city.do_add(city.City("t15"), args_multi2)) or ""))
+args_rm = type("A", (), {"rest": ["22221", "豊橋"], "year": None, "dem": None, "no_bldg": False, "pick": None, "force": False})()
+with redirect_stdout(io.StringIO()):
+    msg_rm = raises(lambda: city.do_remove(city.City("t15"), args_rm))
+check("remove: 設定に無い都市(豊橋)があれば、何も外さずに断る(設定の都市を案内)", bool(msg_rm) and "豊橋" in msg_rm and [d["code"] for d in json.load(open(city.config_path("t15"), encoding="utf-8"))["datasets"]] == ["11111", "22130", "22221"])
+args_rm.rest = ["22221", "hamamatsu"]
+with redirect_stdout(io.StringIO()):
+    city.do_remove(city.City("t15"), args_rm)
+check("remove: コードと name(datasets の name)で、複数をまとめて外せる", [d["code"] for d in json.load(open(city.config_path("t15"), encoding="utf-8"))["datasets"]] == ["11111"])
+args_rm.rest = ["22221"]
+check("remove: すでに無い都市は断る", "設定に無い" in (raises(lambda: city.do_remove(city.City("t15"), args_rm)) or ""))
+args_rm.rest = ["11111"]
+check("remove: すべては外せない(datasets が空になる)", "すべての都市" in (raises(lambda: city.do_remove(city.City("t15"), args_rm)) or ""))
 n_before = len(json.load(open(city.config_path("t11"), encoding="utf-8"))["datasets"])
 with redirect_stdout(io.StringIO()):
     city.do_suggest(city.City("t11"), args_sa)               # 2 回目: すでに足したものは、二重に足されない
@@ -245,6 +269,120 @@ for badname in ("toyo__hashi", "abc_", "a" * 33):
     check("識別子 %r は断る" % badname, not city.NAME_RE.match(badname))
 check("識別子 'toyohashi2'・'hamamatsu_2' は通る", bool(city.NAME_RE.match("toyohashi2")) and bool(city.NAME_RE.match("hamamatsu_2")))
 os.remove(c11.plan)
+
+print("\n[lod2-scan(偽の scan。ネットワーク不要)]")
+c14 = city.City("t11")
+with open(c14.plan, "w", encoding="utf-8") as f:
+    json.dump({"segments": [{"center": {"lat": 35.0, "lon": 139.0}, "bearing_deg": 90.0, "length_m": 1000.0}]}, f)
+calls = []
+
+
+def fake_scan(plan, ds, gml_cache, scan_cache, progress=None, **kw):
+    calls.append((plan, [d["name"] for d in ds], gml_cache, scan_cache))
+    if progress:
+        progress(1, 1, "1/1 x")
+    return {"segments": plan["segments"], "files": 1, "n_bldg": 5, "n_lod2": 2, "n_lod2_in_strip": 1, "datasets": {"kosai": {"files": 1, "n_bldg": 5, "n_lod2": 2}},
+            "lod2": [[35.0, 139.0, True], [35.1, 139.1, False]], "created": "2026-11-15T00:00:00+09:00"}
+_orig_scan = city.lod2_scan.scan
+city.lod2_scan.scan = fake_scan
+buf = io.StringIO()
+with redirect_stdout(buf):
+    city.do_lod2_scan(c14, type("A", (), {"force": False})())
+city.lod2_scan.scan = _orig_scan
+check("lod2-scan: 結果が保存される(plan の地図が読む)", json.load(open(c14.lod2_scan_json, encoding="utf-8"))["n_lod2"] == 2)
+check("lod2-scan: 建物のある全データセットと、共有の GML キャッシュ・結果のキャッシュの置き場を渡す", calls and calls[0][1] and calls[0][2].endswith("gml_cache") and calls[0][3].endswith("lod2scan"))
+check("lod2-scan: 要約が出る(LOD2 の建物 2 棟・帯の中 1 棟)", "LOD2 の建物 2 棟" in buf.getvalue() and "帯の中 1 棟" in buf.getvalue())
+check("lod2-scan: 計画が無いと止まる(plan を案内)", (os.remove(c14.plan) or True) and "plan" in (raises(lambda: city.do_lod2_scan(city.City("t11"), None)) or ""))
+
+print("\n[セクタは、あとから割り当てる(list・slots・assign・unassign)]")
+write_cfg("t20", sector=None)
+c20 = city.City("t20")
+check("設定に sector が無くても読める(未割り当て)", c20.cfg.get("sector") is None)
+cfg_bad = write_cfg("t21", sector=3)
+# 新しい init が作る設定(sector のキーそのものが無い)で、全段階の入力・status・list が落ちないこと(KeyError の再発防止)
+cfg_nokey = write_cfg("t22")
+cfg_nokey.pop("sector", None)
+json.dump(cfg_nokey, open(os.path.join(city.CITIES, "t22.json"), "w", encoding="utf-8"), ensure_ascii=False)
+c22 = city.City("t22")
+ok22 = True
+try:
+    for st_ in ("coverage", "plan", "terrain", "strip", "bldg", "photo", "lod2", "install"):
+        c22.digest(st_)
+    os.makedirs(c22.work, exist_ok=True)
+    c22.write_stamp("coverage", c22.digest("coverage"), 1.0)
+    with redirect_stdout(io.StringIO()):
+        city.do_status(c22, None)
+        city.do_list()
+except Exception as e_:                                              # noqa: BLE001
+    ok22 = False
+    print("    例外:", type(e_).__name__, e_)
+check("sector のキーが無い設定(新しい init の既定)でも、全段階の入力・status・list が動く", ok22)
+check("init: 予約名(list など)は、ネットワークの前に断る", "予約" in (raises(lambda: city.do_init(["list", "岡山", "--pick", "1"])) or ""))
+check("sector が 0/2/4 以外なら断る(無しは可)", "sector" in (raises(lambda: city.City("t21")) or ""))
+check("予約名(list など)は、都市の名前に使えない", all("予約" in (raises(lambda: city.load_config(r)) or "") for r in ("list", "assign", "slots")))
+import city_slots  # noqa: E402
+ud_lib = os.path.join(city_slots.dirs()[1])
+ud_slot = os.path.join(city_slots.dirs()[0])
+
+
+def make_lib(name, sector, unassigned=False):
+    """Make a library city (JP: ライブラリに、試験用の都市を作る)."""
+    d = os.path.join(ud_lib, name)
+    os.makedirs(os.path.join(d, "lod2"), exist_ok=True)
+    m = {"sector": sector, "axial_cells": 1, "angle_cells": 1}
+    if unassigned:
+        m["sector_unassigned"] = True
+    json.dump(m, open(os.path.join(d, "meta.json"), "w", encoding="utf-8"))
+    open(os.path.join(d, "height.f32"), "wb").write(b"x" * 4)
+    open(os.path.join(d, "lod2", "lod2.json"), "w").write("{}")
+
+
+for n_, s_ in (("ka", 0), ("kb", 2), ("kc", 4)):
+    make_lib(n_, s_)
+make_lib("kn", 0, unassigned=True)
+os.environ["PATH"] = os.environ.get("PATH", "")
+_gr = city_slots.godot_running
+city_slots.godot_running = lambda: False                              # 試験: Godot は動いていないことにする
+with redirect_stdout(io.StringIO()):
+    city.do_assign(["0=ka", "2=kb", "4=kc"])
+check("assign: 3 つをまとめて割り当てる(リンク)", [os.path.islink(os.path.join(ud_slot, n_, "height.f32")) for n_ in ("ka", "kb", "kc")] == [True] * 3
+      and [json.load(open(os.path.join(ud_slot, n_, "meta.json")))["sector"] for n_ in ("ka", "kb", "kc")] == [0, 2, 4])
+buf = io.StringIO()
+with redirect_stdout(buf):
+    city.do_assign(["0=kc", "4=ka"])                                     # 入れ替え(1 回の指定で)
+check("assign: セクタの入れ替えができる(0 と 4)。割り当て後に、いまの表が出る", [json.load(open(os.path.join(ud_slot, n_, "meta.json")))["sector"] for n_ in ("ka", "kb", "kc")] == [4, 2, 0]
+      and "セクタ 0  kc" in buf.getvalue() and "セクタ 4  ka" in buf.getvalue())
+check("assign: セクタ 0 の注意(部屋・家のある陸)が出る", "部屋" in buf.getvalue())
+before = sorted(os.listdir(ud_slot))
+check("assign: ライブラリに無い都市があれば、何も変えずに断る(install を案内)", "install" in (raises(lambda: city.do_assign(["0=ka", "2=nothing"])) or "") and sorted(os.listdir(ud_slot)) == before
+      and json.load(open(os.path.join(ud_slot, "ka", "meta.json")))["sector"] == 4)
+check("assign: セクタが 0/2/4 でなければ断る", "0 / 2 / 4" in (raises(lambda: city.do_assign(["1=ka"])) or ""))
+check("assign: 同じセクタ・同じ都市の重複は断る", "重複" in (raises(lambda: city.do_assign(["0=ka", "0=kb"])) or "") or "複数" in (raises(lambda: city.do_assign(["0=ka", "2=ka"])) or ""))
+buf2 = io.StringIO()
+with redirect_stdout(buf2):
+    city.do_assign(["kb", "2"])
+check("assign: <都市> <セクタ> の形で 1 つ割り当てられる", json.load(open(os.path.join(ud_slot, "kb", "meta.json")))["sector"] == 2)
+check("assign: セクタ 2 の注意(仮のエアレースのコース)が出る", "エアレース" in buf2.getvalue())
+with redirect_stdout(io.StringIO()):
+    city.do_assign(["kn", "2"])                                          # セクタ未割り当てで作った都市を、2 に(kb は外れる)
+sm = json.load(open(os.path.join(ud_slot, "kn", "meta.json")))
+check("assign: セクタ未割り当てで作った都市も、セクタを指定して割り当てられる(同じセクタの都市は外れる)", sm["sector"] == 2 and "sector_unassigned" not in sm and not os.path.exists(os.path.join(ud_slot, "kb")))
+with redirect_stdout(io.StringIO()):
+    city.do_unassign(["kn"])
+check("unassign: 枠から外れ、ライブラリには残る", not os.path.exists(os.path.join(ud_slot, "kn")) and os.path.exists(os.path.join(ud_lib, "kn", "meta.json")))
+with redirect_stdout(io.StringIO()):
+    city.do_unassign(["0"])                                              # セクタ番号で外す(セクタ 0 は kc)
+check("unassign: セクタ番号でも外せる", not os.path.exists(os.path.join(ud_slot, "kc")))
+check("unassign: 空のセクタは断る", "空" in (raises(lambda: city.do_unassign(["2"])) or ""))
+buf = io.StringIO()
+with redirect_stdout(buf):
+    city.do_slots()
+check("slots: セクタ 0・2・4 の表が出る(空のセクタも)", "セクタ 0  (空)" in buf.getvalue() and "セクタ 4  ka" in buf.getvalue())
+buf = io.StringIO()
+with redirect_stdout(buf):
+    city.do_list()
+check("list: 設定の都市と、割り当てが出る", "t20" in buf.getvalue() and "未割り当て" in buf.getvalue())
+city_slots.godot_running = _gr
 
 print("\n[init の雛形]")
 check("COMMANDS に全段階がある", all(k in city.COMMANDS for k in ("status", "doctor", "coverage", "plan", "terrain", "strip", "bldg", "photo", "lod2-map", "lod2", "install", "check", "all")))

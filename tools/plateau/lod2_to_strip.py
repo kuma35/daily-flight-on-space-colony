@@ -449,8 +449,15 @@ def main():
                     if pts[0] == pts[-1]:
                         pts = pts[:-1]
                     rings.append((typ, rid, pts))
-                if rings and rings[0][0] == "exterior":
-                    faces.append((kind, rings))
+                # JP: 1 つの面要素(RoofSurface など)に、ポリゴンが複数あるデータがある(浜松。2026-11-15)。外周ごとに面を分け、
+                # 穴(interior)は直前の外周につける(以前は、2 つ目以降のポリゴンを穴として扱い、面が欠けていた)。
+                cur = None
+                for r in rings:
+                    if r[0] == "exterior":
+                        cur = [r]
+                        faces.append((kind, cur))
+                    elif cur is not None:
+                        cur.append(r)
         if not faces:
             sys.exit("LOD2 の面が無い(LOD1 だけの建物): %s" % nm)
         base_h = min(p[2] for _, rs in faces for r in rs for p in r[2])

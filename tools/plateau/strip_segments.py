@@ -236,7 +236,7 @@ def main():
             segs = parse_plan({"segments": joined})
     except (ValueError, KeyError, TypeError) as e:
         sys.exit("計画が不正: %s" % e)
-    sector = int(opts["--sector"]) if opts["--sector"] is not None else int(plan.get("sector", -1))
+    sector = int(opts["--sector"]) if opts["--sector"] is not None else int(plan["sector"] if plan.get("sector") is not None else -1)
     if not (0 <= sector <= 5 and sector % 2 == 0):
         sys.exit("sector は、陸のセクタ(0, 2, 4)のどれか(計画の sector か --sector): %d" % sector)
     check_outside_git(out_dir)

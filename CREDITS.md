@@ -16,6 +16,7 @@ https://maps.gsi.go.jp/development/ichiran.html
 - 豊橋市(2024年度) https://www.geospatial.jp/ckan/dataset/plateau-23201-toyohashi-shi-2024
 - 湖西市(2023年度) https://www.geospatial.jp/ckan/dataset/plateau-22221-kosai-shi-2023
 - 豊川市(2022年度) https://www.geospatial.jp/ckan/dataset/plateau-23207-toyokawa-shi-2022
+- 浜松市(2023年度) https://www.geospatial.jp/ckan/dataset/plateau-22130-hamamatsu-shi-2023
 
 本作のデータは、公共測量の測量成果(上記の各市町の 3D 都市モデル)を使用しています(測量法第44条第4項)。
 
