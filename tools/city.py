@@ -22,6 +22,7 @@ JP: 都市 1 つぶんの、陸(帯)の作成の全工程を、設定ファイ�
     python3 tools/city.py <都市> photo         航空写真の取得と焼き込み(photo_fetch.py + photo_bake.py)
     python3 tools/city.py <都市> lod2-map      LOD2 の建物を選ぶ地図を作って配る(lod2_map.py + map_server.py。選定はユーザー)
     python3 tools/city.py <都市> lod2          選んだ LOD2 を変換(lod2_to_strip.py)
+    python3 tools/city.py <都市> course        エアレースのリングと射撃のバルーンを、帯の上に置く(course_editor.py + map_server.py。置き場所はユーザーが決める)
     python3 tools/city.py <都市> install       ゲームのライブラリへ入れる(`user://terrain_library/<都市>/`)
     python3 tools/city.py <都市> check         出来上がりの検査(ファイル・整合・出典)
     python3 tools/city.py <都市> all           計画があれば、terrain から check まで順に(対話の段階は含まない)
@@ -155,6 +156,8 @@ class City:
         self.lod2 = os.path.join(self.work, "lod2")
         self.plan = os.path.join(PLANS, self.cfg["plan"])
         self.picks = os.path.join(PLANS, name + "_lod2_picks.json")
+        self.course = os.path.join(PLANS, name + "_course.json")                   # エアレースのリング・射撃のバルーン(ユーザーが決める。git に入れる)
+        self.course_html = os.path.join(self.work, "course.html")
         self.adjust = os.path.join(PLANS, name + "_lod2_adjust.json")
         self.library = os.path.join(paths.user_dir(), "terrain_library", name)
 
@@ -448,6 +451,43 @@ def do_lod2_map(c, args):
     serve_map(c, c.lod2_map, args)
 
 
+def publish_course(c):
+    """Copy the saved course into the library and the slot (JP: 保存したコースを、ライブラリ(と枠)へ入れる。軽い処理)."""
+    if not os.path.exists(c.course):
+        return
+    dst = os.path.join(c.library, "course.json")
+    if os.path.exists(dst) and open(dst, "rb").read() == open(c.course, "rb").read():
+        return                                 # 変わっていない
+    if not os.path.isfile(os.path.join(c.library, "meta.json")):
+        print("  ライブラリが無いので、コースはまだゲームへ入らない(install の時に入る)")
+        return
+    shutil.copy2(c.course, os.path.join(c.library, "course.json"))
+    print("  ライブラリへ入れた: %s" % os.path.join(c.library, "course.json"))
+    try:
+        refresh_slot(c)
+    except CityError as e:
+        print("  注意: %s" % e)
+
+
+def do_course(c, args):
+    """Edit the air-race rings and the gunnery balloons on the strip (JP: エアレースのリングと射撃のバルーンを、帯の上に置く。置き場所はユーザーが決める)."""
+    need(os.path.join(c.library, "meta.json"), "ライブラリ(帯の写真・高さ)", "python3 tools/city.py %s install" % c.name)
+    os.makedirs(c.work, exist_ok=True)
+    cmd = [tool("plateau/course_editor.py"), c.library, c.course_html, "--city", c.name]
+    if os.path.exists(c.course):
+        cmd += ["--course", c.course]
+    run(cmd)
+    if getattr(args, "no_serve", False):
+        print("\n編集ページ: %s(ファイルとして開くと、保存はダウンロードになる。保存したファイルは %s へ置く)" % (c.course_html, c.course))
+        return
+    print("\nブラウザで、リングとバルーンを置く。「保存して終了」で、%s へ保存して止まり、ライブラリへ入れる(ゲームの次の起動から効く)。" % c.course)
+    print("決めずに止めるときは「保存せずに中断」(終了コード 2)。")
+    try:
+        serve_map(c, c.course_html, args)
+    finally:                                   # 「保存」のあとに「保存せずに中断」を押しても、保存済みのコースは、ライブラリへ入れる
+        publish_course(c)
+
+
 def do_lod2(c, args):
     """Convert the picked LOD2 buildings (JP: 選んだ LOD2 の建物を変換する)."""
     if not os.path.exists(c.picks):
@@ -517,6 +557,8 @@ def do_install(c, args):
             shutil.copy2(os.path.join(c.bldg_strip, f), os.path.join(c.library, f))
         if os.path.isdir(c.lod2):
             shutil.copytree(c.lod2, os.path.join(c.library, "lod2"))
+        if os.path.exists(c.course):
+            shutil.copy2(c.course, os.path.join(c.library, "course.json"))
         print("  ライブラリへ入れた: %s" % c.library)
     stage_wrapper(c, "install", go, args.force)
     refresh_slot(c)
@@ -927,7 +969,7 @@ def do_init(argv):
 COMMANDS = {
     "status": do_status, "doctor": do_doctor, "coverage": do_coverage, "plan": do_plan, "terrain": do_terrain, "strip": do_strip,
     "bldg": do_bldg, "photo": do_photo, "lod2-map": do_lod2_map, "lod2": do_lod2, "install": do_install, "check": do_check, "all": do_all,
-    "suggest": do_suggest, "add": do_add, "remove": do_remove, "lod2-scan": do_lod2_scan,
+    "course": do_course, "suggest": do_suggest, "add": do_add, "remove": do_remove, "lod2-scan": do_lod2_scan,
 }
 
 

@@ -27,8 +27,10 @@ var course_name := ""
 ## リングごとの Dictionary: pos(Vector3)、normal(Vector3。進む向き)、alive(bool)。コースの順。
 var rings: Array = []
 var passed := 0
-## 通過したリングのうち、コースの順で一番後ろの番号(-1 = まだ無い)。「次のリング」の目印に使う。
-var last_index := -1
+## コースごと(番号 = ring["course"])の、通過したリングのうち、コースの順で一番後ろの番号(無ければ無い)。「次のリング」の目印に使う。
+var _last := {}
+## コースの数(`build` は 1、`build_courses` は都市の数)。
+var course_count := 1
 ## 出発の位置。angle・axial・altitude・heading(1 = +x 向き、-1 = -x 向き)。リングが無ければ空。
 var start := {}
 
@@ -46,20 +48,41 @@ func remaining() -> int:
 ## 手前に残っているときは)残っている最初のもの。全部通ったら -1。
 ## JP: 通過の判定はコースの順を見ない(順を飛ばしても数える)。目印は、取り逃したリングに引き止められないようにする。
 func next_index() -> int:
-	for i in range(last_index + 1, rings.size()):
-		if rings[i]["alive"]:
+	for c in course_count:
+		var n := next_index_in(c)
+		if n >= 0:
+			return n
+	return -1
+
+
+## コース c の、次に通るリングの番号(`next_index` と同じ規則。そのコースの中だけ)。全部通ったら -1。
+func next_index_in(c: int) -> int:
+	var last: int = _last.get(c, -1)
+	for i in range(last + 1, rings.size()):
+		if rings[i].get("course", 0) == c and rings[i]["alive"]:
 			return i
 	for i in rings.size():
-		if rings[i]["alive"]:
+		if rings[i].get("course", 0) == c and rings[i]["alive"]:
 			return i
 	return -1
+
+
+## 全コースの「次のリング」の番号の一覧(無いコースは含めない)。
+func next_indices() -> Array:
+	var out: Array = []
+	for c in course_count:
+		var n := next_index_in(c)
+		if n >= 0:
+			out.append(n)
+	return out
 
 
 ## 点列 [[角度, 軸方向, 高度], ...] からコースを作る。physics は ColonyPhysics(Autoload)。
 func build(points: Array, physics: Node, p_name := "", p_radius := RING_RADIUS) -> void:
 	rings.clear()
 	passed = 0
-	last_index = -1
+	_last = {}
+	course_count = 1
 	course_name = p_name
 	radius = p_radius
 	start = {}
@@ -75,7 +98,7 @@ func build(points: Array, physics: Node, p_name := "", p_radius := RING_RADIUS) 
 			dir += (pos[i + 1] - pos[i]).normalized()
 		if dir.length() < 0.001:
 			dir = Vector3.RIGHT
-		rings.append({"pos": pos[i], "normal": dir.normalized(), "alive": true})
+		rings.append({"pos": pos[i], "normal": dir.normalized(), "alive": true, "course": 0})
 	if not points.is_empty():
 		var first: Array = points[0]
 		var heading := 1.0
@@ -87,6 +110,54 @@ func build(points: Array, physics: Node, p_name := "", p_radius := RING_RADIUS) 
 			"altitude": float(first[2]),
 			"heading": heading,
 		}
+
+
+## 都市ごとの設定(`TerrainField.course`)の配列から、全部のリングを作る(コースの順 = 配列の順)。physics は ColonyPhysics、
+## terrain は TerrainSet(地面の高さに、リングの高さ `agl` を足す)。prefer_sector のコースがあれば、出発はそのコースから。
+## JP: リングの向き(くぐる向き)= 軸方向(+x)を方位 heading_deg(0 = +x、90 = スピンワード)に回し、ピッチ pitch_deg(上が正)で傾けた向き。
+func build_courses(courses: Array, physics: Node, terrain, prefer_sector := -1, p_name := "") -> void:
+	rings.clear()
+	passed = 0
+	_last = {}
+	course_name = p_name
+	start = {}
+	var used := 0
+	var first_ring := {}
+	var first_alt := 0.0
+	var first_angle := 0.0
+	var first_axial := 0.0
+	var prefer_found := false
+	for course in courses:
+		if course["rings"].is_empty():
+			continue
+		radius = float(course["ring_radius"]) if used == 0 else radius           # リングの大きさは、全コース共通(最初のコースの値)
+		for r in course["rings"]:
+			var angle := float(r["angle"])
+			var axial := float(r["axial"])
+			var ground: float = terrain.surface_altitude(angle, axial) if terrain != null else 0.0
+			var alt := clampf(ground + float(r["agl"]), 1.0, physics.RADIUS - 100.0)
+			var pos: Vector3 = physics.surface_position(angle, axial, alt)
+			var up: Vector3 = physics.up_at(pos)
+			var tang: Vector3 = (physics.surface_position(angle + 0.01, axial, alt) - pos).normalized()
+			var h := deg_to_rad(float(r["heading"]))
+			var p := deg_to_rad(float(r["pitch"]))
+			var flat := Vector3.RIGHT * cos(h) + tang * sin(h)
+			var normal := (flat * cos(p) + up * sin(p)).normalized()
+			rings.append({"pos": pos, "normal": normal, "alive": true, "course": used, "alt": alt, "angle": angle, "axial": axial})
+		if first_ring.is_empty() or (prefer_sector >= 0 and int(course["sector"]) == prefer_sector and not prefer_found):
+			var ring0: Dictionary = rings[rings.size() - course["rings"].size()]
+			first_ring = ring0
+			prefer_found = prefer_sector >= 0 and int(course["sector"]) == prefer_sector
+		used += 1
+	course_count = maxi(used, 1)
+	if rings.is_empty():
+		return
+	var heading_sign := 1.0 if float(first_ring["normal"].x) >= 0.0 else -1.0
+	var start_axial := clampf(float(first_ring["axial"]) - heading_sign * START_BEFORE, -14000.0, 14000.0)
+	var start_alt := float(first_ring["alt"])
+	if terrain != null:                                                  # 出発点が山の中にならないよう、地面の 100 m 上より下げない
+		start_alt = maxf(start_alt, terrain.surface_altitude(float(first_ring["angle"]), start_axial) + 100.0)
+	start = {"angle": float(first_ring["angle"]), "axial": start_axial, "altitude": clampf(start_alt, 1.0, physics.RADIUS - 100.0), "heading": heading_sign}
 
 
 ## ファイルからコースを読む。成功したら true。
@@ -119,8 +190,16 @@ static func sample_points() -> Array:
 	return pts
 
 
-## 既定のコース: user://courses/tamagawa.json があればそれ、無ければ仮のコース。
-func load_default(physics: Node) -> void:
+## 既定のコース: 地形(各都市)の course.json にリングがあればそれ(全部)、無ければ user://courses/tamagawa.json、それも無ければ仮のコース。
+func load_default(physics: Node, terrain = null, prefer_sector := -1) -> void:
+	if terrain != null:
+		var cs: Array = terrain.courses()
+		var any := false
+		for c in cs:
+			any = any or not c["rings"].is_empty()
+		if any:
+			build_courses(cs, physics, terrain, prefer_sector, "city_courses")
+			return
 	if not load_file(COURSE_DIR + "/tamagawa.json", physics):
 		build(sample_points(), physics, "sample_line")
 
@@ -143,6 +222,7 @@ func update(p0: Vector3, p1: Vector3) -> int:
 		if hit.distance_to(c) < radius:
 			ring["alive"] = false
 			passed += 1
-			last_index = maxi(last_index, rings.find(ring))
+			var ci: int = ring.get("course", 0)
+			_last[ci] = maxi(_last.get(ci, -1), rings.find(ring))
 			count += 1
 	return count

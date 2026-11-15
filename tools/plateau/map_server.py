@@ -28,7 +28,7 @@ MAX_BYTES = 5 * 1024 * 1024
 
 def allowed_names(city):
     """Return the file names that may be saved for a city (JP: 保存してよいファイル名)."""
-    return {"%s_cut_plan.json" % city, "%s_lod2_picks.json" % city}
+    return {"%s_cut_plan.json" % city, "%s_lod2_picks.json" % city, "%s_course.json" % city}
 
 
 def make_handler(html_text, city, plans_dir, token=None, scan=None):

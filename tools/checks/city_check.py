@@ -384,6 +384,23 @@ with redirect_stdout(buf):
 check("list: 設定の都市と、割り当てが出る", "t20" in buf.getvalue() and "未割り当て" in buf.getvalue())
 city_slots.godot_running = _gr
 
+print("\n[course(リング・バルーンの設定)]")
+import types
+import map_server  # noqa: E402
+fake = types.SimpleNamespace(name="ka", library=os.path.join(ud_lib, "ka"), course=os.path.join(work_tmp_course := os.path.join(ud_lib, "..", "ka_course.json")))
+with open(fake.course, "w") as _f:
+    json.dump({"version": 1, "rings": [], "balloons": []}, _f)
+with redirect_stdout(io.StringIO()):
+    city.publish_course(fake)
+check("publish_course: ライブラリへ course.json を入れる", os.path.isfile(os.path.join(fake.library, "course.json")))
+check("publish_course: 枠にも見える(リンク)", os.path.islink(os.path.join(ud_slot, "ka", "course.json")))
+fake2 = types.SimpleNamespace(name="nolib", library=os.path.join(ud_lib, "nolib"), course=fake.course)
+buf = io.StringIO()
+with redirect_stdout(buf):
+    city.publish_course(fake2)
+check("publish_course: ライブラリが無ければ、入れずに案内する", "ライブラリが無い" in buf.getvalue())
+check("map_server: <都市>_course.json を保存してよい名前に含む", "abc_course.json" in map_server.allowed_names("abc"))
+
 print("\n[init の雛形]")
 check("COMMANDS に全段階がある", all(k in city.COMMANDS for k in ("status", "doctor", "coverage", "plan", "terrain", "strip", "bldg", "photo", "lod2-map", "lod2", "install", "check", "all")))
 check("main: 設定が無い都市はエラー終了(1)", city.main(["nothing", "status"]) == 1)

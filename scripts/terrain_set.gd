@@ -49,6 +49,16 @@ func field_for_sector(index: int):
 	return null
 
 
+## 各セクタの地形の course.json(リング・バルーンのどちらかがあるもの)。セクタの小さい順。
+func courses() -> Array:
+	var out: Array = []
+	for f in fields:
+		if not f.course.is_empty() and (not f.course["rings"].is_empty() or not f.course["balloons"].is_empty()):
+			out.append(f.course)
+	out.sort_custom(func(a, b): return a["sector"] < b["sector"])
+	return out
+
+
 func has_sector(index: int) -> bool:
 	return field_for_sector(index) != null
 

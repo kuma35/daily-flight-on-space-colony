@@ -39,6 +39,7 @@ python3 tools/city.py okayama bldg                    # 建物(取得 + 箱化)
 python3 tools/city.py okayama photo                   # 航空写真(取得 + 焼き込み)
 #    (任意)LOD2: python3 tools/city.py okayama lod2-map → 地図で選んで「保存して終了」→ bldg をもう一度 → lod2
 python3 tools/city.py okayama install                 # ゲームのライブラリへ
+python3 tools/city.py okayama course                  # (任意)エアレースのリングと射撃のバルーンを、帯の上に置く(下の「コース」)
 python3 tools/city.py okayama check                   # 出来上がりの検査
 python3 tools/city.py list                            # 作成済みの都市の一覧(進み・ライブラリ・割り当て)
 python3 tools/city.py slots                           # セクタ 0・2・4 の、いまの割り当て
@@ -68,6 +69,7 @@ python3 tools/city.py <名前> bldg        # 建物(取得 + 箱化)
 python3 tools/city.py <名前> photo       # 航空写真(取得 + 焼き込み)
 python3 tools/city.py <名前> lod2-map    # (任意)LOD2 の建物を選ぶ地図。選んで保存。→ bldg をもう一度(足切りの例外を反映)→ lod2
 python3 tools/city.py <名前> install     # ゲームのライブラリへ(user://terrain_library/<名前>/)
+python3 tools/city.py <名前> course      # (任意)エアレースのリングと射撃のバルーンを置く編集ページ(install のあと。下の「コース」)
 python3 tools/city.py <名前> check       # 出来上がりの検査
 python3 tools/city.py list / slots                      # 一覧と、いまの割り当て
 python3 tools/city.py assign 0=<名前> 2=<名前> 4=<名前>   # セクタへ割り当てる(軽い処理。ゲームを終了してから)。→ ゲームで確認。外す: unassign <名前|セクタ>
@@ -217,3 +219,20 @@ python3 tools/city.py <名前> coverage → terrain …   # 足した分が「�
 
 `python3 -I tools/checks/city_check.py`(設定の検査・段階の状態・エラーメッセージ。ネットワーク不要)、`python3 tools/city_slots.py --self-test`、`python3 -I tools/plateau/map_server.py --self-test`、
 `python3 -I tools/plateau/dem_mosaic_multi.py --self-test`、`python3 -I tools/plateau/bldg_to_strip.py --self-test`。Godot: `terrain_set_check`・`terrain_check`・`terrain_buildings_check`・`terrain_walk_check`・`credits_check`(リンクの枠でも通る)。
+
+## コース(エアレースのリング・射撃のバルーン。2026-11-15)
+
+都市(帯)ごとに、リングとバルーンの位置を決める。地形によって置き場所が変わるため。
+
+- **編集**: `python3 tools/city.py <都市> course`(ライブラリが要る = install のあと)。帯の航空写真の上で、「リングを置く」「バルーンを置く」
+  をクリックして置く。マーカーはドラッグで動かす。選んだリングは、矢印の先の ○ をドラッグして、くぐる向き(方位)を変える。数値(高さ ft・
+  方位・ピッチ・軸方向・角度)は、右の欄で直せる。リングの並び順 = コースの順(「前へ」「後へ」)。「次のリングへそろえる」で、各リングを次のリングへ向ける。
+  「保存して終了」で `tools/plateau/plans/<都市>_course.json`(git に入れる)へ保存し、ライブラリ(と枠)へ `course.json` として入れる(軽い処理)。
+- **ファイルの形**(`tools/plateau/course_editor.py` の先頭): 角度 = セクタの中心から(-30〜30°)、軸方向 = コロニーの x、`agl_m` = 地面からの高さ、
+  `heading_deg` = 0 が +x・90 がスピンワード、`pitch_deg` = 上向きが正。リングの向きは、この方位とピッチ(リングの法線 = くぐる向き。逆向きに通っても数えない)。
+  セクタに依存しないので、`assign` でセクタを変えても、同じ地形の上に同じように置かれる。
+- **ゲーム**: 枠(割り当て済みの都市)の `course.json` を、`TerrainField.load_course` が読む。エアレースは、全都市のリングを同時に出す
+  (HUD の `RING n/N` は合計。「次のリング」の黄色は、都市ごとに 1 つ)。出発は、屋外から乗ったセクタのコースの最初のリングの手前
+  (無ければ、セクタの小さい順で最初のコース)。出発の向きは ±x だけなので、最初のリングは軸方向を向ける(編集ページが警告する)。
+  射撃練習は、全都市のバルーンを置く(どこにも無ければ、今までの機械的な配置)。どの都市にもリングが無ければ、今までの `user://courses/tamagawa.json` か仮のコース。
+- **検査**: `tools/checks/race_course_check.gd`(読み込み・向き・通過・セクタを変えても同じ高さ・出発)、`course_editor.py --self-test`。

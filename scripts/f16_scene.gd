@@ -512,7 +512,7 @@ func _setup_race() -> void:
 	if UiState.game_mode != UiState.GameMode.AIR_RACE:
 		return
 	race = Race.new()
-	race.load_default(ColonyPhysics)
+	race.load_default(ColonyPhysics, shell.terrain if shell != null else null, _start_sector())
 	if _rings_root == null:
 		_rings_root = Node3D.new()
 		_rings_root.name = "Rings"
@@ -540,14 +540,22 @@ func _setup_race() -> void:
 	_refresh_rings()
 
 
+## 出発の希望のセクタ(屋外から乗った位置のセクタ。無ければ -1)。コースが複数あるとき、その都市のコースから出る。
+func _start_sector() -> int:
+	var o: Dictionary = SceneRouter.f16_start
+	if o.is_empty():
+		return -1
+	return int(floor(wrapf(float(o["angle_deg"]) + 30.0, 0.0, 360.0) / 60.0)) % 6
+
+
 ## 通過したリングを消し、次に通るリングを明るくする。
 func _refresh_rings() -> void:
-	var nxt: int = race.next_index()
+	var nxt: Array = race.next_indices()
 	for i in _race_nodes.size():
 		var alive: bool = race.rings[i]["alive"]
 		_race_nodes[i].visible = alive
 		var mat := _race_nodes[i].material_override as StandardMaterial3D
-		mat.albedo_color = RING_COLOR_NEXT if i == nxt else RING_COLOR_OTHER
+		mat.albedo_color = RING_COLOR_NEXT if i in nxt else RING_COLOR_OTHER
 
 
 # --- ガン・標的・被弾 -------------------------------------------------------
@@ -573,20 +581,10 @@ func _setup_range(start: Dictionary) -> void:
 		_balloons_root = Node3D.new()
 		_balloons_root.name = "Balloons"
 		add_child(_balloons_root)
-	var heading: float = float(start["heading"])
-	for k in BALLOON_COUNT:
-		var d := BALLOON_FIRST + BALLOON_SPACING * float(k)
-		var axial := float(start["axial"]) + heading * d
-		if absf(axial) > 14500.0:
-			break                                                   # 端の壁の手前まで(重ならないよう、はみ出す分は置かない)
-		var da := 1.2 * sin(float(k) * 1.7)                         # 角度のずれ(度。1° ≒ 52 m)
-		var dz := 30.0 * sin(float(k) * 2.3 + 1.0)                  # 高度のずれ(m)
-		var angle := float(start["angle"]) + da
-		var alt := float(start["altitude"]) + dz
-		if shell != null and shell.terrain != null:
-			alt = maxf(alt, shell.terrain.surface_altitude(angle, axial) + BALLOON_CLEARANCE)     # 山の中に置かない
-		alt = maxf(alt, BALLOON_CLEARANCE)
-		var pos: Vector3 = ColonyPhysics.surface_position(angle, axial, alt)
+	var spots: Array[Vector3] = _course_balloon_spots()
+	if spots.is_empty():
+		spots = _default_balloon_spots(start)
+	for pos in spots:
 		weapons.add_target(pos, BALLOON_RADIUS, BALLOON_HEALTH)
 		var mi := MeshInstance3D.new()
 		var sphere := SphereMesh.new()
@@ -603,6 +601,38 @@ func _setup_range(start: Dictionary) -> void:
 		mi.position = pos
 		_balloons_root.add_child(mi)
 		_balloon_nodes.append(mi)
+
+
+## 都市ごとの設定(course.json)のバルーンの位置(全都市ぶん)。無ければ空。高さは、地面の高さ + agl。
+func _course_balloon_spots() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	if shell == null or shell.terrain == null:
+		return out
+	for c in shell.terrain.courses():
+		for b in c["balloons"]:
+			var alt: float = clampf(shell.terrain.surface_altitude(float(b["angle"]), float(b["axial"])) + float(b["agl"]), BALLOON_CLEARANCE, ColonyPhysics.RADIUS - 100.0)
+			out.append(ColonyPhysics.surface_position(float(b["angle"]), float(b["axial"]), alt))
+	return out
+
+
+## 設定が無いときの既定の配置: 出発点の前方に、少しずつずらして並べる。
+func _default_balloon_spots(start: Dictionary) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var heading: float = float(start["heading"])
+	for k in BALLOON_COUNT:
+		var d := BALLOON_FIRST + BALLOON_SPACING * float(k)
+		var axial := float(start["axial"]) + heading * d
+		if absf(axial) > 14500.0:
+			break                                                   # 端の壁の手前まで(重ならないよう、はみ出す分は置かない)
+		var da := 1.2 * sin(float(k) * 1.7)                         # 角度のずれ(度。1° ≒ 52 m)
+		var dz := 30.0 * sin(float(k) * 2.3 + 1.0)                  # 高度のずれ(m)
+		var angle := float(start["angle"]) + da
+		var alt := float(start["altitude"]) + dz
+		if shell != null and shell.terrain != null:
+			alt = maxf(alt, shell.terrain.surface_altitude(angle, axial) + BALLOON_CLEARANCE)     # 山の中に置かない
+		alt = maxf(alt, BALLOON_CLEARANCE)
+		out.append(ColonyPhysics.surface_position(angle, axial, alt))
+	return out
 
 
 func _refresh_balloons() -> void:

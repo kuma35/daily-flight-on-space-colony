@@ -16,6 +16,8 @@ const FLAG_COVERED := 1
 const FLAG_CUT := 2
 const FLAG_LAKE := 4
 const FLAG_RIVER := 8
+## コースのリング・バルーンの、地面からの最低の高さ(m)。リングの半径(10 m)+ 余裕。地面に触れると墜落するので、埋まらないようにする。
+const COURSE_MIN_AGL := 15.0
 
 var sector := 0                          ## どの陸のセクタ(0, 2, 4)に置くか。中心の角度 = sector * sector_degrees
 var sector_degrees := 60.0
@@ -27,6 +29,7 @@ var angle_cells := 0
 var heights := PackedFloat32Array()
 var flags := PackedByteArray()
 var meta := {}
+var course := {}                         ## エアレースのリング・バルーンの設定(`course.json`。無ければ空)。`load_course()` を見る
 var dir := ""                            ## 読み込んだフォルダ(`load()` が入れる。建物のデータ `buildings.f32` もここ)
 
 
@@ -62,7 +65,40 @@ func load(dir: String) -> bool:
 		return false
 	heights = hb.to_float32_array()
 	flags = fb
+	course = load_course(dir)
 	return true
+
+
+## `<dir>/course.json`(エアレースのリング・バルーン。`tools/plateau/course_editor.py` が作る)を読む。無い・壊れているときは空。
+## JP: 角度は、セクタの中心からの値(`angle_deg`)。ここで、コロニーの絶対の角度(`angle`)に直す。高さ `agl` は、地面からの高さ(m)。
+## 値は、ここで、範囲に収める(壊れたファイルでゲームが止まらないように)。
+func load_course(d: String) -> Dictionary:
+	var p := d.path_join("course.json")
+	if not FileAccess.file_exists(p):
+		return {}
+	var data = JSON.parse_string(FileAccess.get_file_as_string(p))
+	if typeof(data) != TYPE_DICTIONARY:
+		push_warning("コースの course.json が読めない: %s" % p)
+		return {}
+	var out := {"sector": sector, "ring_radius": _num(data.get("ring_radius_m"), 3.0, 100.0, 10.0), "rings": [], "balloons": []}
+	var half := sector_degrees * 0.5
+	for kind in ["rings", "balloons"]:
+		var src = data.get(kind, [])
+		if typeof(src) != TYPE_ARRAY:
+			continue
+		for e in src:
+			if typeof(e) != TYPE_DICTIONARY:
+				continue
+			var item := {
+				"angle": float(sector) * sector_degrees + _num(e.get("angle_deg"), -half + 0.01, half - 0.01, 0.0),
+				"axial": _num(e.get("axial_m"), -14500.0, 14500.0, 0.0),
+				"agl": _num(e.get("agl_m"), COURSE_MIN_AGL, 2000.0, 100.0),
+			}
+			if kind == "rings":
+				item["heading"] = wrapf(_num(e.get("heading_deg"), -1.0e6, 1.0e6, 0.0), -180.0, 180.0)
+				item["pitch"] = _num(e.get("pitch_deg"), -80.0, 80.0, 0.0)
+			out[kind].append(item)
+	return out
 
 
 ## 航空写真のテクスチャ(`<dir>/photo.webp`。`tools/gsi/photo_bake.py` が作る。RGBA。横 = 軸方向、縦 = 角度。α = 0 は写真なし)。
@@ -229,3 +265,13 @@ func flags_at(angle_deg: float, axial: float) -> int:
 	var i := clampi(int((axial + length_m * 0.5) / (length_m / float(axial_cells))), 0, axial_cells - 1)
 	var j := clampi(int((rel + half) / (sector_degrees / float(angle_cells))), 0, angle_cells - 1)
 	return flags[i * angle_cells + j]
+
+
+## 数(整数・小数)なら範囲に収めて返す。それ以外(null・文字列・配列・NaN・無限大)は default。
+static func _num(v, lo: float, hi: float, default: float) -> float:
+	if typeof(v) != TYPE_INT and typeof(v) != TYPE_FLOAT:
+		return default
+	var x := float(v)
+	if is_nan(x) or is_inf(x):
+		return default
+	return clampf(x, lo, hi)
