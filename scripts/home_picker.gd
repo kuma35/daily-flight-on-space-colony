@@ -126,8 +126,14 @@ func _boxes() -> PackedFloat32Array:
 	return _props.pick_colliders if mode == Mode.HIDE else _props.colliders
 
 
-## 狙っている建物の、枠と文字。
+## 狙っている建物の、枠と文字。表示・非表示のモードでは、どの状態でも、最後に「終了は E」を出す(ユーザー指示 2026-11-17)。
 func _show_hit() -> void:
+	_set_hit_text()
+	if mode == Mode.HIDE:
+		_label.text += "\n【終了は E】(Q でも可)"
+
+
+func _set_hit_text() -> void:
 	if _hit < 0:
 		_box.visible = false
 		_label.text = "建物の表示・非表示(狙っている建物は無い)" if mode == Mode.HIDE else "ホームを選ぶ(狙っている建物は無い)"
