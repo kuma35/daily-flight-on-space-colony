@@ -66,13 +66,20 @@
   別管理を続ける(§6.3)。配布は、初期の組み合わせを同梱し、他都市
   はオプションで追加ダウンロード(想定)。
 
+- リポジトリの公開は**見送り**(ユーザー決定。もっと作り込んで
+  から)。検討の記録は `SPECS/release.md`(案 1〜4 の比較、推奨=
+  そのまま公開、公開前の手順)。ユーザー名・ホスト名・一時フォル
+  ダのパスの軽微な残りは、作業ツリーから直した。
+
 **次の作業**:
 - 決定済み(2026-11-17): 配布は GitHub Releases の都市別 zip +
   manifest(実装はまだ。履歴にデータを入れない)。倉敷市・早島町の
   地形の出典に基盤地図情報(国土地理院)を併記(`CREDITS.md` に足した)。
-- **ユーザーの判断待ち**: 静岡県の点群データ(VIRTUAL SHIZUOKA)の
-  利用条件の確認(未確認)。`SPEC.md`・`SPECS/` の集計値と
-  `tools/plateau/plans/` の扱い(`INQUIRY-LICENSE.md` §6.5。説明済み)。
+- 静岡県の点群データ(VIRTUAL SHIZUOKA)の利用条件は確認済み
+  (`INQUIRY-LICENSE.md` §6.2.1。CC BY 4.0/ODbL のデュアル。CC BY
+  4.0 を選び、`CREDITS.md` に出典を併記。湖西市のデータセットの特定は
+  しない=県には聞かない)。`SPEC.md`・`SPECS/` の集計値と plans は、
+  残す(ユーザー OK)。
 - ユーザーの実機確認(上。`pending-checks.md` の 2026-11-17 の 2 節)。結果に応じて直す。
 - 既存の都市(倉敷・奥多摩・豊橋)は、`city.py <都市> terrain` が
   「古い」と表示する(点群の読み取り版が変わったため)。再生成する
@@ -212,7 +219,7 @@ map_server の CSRF ほか 19 件)は、直した。
   ID(UUID)は残す。湖西市・豊川市の利用条件も確認済み。
 - push の前に、`git filter-repo` で、作者メールを
   noreply(`2225531+kuma35@users.noreply.github.com`)に、履歴内の
-  `/home/hideo` を `~` に、`Claude-Session:` の行を削除し
+  ホームの絶対パスを `~` に、`Claude-Session:` の行を削除し
   た。**コミットのハッシュは全部変わった** (文書内のハッシュは置
   換済み。元プロジェクトの分岐点 `8602e48` は `49d7580`)。ローカ
   ルの `user.email` は noreply。書き換え前の全体は
@@ -282,7 +289,7 @@ GitHub の noreply へ履歴ごと書き換える(`git filter-repo`。ハッシ�
 `kuma35/daily-flight-on-space-colony` へ `flight-in-colony` を push した
 (デフォルトブランチ。`master` は push していない)。push の前に、
 `git filter-repo` で、作者メールを noreply
-(`2225531+kuma35@users.noreply.github.com`)に、履歴内の `/home/hideo` を `~` に、
+(`2225531+kuma35@users.noreply.github.com`)に、履歴内のホームの絶対パスを `~` に、
 `Claude-Session:` の行を削除した。**コミットのハッシュは全部変わった**
 (文書内のハッシュは置換済み。元プロジェクトの分岐点 `8602e48` は `49d7580`)。
 `life` リモートは外した(元プロジェクトのフォルダには触っていない)。

@@ -1005,7 +1005,7 @@ $ python3 tools/city.py kurashiki2 check
 検査: NG(OK 19、NG 2)
 エラー: 検査に失敗した
 
-hideo@winston:~/work/daily-flight-on-space-colony
+winston:~/work/daily-flight-on-space-colony
 $ python3 tools/city.py kurashiki2 check
   OK ライブラリがある(~/.local/share/godot/app_userdata/Daily Flight on Space Colony/terrain_library/kurashiki2)
   OK ファイル meta.json

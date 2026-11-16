@@ -150,7 +150,7 @@ speed_ms=150.0
 heading=1
 ```
 
-  - 比べる画像(Claude が同じ位置・向きで撮ったもの): `/tmp/claude-1000/-home-hideo-work-daily-flight-on-space-colony/d01142f5-03cb-4a99-83b7-767ccdc5c908/scratchpad/photo_6m.png` と `photo_2m.png`(一時フォルダ。消えることがある)。
+  - 比べる画像(Claude が同じ位置・向きで撮ったもの): `photo_6m.png` と `photo_2m.png`(Claude の一時フォルダにあった。消えている)。
 - [ ] 奥多摩と豊橋を、低空で飛んで見る(`dev.cfg` の
   `[f16_start]`。豊橋 `angle_deg=240.0` `axial_m=-952.0`
   `altitude_m=100.0`。奥多摩 `angle_deg=120.0` `axial_m=-1500.0`
