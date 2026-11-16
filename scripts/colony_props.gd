@@ -63,6 +63,8 @@ var _lod2_materials: Array = []
 
 ## 飛行の衝突判定のデータ(建物ごとの箱。形式は colony_collision.gd)。建物を作るときに 1 回だけ積む。
 var colliders := PackedFloat32Array()
+## `colliders` の各建物の出どころ: [地形のフォルダ名, buildings.f32 の行番号]。家・住宅地(地形でない建物)は ["", -1]。ホームの選択(`home_picker.gd`)が使う。
+var collider_rows: Array = []
 var _placed: Array = []      # 置いた建物の [底の中心, 平面の外接円の半径]。重なり避けに使う
 
 var _wall_material: StandardMaterial3D
@@ -127,6 +129,7 @@ func _build_home() -> void:
 	home.add_child(_box("Walls", Vector3(11.0, 6.0, 11.0), Vector3(0, 3.0, 0), _home_material, true))
 	home.add_child(_box("Roof", Vector3(12.4, 0.8, 12.4), Vector3(0, 6.4, 0), _home_roof_material, true))
 	Collision.append_building(colliders, home.transform.origin, home.transform.basis.y, home.transform.basis.x, 11.0, 11.0, 6.8)
+	collider_rows.append(["", -1])
 	_placed.append([home.transform.origin, 8.0])
 
 
@@ -171,6 +174,7 @@ func _build_district() -> void:
 		))
 		add_child(house)
 		Collision.append_building(colliders, house.transform.origin, house.transform.basis.y, house.transform.basis.x, width, depth, height)
+		collider_rows.append(["", -1])
 
 
 ## 建物(平面の外接円の半径 reach)が、道(円周方向の道・軸方向の道)にかかるか。道に建てると歩けなくなるので避ける。
@@ -286,6 +290,7 @@ func _build_field_buildings(root: Node3D, field) -> void:
 			if lod2.rows.has(ids[n]):
 				col_base -= up * lod2.sink_for(table, ids[n])
 			Collision.append_building(colliders, col_base, up, p.right, p.width, p.depth, h)
+			collider_rows.append([land, ids[n]])
 			_ground.add(col_base, up, p.right, p.width, p.depth, h)
 		var node := MultiMeshInstance3D.new()
 		node.name = "Sector%d_Chunk%d" % [field.sector, key] if key >= 0 else "Sector%d_Lod2Boxes" % field.sector

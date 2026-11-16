@@ -142,6 +142,13 @@ value = 2.0
 [node name="CreditsButton" type="Button" parent="Panel/Margin/Items"]
 text = "クレジット"
 
+[node name="HomeSelectButton" type="Button" parent="Panel/Margin/Items"]
+text = "ホームを選ぶ"
+tooltip_text = "屋外で建物を狙って右クリックすると、その建物の部屋へ入って、窓の向き・階を試せる(決定で保存)。もう一度押すと選択を終える"
+
+[node name="HomeResetButton" type="Button" parent="Panel/Margin/Items"]
+text = "ホームを起動時の設定に戻す"
+
 [node name="ResetButton" type="Button" parent="Panel/Margin/Items"]
 text = "初期位置に戻す"
 

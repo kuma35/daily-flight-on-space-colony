@@ -8,7 +8,8 @@ extends RefCounted
 ##   terrain="kurashiki"        ; 地形のフォルダ名(user://terrain/<名前>)
 ##   building=123               ; その地形の buildings.f32 の行番号(0 起点)
 ##   window_yaw_deg=0.0         ; 窓の向きを、建物の向きから回す(度。既定 0。正 = スピンワード側へ回す。建物の yaw と同じ向き)
-##   floor_mode="top"            ; "top" = 最上階(既定)。窓の上辺が、屋根のてっぺんから window_below_roof_m 下。"ground" = 1 階(床が地面)
+##   floor_mode="top"            ; "top" = 最上階(既定)。窓の上辺が、屋根のてっぺんから window_below_roof_m 下。"ground" = 1 階(床が地面)。
+##                               ; "level" = 床の高さ floor_m(建物の底から。m。ゲーム内の「ホームを選ぶ」が書く。0〜建物の高さ − 3.1)
 ##   window_below_roof_m=2.0    ; floor_mode が top のときの、屋根から窓の上辺までの距離(m)
 ##
 ## 部屋(`room.tscn`。10.2 m 角、床の上面が高さ 0)を、その建物の中に置く。窓(南の壁。部屋の +Z)は建物の向き(幅の辺に直交する側)に向く。
@@ -44,20 +45,63 @@ const MIN_ABOVE_WINDOW := 0.3
 const ROOM_HEIGHT_GROUND := 10.0
 
 
-## 設定を読み、屋内の建物の情報を返す。無い・読めないときは空の Dictionary。
-## 戻り値: {terrain, sector, index, angle_deg, axial, floor_h, width, depth, height, fits, basis, origin, yaw_offset_deg}
+## 設定(`cfg_path`)を読み、屋内の建物の情報を返す。無い・読めないときは空の Dictionary。
+## 戻り値: {terrain, sector, index, angle_deg, axial, floor_h, width, depth, height, fits, basis, origin, yaw_offset_deg, floor_mode, below_roof, floor_offset, room_height}
 ##   basis / origin = 部屋の座標系 → ワールド(コロニー)の座標系の変換(部屋の +X = 建物の幅の向き、+Y = 上、+Z = 窓の向き)
 static func load_home(physics: Node) -> Dictionary:
+	return home_from_values(physics, read_values())
+
+
+## 設定ファイルの `[home]` を、値の Dictionary で返す(キーは `home_from_values` と同じ。ファイルが無ければ空)。
+## 起動時の値の保存(`SceneRouter`)と、書き戻し(`save_values`)に使う。
+static func read_values() -> Dictionary:
 	var cfg := ConfigFile.new()
 	if cfg.load(cfg_path) != OK:
 		return {}
-	var name := str(cfg.get_value("home", "terrain", ""))
-	var index := int(cfg.get_value("home", "building", -1))
-	var yaw_offset := float(cfg.get_value("home", "window_yaw_deg", 0.0))
-	var floor_mode := str(cfg.get_value("home", "floor_mode", "top"))
-	var below_roof := float(cfg.get_value("home", "window_below_roof_m", 2.0))
-	if floor_mode != "top" and floor_mode != "ground":
-		push_warning("home.cfg の floor_mode が正しくない(top か ground): %s。top にする" % floor_mode)
+	return {
+		"terrain": str(cfg.get_value("home", "terrain", "")),
+		"building": int(cfg.get_value("home", "building", -1)),
+		"window_yaw_deg": float(cfg.get_value("home", "window_yaw_deg", 0.0)),
+		"floor_mode": str(cfg.get_value("home", "floor_mode", "top")),
+		"window_below_roof_m": float(cfg.get_value("home", "window_below_roof_m", 2.0)),
+		"floor_m": float(cfg.get_value("home", "floor_m", 0.0)),
+	}
+
+
+## 値を設定ファイルへ書く(他のセクション・キーは残す)。空の values は「ホーム無し」(terrain="" building=-1)にする。成功なら true。
+static func save_values(values: Dictionary) -> bool:
+	var cfg := ConfigFile.new()
+	if FileAccess.file_exists(cfg_path) and cfg.load(cfg_path) != OK:
+		push_warning("home.cfg を読めない(書式の誤り?)。上書きしない: %s" % cfg_path)       # 手で直せる内容を、消さない
+		return false
+	cfg.set_value("home", "terrain", str(values.get("terrain", "")))
+	cfg.set_value("home", "building", int(values.get("building", -1)))
+	cfg.set_value("home", "window_yaw_deg", float(values.get("window_yaw_deg", 0.0)))
+	cfg.set_value("home", "floor_mode", str(values.get("floor_mode", "top")))
+	cfg.set_value("home", "window_below_roof_m", float(values.get("window_below_roof_m", 2.0)))
+	if str(values.get("floor_mode", "top")) == "level":
+		cfg.set_value("home", "floor_m", float(values.get("floor_m", 0.0)))
+	elif cfg.has_section_key("home", "floor_m"):
+		cfg.erase_section_key("home", "floor_m")
+	return cfg.save(cfg_path) == OK
+
+
+## 床の高さ(建物の底から。level)の範囲の上限(m)。部屋の高さが、窓の上端 + 余裕 以上は残るように。建物が低すぎて作れなければ負。
+static func max_floor_m(building_height: float) -> float:
+	return building_height - CEILING_THICKNESS - (WINDOW_TOP + MIN_ABOVE_WINDOW)
+
+
+## 値から、屋内の建物の情報を作る(`load_home` の本体。試行中の値でも使う)。floor_mode は top / ground / level
+## (level: 床の高さ = floor_m(建物の底から。0〜`max_floor_m` にクランプ)、部屋の高さ = min(建物の高さ − floor_m − 天井の板, 10))。
+static func home_from_values(physics: Node, values: Dictionary) -> Dictionary:
+	var name := str(values.get("terrain", ""))
+	var index := int(values.get("building", -1))
+	var yaw_offset := float(values.get("window_yaw_deg", 0.0))
+	var floor_mode := str(values.get("floor_mode", "top"))
+	var below_roof := float(values.get("window_below_roof_m", 2.0))
+	var floor_m := float(values.get("floor_m", 0.0))
+	if floor_mode != "top" and floor_mode != "ground" and floor_mode != "level":
+		push_warning("home.cfg の floor_mode が正しくない(top・ground・level のどれか): %s。top にする" % floor_mode)
 		floor_mode = "top"
 	if name == "" or index < 0:
 		return {}
@@ -87,6 +131,14 @@ static func load_home(physics: Node) -> Dictionary:
 		if room_height < WINDOW_TOP + MIN_ABOVE_WINDOW:
 			push_warning("屋内の建物(%s の %d 番。高さ %.1f m)は低すぎて、最上階の部屋(窓の上端 %.1f m + 余裕)が作れない。今までの屋内にする" % [name, index, p.height, WINDOW_TOP])
 			return {}
+	elif floor_mode == "level":
+		var top_floor := max_floor_m(p.height)
+		if top_floor < 0.0:
+			push_warning("屋内の建物(%s の %d 番。高さ %.1f m)は低すぎて、部屋が作れない。今までの屋内にする" % [name, index, p.height])
+			return {}
+		floor_offset = clampf(floor_m, 0.0, top_floor)
+		room_height = minf(p.height - floor_offset - CEILING_THICKNESS, ROOM_HEIGHT_GROUND)
+		below_roof = 0.0
 	var base: Vector3 = (p.base as Vector3) + up * floor_offset
 	var fits := _fits(p.width, p.depth, p.height, yaw_offset, floor_mode, WINDOW_TOP + below_roof)
 	if not fits:
@@ -106,7 +158,8 @@ static func _fits(width: float, depth: float, height: float, yaw_offset_deg: flo
 	var a := deg_to_rad(yaw_offset_deg)
 	var half := ROOM_SIZE * 0.5 * (absf(cos(a)) + absf(sin(a)))                 # 回した正方形の、建物の軸に沿った半幅
 	# 高さ: 1 階は部屋の高さ(10 m)、最上階は、窓の上辺と屋根の間(top_min_height = 窓の上端 + 屋根までの距離)があればよい
-	var need_height := top_min_height if floor_mode == "top" else ROOM_SIZE
+	# level は、高さを部屋の高さの計算で保証している(足跡だけ見る)
+	var need_height := top_min_height if floor_mode == "top" else (0.0 if floor_mode == "level" else ROOM_SIZE)
 	return half <= width * 0.5 and half <= depth * 0.5 and height >= need_height
 
 

@@ -59,11 +59,25 @@ const BINDINGS := {
 	&"gravity_zero": [KEY_3],
 	# 屋外から F-16 に乗る(F-16 の場面から屋外へは enter_exit = E)
 	&"board_f16": [KEY_B],
+	# ホームの選択(メニューの「ホームを選ぶ」から入る。開始のキーは無い)。屋外の選択モード: 照準の建物を選ぶ = 右クリックか Enter、やめる = Q。
+	# 屋内の試行: 窓の向き = U/O(15°)、床の高さ = N/M(3 m)、決定 = Enter、取消 = Q。右クリックの割り当ては、下の MOUSE_BINDINGS
+	&"home_pick": [KEY_ENTER, KEY_KP_ENTER],
+	&"home_confirm": [KEY_ENTER, KEY_KP_ENTER],
+	&"home_cancel": [KEY_Q],
+	&"home_yaw_left": [KEY_U],
+	&"home_yaw_right": [KEY_O],
+	&"home_floor_down": [KEY_N],
+	&"home_floor_up": [KEY_M],
 	# 時間
 	&"time_pause": [KEY_P],
 	&"time_slower": [KEY_COMMA],
 	&"time_faster": [KEY_PERIOD],
 	&"time_next_phase": [KEY_T],
+}
+
+## アクション名 -> 追加で割り当てるマウスのボタン(BINDINGS のキーに足す)。
+const MOUSE_BINDINGS := {
+	&"home_pick": [MOUSE_BUTTON_RIGHT],
 }
 
 ## ジョイスティックの軸(F-16 の操縦)。アクション名 -> [軸の番号, 向き(+1 / −1)]。
@@ -128,6 +142,11 @@ func register() -> void:
 			var event := InputEventKey.new()
 			event.physical_keycode = keycode
 			InputMap.action_add_event(action, event)
+	for action in MOUSE_BINDINGS:
+		for button in MOUSE_BINDINGS[action]:
+			var click := InputEventMouseButton.new()
+			click.button_index = button
+			InputMap.action_add_event(action, click)
 	for action in JOY_BUTTONS:
 		var pad := InputEventJoypadButton.new()
 		pad.device = JOY_DEVICE

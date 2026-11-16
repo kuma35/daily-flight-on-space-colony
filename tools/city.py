@@ -853,8 +853,9 @@ def add_dataset(c, idx, code_or_kw, year=None, dem=None, bldg=True, pick=None, n
           "dem": dem or ("std" if e.get("dem_std") else "none"), "bldg": bool(bldg), "lod2": False}
     raw["datasets"].append(ds)
     save_config(config_path(c.name), raw)
+    ensure_credit(e["display"], e["code"], e["romaji"], e["year"])
     print("足した: %s %s(%d 年度 v%d)→ %s の datasets(dem = %s)" % (e["code"], e["display"], e["year"], e["version"], config_path(c.name), ds["dem"]))
-    print("  ライセンス: %s で利用条件を確かめ、INQUIRY-LICENSE.md の表と CREDITS.md に行を足す(check が CREDITS.md を検査する)" % e.get("page", "データセットのページ"))
+    print("  ライセンス: %s で利用条件を確かめ、INQUIRY-LICENSE.md の表に行を足す(CREDITS.md の行は、自動で足した。利用条件の確認は、手作業)" % e.get("page", "データセットのページ"))
     if next_hint:
         print("  次: python3 tools/city.py %s coverage(範囲を取り直す)→ terrain 以降" % c.name)
 
@@ -962,8 +963,10 @@ def do_init(argv):
     if os.path.exists(path):
         raise CityError("設定がすでにある: %s" % path)
     save_config(path, cfg)
+    d0 = cfg["datasets"][0]
+    ensure_credit(d0["display"], d0["code"], d0["romaji"], d0["fiscal_year"])
     print("作った: %s\n次: python3 tools/city.py %s doctor" % (path, a.name))
-    print("  ライセンス: %s のデータセットページで、利用条件を確かめ、INQUIRY-LICENSE.md の表と CREDITS.md に行を足す" % p["name"])
+    print("  ライセンス: %s のデータセットページで、利用条件を確かめ、INQUIRY-LICENSE.md の表に行を足す(CREDITS.md の行は、自動で足した)" % p["name"])
 
 
 COMMANDS = {
@@ -971,6 +974,23 @@ COMMANDS = {
     "bldg": do_bldg, "photo": do_photo, "lod2-map": do_lod2_map, "lod2": do_lod2, "install": do_install, "check": do_check, "all": do_all,
     "course": do_course, "suggest": do_suggest, "add": do_add, "remove": do_remove, "lod2-scan": do_lod2_scan,
 }
+
+
+def ensure_credit(display, code, romaji, year):
+    """Append the PLATEAU credit line to CREDITS.md if missing (JP: CREDITS.md に出典の行が無ければ、PLATEAU の一覧の末尾へ足す)."""
+    path = os.path.join(REPO, "CREDITS.md")
+    url = "https://www.geospatial.jp/ckan/dataset/plateau-%s-%s-%s" % (code, romaji, year)
+    lines = open(path, encoding="utf-8").read().split("\n") if os.path.exists(path) else []
+    if any(url in ln for ln in lines):
+        return
+    last = max([i for i, ln in enumerate(lines) if ln.startswith("- ") and "geospatial.jp/ckan/dataset/plateau-" in ln] or [-1])
+    if last < 0:
+        print("  CREDITS.md に PLATEAU の一覧が見つからない。手で足す: - %s(%s年度) %s" % (display, year, url))
+        return
+    lines.insert(last + 1, "- %s(%s年度) %s" % (display, year, url))
+    with open(path, "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+    print("  CREDITS.md に行を足した: %s(%s 年度)(利用条件は、データセットのページで確かめる)" % (display, year))
 
 
 def save_config(path, raw):

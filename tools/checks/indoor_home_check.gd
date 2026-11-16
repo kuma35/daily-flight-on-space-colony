@@ -148,7 +148,7 @@ func _check_yaw_offset() -> void:
 		out[yaw] = HomeLocation.load_home(_phys)
 	HomeLocation.cfg_path = saved
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://__yaw_check_home.cfg"))
-	var b0: Basis = base_home.basis
+	var b0: Basis = (base_home.basis as Basis).rotated((base_home.basis as Basis).y, deg_to_rad(base_home.yaw_offset_deg))     # 設定の window_yaw_deg を戻した、もとの向き(利用者の設定が 0° でなくてもよい)
 	var depth_dir: Vector3 = b0.z                                    # もとの窓の向き = 奥行きの向き(幅の向き × 上)。幅 → スピンワード側
 	var spin: Vector3 = _phys.spinward_at(base_home.origin)
 	_expect("(前提)もとの奥行きの向きは、スピンワード側(内積 > 0)", depth_dir.dot(spin) > 0.0, true)

@@ -7,7 +7,7 @@ extends SceneTree
 ## アクションとして反応すること、メニューを開いている間は pressed() が false になることを見る。
 ## 同じ物理キーを2つのアクションへ割り当てていないかも見る(意図せぬ衝突を防ぐ)。
 ## ただし、場面が別で同時に使わない組は許す(F-16 の武器とロボット・ビークルの上昇・ブースト。2026-11-06 ユーザー判断)。
-const SHARED_ACROSS_SCENES := [[&"fire_gun", &"ascend"], [&"fire_missile", &"boost"]]
+const SHARED_ACROSS_SCENES := [[&"fire_gun", &"ascend"], [&"fire_missile", &"boost"], [&"home_pick", &"home_confirm"]]
 
 var _failed := 0
 

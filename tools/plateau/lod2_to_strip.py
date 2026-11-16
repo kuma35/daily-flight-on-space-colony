@@ -80,8 +80,10 @@ def daylight(data, max_side=0):
     a = np.asarray(img, dtype=np.float32) / 255.0
     lum = a @ np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
     used = (lum > 0.02) & (lum < 0.995)
-    if used.sum() < 100:
-        return data
+    if used.sum() < 100:                                  # 補正しない。ただし、拡張子 .jpg に合わせて、必ず jpg で書く(元が png でも)
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", quality=92, subsampling=0)
+        return buf.getvalue()
     mean = float(lum[used].mean())
     gamma = 1.0
     if mean < TARGET_MEAN:
@@ -238,10 +240,11 @@ class ImageNamer:
     無ければ `tex0001.jpg`(旧い形)。同じ画像は、同じ名前(同名の別の市の画像は、別の名前)。3 次メッシュ番号は含めない(位置の手がかり)。
     """
 
-    def __init__(self, start=None):
+    def __init__(self, start=None, raw=False):
         self.alias = {}                  # (市, 画像のパス) → 同梱するファイル名
         self.count = {}                  # 市 → 通し番号
         self.start = start or {}         # 市 → 出力先にすでにある連番の最大(続きから)
+        self.raw = raw
         self.images = {}                 # 同梱するファイル名 → (市, ZIP の中のパス)
 
     def name(self, city, image):
@@ -251,6 +254,8 @@ class ImageNamer:
             n = self.count.get(city, self.start.get(city, 0)) + 1
             self.count[city] = n
             ext = os.path.splitext(image)[1].lower() or ".jpg"
+            if not self.raw:
+                ext = ".jpg"                 # 補正すると jpg で書くので、元が png・jpeg でも .jpg にする(拡張子と中身の不一致で、Godot が読めなかった。2026-11-17)
             fname = ("%s/" % city if city else "") + "tex%04d%s" % (n, ext)
             self.alias[key] = fname
             self.images[fname] = (city, "udx/bldg/" + image)
@@ -303,7 +308,8 @@ def self_test():
     a4 = n.name(None, "x/b.png")
     check("市ごとのサブフォルダ・連番(続きから)", a1 == "toyohashi/tex0004.jpg" and a2 == "toyokawa/tex0001.jpg")
     check("同じ(市, 画像)は同じ名前", a1 == a3)
-    check("接頭辞なしは、平らな名前(旧い形)", a4 == "tex0001.png")
+    check("補正する(既定)と、元が png でも .jpg", a4 == "tex0001.jpg")
+    check("--raw は元の拡張子のまま", ImageNamer({}, raw=True).name(None, "x/b.png") == "tex0001.png")
     check("名前に 3 次メッシュ番号を含めない", "5136" not in a1 + a2 + a4)
     check("ZIP の中のパス・市の対応", n.images[a2] == ("toyokawa", "udx/bldg/51367588_bldg_6697_appearance/a.jpg"))
     print("lod2_to_strip 自己検査: %s" % ("OK" if not fails else "NG %d 件" % fails))
@@ -392,7 +398,7 @@ def main():
         tex_start[sub] = max([int(os.path.basename(f)[3:7]) for f in exist] + [0])
     if any(f.endswith(".jpg") and not os.path.basename(f).startswith("tex") for f in glob.glob(os.path.join(out_dir, "*.jpg"))):
         print("警告: 出力先に、古い名前(メッシュ番号つき)の jpg が残っている。同梱前に消すこと(位置の手がかり): %s" % out_dir)
-    result, namer, used_cities = [], ImageNamer(tex_start), set()
+    result, namer, used_cities = [], ImageNamer(tex_start, raw=raw), set()
     for gid, hits in found.items():
         if len(hits) != 1:
             sys.exit("同じ ID の建物が複数ある: %s" % gid)

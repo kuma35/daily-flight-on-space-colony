@@ -166,10 +166,106 @@ func _end_startup_loading() -> void:
 
 ## 屋内の建物(`home_location.gd`。`user://home.cfg`)。無ければ空(今までの部屋)。最初に読んだものを保つ。
 func home() -> Dictionary:
+	if previewing:
+		return _preview_home
 	if not _home_loaded:
-		_home = HomeLocation.load_home(ColonyPhysics)
+		if not _home_startup_read:
+			_home_startup = HomeLocation.read_values()            # 起動時の値を、初期値・リセット値として持つ(ホームが無効でも、そのまま)
+			_home_startup_read = true
+		_home = HomeLocation.home_from_values(ColonyPhysics, HomeLocation.read_values())
 		_home_loaded = true
 	return _home
+
+
+## 起動時に読んだ `home.cfg` の値(初期値・リセット値)。ホームが無効(地形が無いなど)でも、読んだ値のまま持つ。
+var _home_startup := {}
+var _home_startup_read := false
+## ホーム選択の試行中(屋内の部屋を、選んだ建物の仮の設定で見ている間)。`home()` は試行中の値を返す。
+var previewing := false
+var preview_values := {}
+var _preview_home := {}
+## 屋外の場面へ出たら、すぐホームの選択モードにする(屋内のメニューから「ホームを選ぶ」を押したとき)。
+var home_select_pending := false
+## ホームの選択で屋内へ入る直前の、屋外の位置・向き(`colony_scene.gd` の `capture_pose`)。試行の取消で、ここへ戻って選択モードを続ける。
+var home_select_return := {}
+
+
+## 起動時の値(空 = 設定ファイルが無かった)。`home()` を一度呼んでから読む。
+func home_startup_values() -> Dictionary:
+	home()
+	return _home_startup
+
+
+## 建物(地形のフォルダ名 terrain の buildings.f32 の行 row)を、仮のホームにして試行を始める。初期値は、最上階・向き 0°。
+## 作れなければ(低すぎる建物など)false。屋内へ移るのは呼び出し側(`go_indoor`)。
+func begin_preview(terrain: String, row: int) -> bool:
+	home()                                                  # 起動時の値を先に読んでおく
+	var values := {"terrain": terrain, "building": row, "window_yaw_deg": 0.0, "floor_mode": "top", "window_below_roof_m": 2.0}
+	var cur := HomeLocation.read_values()
+	if str(cur.get("terrain", "")) == terrain and int(cur.get("building", -1)) == row:
+		values = cur                                        # 今のホームの建物を選び直すときは、今の向き・階から始める
+	var h := HomeLocation.home_from_values(ColonyPhysics, values)
+	if h.is_empty():                                        # 最上階の部屋が作れない低い建物は、1 階
+		values["floor_mode"] = "level"
+		values["floor_m"] = 0.0
+		h = HomeLocation.home_from_values(ColonyPhysics, values)
+	if h.is_empty():
+		return false
+	preview_values = values
+	_preview_home = h
+	previewing = true
+	return true
+
+
+## 試行中の値を、向き dyaw(度)・床 dfloor(m)だけ動かす。新しいホームの情報を返す(部屋の座標系の変換などが変わる)。
+func preview_adjust(dyaw: float, dfloor: float) -> Dictionary:
+	if not previewing:
+		return {}
+	var values := preview_values.duplicate()
+	values["window_yaw_deg"] = wrapf(float(values["window_yaw_deg"]) + dyaw, -180.0, 180.0)
+	if dfloor != 0.0:
+		values["floor_mode"] = "level"
+		values["floor_m"] = float(_preview_home.floor_offset) + dfloor
+	var h := HomeLocation.home_from_values(ColonyPhysics, values)
+	if h.is_empty():
+		return _preview_home
+	if values["floor_mode"] == "level":
+		values["floor_m"] = h.floor_offset                  # クランプ後の値を持つ
+	preview_values = values
+	_preview_home = h
+	return h
+
+
+## 試行中の値を `home.cfg` に保存して、ホームにする。書けなければ false(試行は続く)。
+func commit_preview() -> bool:
+	if not previewing:
+		return false
+	if not HomeLocation.save_values(preview_values):
+		return false
+	_home = _preview_home
+	_home_loaded = true
+	previewing = false
+	home_select_return = {}
+	return true
+
+
+## 試行をやめる(元のホームのまま)。部屋の作り直しは、呼び出し側(`go_indoor`)。
+func cancel_preview() -> void:
+	previewing = false
+
+
+## ホームを、起動時に読んだ値へ戻して、`home.cfg` も書き戻す。書けなければ false。
+func reset_home_to_startup() -> bool:
+	var startup := home_startup_values()
+	previewing = false
+	home_select_return = {}
+	if HomeLocation.read_values() == startup:
+		_home_loaded = false                                # すでに同じ(ファイルを書き直さない。手書きのコメントを残す)
+		return true
+	if not HomeLocation.save_values(startup):
+		return false
+	_home_loaded = false                                    # 次の `home()` で、ファイルから読み直す
+	return true
 
 
 ## 開発用の屋外の開始位置(`user://dev.cfg` の `[outdoor_start]`)。`enabled = true` のときだけ、{angle_deg, axial_m, heading_deg} を返す。無ければ空。
@@ -243,6 +339,19 @@ func outdoor_transform_at(pos: Vector3, forward: Vector3) -> Transform3D:
 	return Transform3D(Basis(fwd.cross(up), up, -fwd).orthonormalized(), place.origin)
 
 
+## ホームの試行を取消して、屋外の、選ぶ直前の位置へ戻り、選択モードを続ける(`home_select_return` が空なら、ふつうに屋外へ出る)。
+func go_outdoor_restore() -> void:
+	var pose := home_select_return
+	home_select_return = {}
+	if pose.is_empty():
+		home_select_pending = true
+		go_outdoor()
+		return
+	_travel(OUTDOOR_SCENE, func(scene: Node) -> void:
+		scene.restore_pose(pose)
+		scene.toggle_home_select())
+
+
 ## 屋内へ入る。部屋の中に立つ。
 func go_indoor() -> void:
 	_travel(INDOOR_SCENE, _spawn_indoor)
@@ -270,6 +379,10 @@ func go_f16_from(pos: Vector3, forward: Vector3) -> void:
 
 func _spawn_outdoor(scene: Node) -> void:
 	scene.spawn_in_vehicle(outdoor_spawn_transform())
+	if home_select_pending:
+		home_select_pending = false
+		if scene.has_method("toggle_home_select"):
+			scene.toggle_home_select()
 
 
 func _spawn_indoor(scene: Node) -> void:

@@ -1,0 +1,59 @@
+{
+ "name": "kurashiki2",
+ "display": "倉敷市",
+ "note": "city.py init で作った雛形(plateau-33202-kurashiki-shi-2024)。display・params を確かめる",
+ "datasets": [
+  {
+   "name": "kurashiki2",
+   "romaji": "kurashiki-shi",
+   "display": "倉敷市",
+   "code": "33202",
+   "fiscal_year": 2024,
+   "zip_url": "https://assets.cms.plateau.reearth.io/assets/02/12130c-8b20-4a9f-a686-77d18db6bac0/33202_kurashiki-shi_city_2024_citygml_1_op.zip",
+   "dem": "std",
+   "bldg": true,
+   "lod2": false
+  },
+  {
+   "name": "okayama",
+   "romaji": "okayama-shi",
+   "display": "岡山市",
+   "code": "33100",
+   "fiscal_year": 2025,
+   "zip_url": "https://assets.cms.plateau.reearth.io/assets/0a/984fc5-6af6-4a7c-9188-d825eea4a17f/33100_okayama-shi_city_2025_citygml_1_op.zip",
+   "dem": "std",
+   "bldg": true,
+   "lod2": false
+  },
+  {
+   "name": "hayashima",
+   "romaji": "hayashima-cho",
+   "display": "早島町",
+   "code": "33423",
+   "fiscal_year": 2024,
+   "zip_url": "https://assets.cms.plateau.reearth.io/assets/ca/0a8d95-7921-4a9d-a596-be9cd98c561f/33423_hayashima-cho_city_2024_citygml_1_op.zip",
+   "dem": "std",
+   "bldg": true,
+   "lod2": false
+  }
+ ],
+ "plan": "kurashiki2_cut_plan.json",
+ "params": {
+  "mapping": "cylinder",
+  "zero": "auto:60",
+  "dem_cell": 10.0,
+  "bldg": {
+   "max_spread": 15.0,
+   "min_side": 10.0,
+   "min_height": 12.0,
+   "allow_cut": true
+  },
+  "photo": {
+   "cell": 2,
+   "zoom": 16
+  },
+  "lod2": {
+   "max_texture": 1024
+  }
+ }
+}

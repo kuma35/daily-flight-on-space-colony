@@ -1,0 +1,474 @@
+[
+ {
+  "id": "bldg_236ea9e8-966a-4df9-b6cb-95fc765923d8",
+  "name": ""
+ },
+ {
+  "id": "bldg_3cae3b18-bdbe-4cce-accb-56949ad91f3f",
+  "name": ""
+ },
+ {
+  "id": "bldg_0a3395b7-ae86-4638-ae1e-675f40f55168",
+  "name": ""
+ },
+ {
+  "id": "bldg_10ad1d2a-d3e8-4cd1-90d6-d37d30759774",
+  "name": ""
+ },
+ {
+  "id": "bldg_aaf03172-483b-4168-a3e3-6f409dca7f29",
+  "name": ""
+ },
+ {
+  "id": "bldg_8a2a49d6-389a-4dd8-9328-b63e24284cb2",
+  "name": ""
+ },
+ {
+  "id": "bldg_2529ea4f-8dea-4af8-9c81-5aa5525a1d7a",
+  "name": ""
+ },
+ {
+  "id": "bldg_01bcc878-c336-4798-90a0-1b740e52828e",
+  "name": ""
+ },
+ {
+  "id": "bldg_6d27c9b3-7d25-4831-a3a0-a90ce52da553",
+  "name": ""
+ },
+ {
+  "id": "bldg_8c82468c-e86b-4599-8684-49b66dde26f3",
+  "name": ""
+ },
+ {
+  "id": "bldg_b2437f58-757e-40e7-9676-da7eca7c35c0",
+  "name": ""
+ },
+ {
+  "id": "bldg_e2facfe3-f619-4c49-9bd0-fc6a49c0181b",
+  "name": ""
+ },
+ {
+  "id": "bldg_93c577dd-4eb3-4944-bde7-c8a783cff324",
+  "name": ""
+ },
+ {
+  "id": "bldg_c14631d9-5980-4c50-8320-46d0046ba0b2",
+  "name": ""
+ },
+ {
+  "id": "bldg_997e4187-82eb-432d-92a6-308f3f3d9bbc",
+  "name": ""
+ },
+ {
+  "id": "bldg_fea08413-5177-46eb-861a-ba25314887e0",
+  "name": ""
+ },
+ {
+  "id": "bldg_4454be9b-0bf1-4149-931a-6fcd0cebe31f",
+  "name": ""
+ },
+ {
+  "id": "bldg_567fd703-29cc-40a5-b364-0d06eed4b58d",
+  "name": ""
+ },
+ {
+  "id": "bldg_9541c4e4-fdfb-4241-976c-308765a391a4",
+  "name": ""
+ },
+ {
+  "id": "bldg_5d8a148f-f99a-480f-a763-d89afbe188c9",
+  "name": ""
+ },
+ {
+  "id": "bldg_78f743b7-12db-4ad3-b15b-020df518b7a5",
+  "name": ""
+ },
+ {
+  "id": "bldg_c2e2c670-23d6-4d0e-9d77-229b0e53955c",
+  "name": ""
+ },
+ {
+  "id": "bldg_d05f4535-4f3d-4cae-948e-a93c35e4f22b",
+  "name": ""
+ },
+ {
+  "id": "bldg_fa162046-c4aa-4a85-9e83-7c3887e45a69",
+  "name": ""
+ },
+ {
+  "id": "bldg_fd87a7bf-34c0-4a1b-bc7f-84f71f1cd379",
+  "name": ""
+ },
+ {
+  "id": "bldg_92fa42ca-9133-4eb8-b627-26826b09ade2",
+  "name": ""
+ },
+ {
+  "id": "bldg_246eea7a-b37f-4221-b141-35604c94f0b0",
+  "name": ""
+ },
+ {
+  "id": "bldg_3ddd392f-406a-47b5-8d15-0fd0a4d2b08e",
+  "name": ""
+ },
+ {
+  "id": "bldg_b1f1f59b-e61e-4005-8781-7f02817654f6",
+  "name": ""
+ },
+ {
+  "id": "bldg_ccde2721-7019-4b4a-8569-2341e5fb4e23",
+  "name": ""
+ },
+ {
+  "id": "bldg_b201ca05-eabe-4b84-9201-753f3a02bd44",
+  "name": ""
+ },
+ {
+  "id": "bldg_4cc8de0b-f932-4fa1-9c06-2d4604c0622f",
+  "name": ""
+ },
+ {
+  "id": "bldg_e6cc1cb2-a1cd-4662-a7f7-9fc806d1a725",
+  "name": ""
+ },
+ {
+  "id": "bldg_8475430c-13d5-4a39-9110-c77a998e8d5e",
+  "name": ""
+ },
+ {
+  "id": "bldg_bba45ff2-b5a9-430a-8b9f-413914921a0d",
+  "name": ""
+ },
+ {
+  "id": "bldg_2ee6a222-30ec-4d89-b132-a3a2d572745e",
+  "name": ""
+ },
+ {
+  "id": "bldg_b18504f2-7cc6-44c6-8ff2-a0385f8df3ce",
+  "name": ""
+ },
+ {
+  "id": "bldg_3aac1575-7995-4389-a2f9-2faa0251b57a",
+  "name": ""
+ },
+ {
+  "id": "bldg_8c27cbaa-b142-4784-99e7-290409faecaf",
+  "name": ""
+ },
+ {
+  "id": "bldg_f29fcfac-a91c-4e35-8190-8b17d6ab7b54",
+  "name": ""
+ },
+ {
+  "id": "bldg_0e46bab7-0aad-49bb-b612-f69a426e8655",
+  "name": ""
+ },
+ {
+  "id": "bldg_395ee392-0e68-4b55-b686-24908a067f98",
+  "name": ""
+ },
+ {
+  "id": "bldg_54a8436d-af87-4da9-81ba-046dec1ed619",
+  "name": ""
+ },
+ {
+  "id": "bldg_c02afe2c-44a8-47ac-9e75-5676c5bbecd0",
+  "name": ""
+ },
+ {
+  "id": "bldg_2f57e4d1-b470-42dd-80a3-4b7626238461",
+  "name": ""
+ },
+ {
+  "id": "bldg_37e4518c-a81d-44e8-a3c6-f11831601a98",
+  "name": ""
+ },
+ {
+  "id": "bldg_9ed8f492-a2e8-41ba-a1aa-b24387d9f45a",
+  "name": ""
+ },
+ {
+  "id": "bldg_4636f8e8-62d2-4dd1-b2fc-97540b87b73b",
+  "name": ""
+ },
+ {
+  "id": "bldg_8783b583-597a-4e56-9c95-8bcb3e615f37",
+  "name": ""
+ },
+ {
+  "id": "bldg_c9f7e625-ba88-4f84-8959-02807e631359",
+  "name": ""
+ },
+ {
+  "id": "bldg_32ab8d7c-81c6-464c-88bf-89048e280c18",
+  "name": ""
+ },
+ {
+  "id": "bldg_148ae204-7a30-4f85-8a88-ac8d6645d699",
+  "name": ""
+ },
+ {
+  "id": "bldg_9013440e-d4cd-4637-947b-f0d01211c6fe",
+  "name": ""
+ },
+ {
+  "id": "bldg_8095aa95-fb57-4452-ba8e-6c95f5b3bda3",
+  "name": ""
+ },
+ {
+  "id": "bldg_de396299-1a4f-40b8-a00c-9d4be244341a",
+  "name": ""
+ },
+ {
+  "id": "bldg_a88e4c78-f20d-43b5-b4f4-2770bdc0b2af",
+  "name": ""
+ },
+ {
+  "id": "bldg_c3641a61-80cd-4ad3-975d-3a4eaea8a9fa",
+  "name": ""
+ },
+ {
+  "id": "bldg_5c57018f-7a6c-4cc6-a2bc-003f5cf76fde",
+  "name": ""
+ },
+ {
+  "id": "bldg_0f05e303-5114-410b-a79a-003e8cfc9ff8",
+  "name": ""
+ },
+ {
+  "id": "bldg_f300e1a9-3bfc-4a60-80d2-115c77cfc68e",
+  "name": ""
+ },
+ {
+  "id": "bldg_ab02132a-54e7-4898-9cde-59f489993acc",
+  "name": ""
+ },
+ {
+  "id": "bldg_813814cc-9439-4f94-b840-ddf9e6061992",
+  "name": ""
+ },
+ {
+  "id": "bldg_85207729-4249-40fa-bbcf-6fbdf8c75ce2",
+  "name": ""
+ },
+ {
+  "id": "bldg_dd5469bd-8731-4ca1-a736-2bff09d8f17b",
+  "name": ""
+ },
+ {
+  "id": "bldg_4bc7f169-0ee7-4098-b85b-cff6c0fa7aab",
+  "name": ""
+ },
+ {
+  "id": "bldg_64c8bc24-95db-404d-9975-460e80c2c2a6",
+  "name": ""
+ },
+ {
+  "id": "bldg_9865295b-bdf9-474b-9f5c-bd090fbff940",
+  "name": ""
+ },
+ {
+  "id": "bldg_a8fb5908-0598-42c8-889e-3f2e51216e64",
+  "name": ""
+ },
+ {
+  "id": "bldg_a6a655f8-1725-4ea5-82e3-67ff151e96a6",
+  "name": ""
+ },
+ {
+  "id": "bldg_37840747-8edc-496c-aaa4-28af2d182e41",
+  "name": ""
+ },
+ {
+  "id": "bldg_809b4ee8-69d3-4f30-b646-ce5bcdeee626",
+  "name": ""
+ },
+ {
+  "id": "bldg_de2c0ec6-9608-4748-a79b-e992ca918ee2",
+  "name": ""
+ },
+ {
+  "id": "bldg_6eaf5c1d-0f1c-41a2-85fd-e0db6b4f373e",
+  "name": ""
+ },
+ {
+  "id": "bldg_be4e8858-82ce-44c2-abad-30c14b04a51f",
+  "name": ""
+ },
+ {
+  "id": "bldg_c129ed6b-f68a-4af4-9fa3-2828690e65d0",
+  "name": ""
+ },
+ {
+  "id": "bldg_e7869760-d073-4690-9919-77a0954038ee",
+  "name": ""
+ },
+ {
+  "id": "bldg_b1617b3d-b54e-4fa7-8e02-44d53c4df65b",
+  "name": ""
+ },
+ {
+  "id": "bldg_c4233742-c5b4-4523-8b2e-3421cee5f4eb",
+  "name": ""
+ },
+ {
+  "id": "bldg_a0831821-bb82-4fdb-a359-35dc40a508a8",
+  "name": ""
+ },
+ {
+  "id": "bldg_a363764d-9604-4c07-96c5-eba6cc944aa0",
+  "name": ""
+ },
+ {
+  "id": "bldg_b2ea061c-a890-4616-ae3c-79a0e9daa791",
+  "name": ""
+ },
+ {
+  "id": "bldg_bf3d5f35-4f0a-445f-8d29-9509b60e48f4",
+  "name": ""
+ },
+ {
+  "id": "bldg_b88ecfdf-8ea7-4905-8e1d-dd6976341f76",
+  "name": ""
+ },
+ {
+  "id": "bldg_1a43740f-122f-49b8-b766-d803740afe0f",
+  "name": ""
+ },
+ {
+  "id": "bldg_2bfccbf0-c3dd-4113-bd85-3a7bad3cf446",
+  "name": ""
+ },
+ {
+  "id": "bldg_281b517d-85b3-4c3d-847a-f8b73a0e125c",
+  "name": ""
+ },
+ {
+  "id": "bldg_361bda13-299c-4930-834f-522d6b37b5e3",
+  "name": ""
+ },
+ {
+  "id": "bldg_209f16ec-3262-4d73-9055-bdc6a4ce71e7",
+  "name": ""
+ },
+ {
+  "id": "bldg_29ac14e5-0084-4ab6-b222-409be28b984a",
+  "name": ""
+ },
+ {
+  "id": "bldg_ca4b793a-2a8f-481c-8bba-f61465b54e5b",
+  "name": ""
+ },
+ {
+  "id": "bldg_c1fcb531-9197-4350-9541-bbc385efc3ae",
+  "name": ""
+ },
+ {
+  "id": "bldg_64284f9f-2ceb-4e59-9598-a4e257735d50",
+  "name": ""
+ },
+ {
+  "id": "bldg_e6490940-a63d-4842-bba2-344b2bf568cd",
+  "name": ""
+ },
+ {
+  "id": "bldg_a0a73db8-d6ba-45f4-8d40-cabced2729c5",
+  "name": ""
+ },
+ {
+  "id": "bldg_0fc12562-b0a4-4815-bed2-8fd80ad14652",
+  "name": ""
+ },
+ {
+  "id": "bldg_6fe08644-96e0-4042-9be6-8c8d1904f071",
+  "name": ""
+ },
+ {
+  "id": "bldg_8e802039-cf84-436b-a64b-e2a4b12d6b85",
+  "name": ""
+ },
+ {
+  "id": "bldg_d4e64582-2751-47c3-a97f-456c519e5fa6",
+  "name": ""
+ },
+ {
+  "id": "bldg_5705e9f7-087b-48cf-a144-a2bbbded6738",
+  "name": ""
+ },
+ {
+  "id": "bldg_052d1761-16ef-4505-a9e8-7920475497da",
+  "name": ""
+ },
+ {
+  "id": "bldg_0576a141-1b25-43eb-a0d6-e239ac61b394",
+  "name": ""
+ },
+ {
+  "id": "bldg_a2f458f4-a762-4738-9b9d-93bcc9e42bea",
+  "name": ""
+ },
+ {
+  "id": "bldg_a9afeea3-f168-4a2d-a924-848e67c6f76c",
+  "name": ""
+ },
+ {
+  "id": "bldg_c2c7284b-5022-4ea3-9178-eb0430f17131",
+  "name": ""
+ },
+ {
+  "id": "bldg_4e2bf68e-9a40-43c6-89ee-a83070bbf912",
+  "name": ""
+ },
+ {
+  "id": "bldg_5772bd1d-821e-46b2-a678-772a98facfff",
+  "name": ""
+ },
+ {
+  "id": "bldg_b6215d4a-2715-4a0a-8d46-b328f6b02840",
+  "name": ""
+ },
+ {
+  "id": "bldg_f0dacba3-5e6b-4185-8d76-37f281887776",
+  "name": ""
+ },
+ {
+  "id": "bldg_18607806-fbb6-4ae1-975d-2479996c13cf",
+  "name": ""
+ },
+ {
+  "id": "bldg_de1e0fa4-9f3a-4fe6-931f-67a4b14d54d8",
+  "name": ""
+ },
+ {
+  "id": "bldg_b3726702-0028-4404-8cce-1631e9e3a41a",
+  "name": ""
+ },
+ {
+  "id": "bldg_d5eda214-60b0-46ad-bbd5-5bd433b9fb95",
+  "name": ""
+ },
+ {
+  "id": "bldg_7b7d3c73-f65f-41f4-9abf-b1ccb6c5cd47",
+  "name": ""
+ },
+ {
+  "id": "bldg_7bd152a6-3ac6-4bad-840a-bc97158a4e9b",
+  "name": ""
+ },
+ {
+  "id": "bldg_a1907a4c-a914-4656-a03f-73c10192ca8e",
+  "name": ""
+ },
+ {
+  "id": "bldg_79d99c60-a1a2-4254-a4ce-9687301ab58a",
+  "name": ""
+ },
+ {
+  "id": "bldg_fecd4fcf-397c-40b2-bcc5-906554b518e4",
+  "name": ""
+ },
+ {
+  "id": "bldg_6c4ea408-af29-4302-bb6d-f45360010d73",
+  "name": ""
+ }
+]

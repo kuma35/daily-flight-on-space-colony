@@ -15,7 +15,11 @@ const DISMOUNT_OFFSET := 2.6
 @onready var lighting = $Lighting
 @onready var props = $ColonyProps
 
+const HomePickerScript = preload("res://scripts/home_picker.gd")
+
 var riding := false
+## ホームの選択モード(メニューの「ホームを選ぶ」。`home_picker.gd`)。
+var home_picker: Node
 
 
 func _enter_tree() -> void:
@@ -31,6 +35,53 @@ func _ready() -> void:
 	_snap_to_shell(vehicle)
 	_snap_to_shell(player)
 	_set_riding(false)
+	home_picker = HomePickerScript.new()
+	home_picker.name = "HomePicker"
+	add_child(home_picker)
+	home_picker.setup(props, guide)
+
+
+## 今の位置・向き・乗り物の状態を控える(ホームの選択で屋内へ入る前。取消で、この位置へ戻る。`restore_pose`)。
+func capture_pose() -> Dictionary:
+	return {
+		"riding": riding,
+		"vehicle": vehicle.global_transform, "player": player.global_transform,
+		"drone": vehicle.mode == vehicle.Mode.DRONE,
+		"vehicle_look": [vehicle.camera_rig.rotation.y, vehicle.pitch_pivot.rotation.x],
+		"player_look": [player.camera_rig.rotation.y, player.pitch_pivot.rotation.x],
+	}
+
+
+## `capture_pose` の状態へ戻す。
+func restore_pose(pose: Dictionary) -> void:
+	if pose.is_empty():
+		return
+	vehicle.global_transform = pose.vehicle
+	vehicle.velocity = Vector3.ZERO
+	if (vehicle.mode == vehicle.Mode.DRONE) != bool(pose.drone):
+		vehicle.toggle_mode()
+	player.global_transform = pose.player
+	player.velocity = Vector3.ZERO
+	player.remove_meta(&"_shell_prev_pos")
+	vehicle.camera_rig.rotation.y = pose.vehicle_look[0]
+	vehicle.pitch_pivot.rotation.x = pose.vehicle_look[1]
+	player.camera_rig.rotation.y = pose.player_look[0]
+	player.pitch_pivot.rotation.x = pose.player_look[1]
+	_set_riding(bool(pose.riding))
+
+
+## メニューの「ホームを選ぶ」: 選択モードを入れる・終える。
+func toggle_home_select() -> void:
+	home_picker.toggle()
+
+
+## メニューの「ホームを起動時の設定に戻す」。
+func reset_home() -> void:
+	home_picker.set_active(false)
+	if SceneRouter.reset_home_to_startup():
+		guide.show_line("ホームを、起動時の設定に戻した。")
+	else:
+		guide.show_line("ホームの設定(home.cfg)を書けなかった。")
 
 
 func _unhandled_input(event: InputEvent) -> void:

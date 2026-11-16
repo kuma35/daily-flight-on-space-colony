@@ -67,7 +67,7 @@ static func push_out(colliders: PackedFloat32Array, i: int, p: Vector3) -> Vecto
 	return p + out
 
 
-## 線分 p0 → p1 が、どれかの建物の判定(箱)に入るか。入る建物の番号(0 起点)、入らなければ -1。
+## 線分 p0 → p1 が、どれかの建物の判定(箱)に入るか。入る建物の番号(0 起点。並びの先に見つかったもの)、入らなければ -1。
 ## 箱の局所座標に直して、線分と箱の交差(スラブ法)を厳密に調べる。1 ステップが箱より長くても、すり抜けない。
 static func segment_hit(colliders: PackedFloat32Array, p0: Vector3, p1: Vector3) -> int:
 	var seg := p1 - p0
@@ -110,3 +110,54 @@ static func segment_hit(colliders: PackedFloat32Array, p0: Vector3, p1: Vector3)
 		if inside:
 			return i
 	return -1
+
+
+## 線分 p0 → p1 が最初に当たる建物(p0 に一番近い所で交わる箱)。[建物の番号, 線分の上の位置 t(0〜1)]。当たらなければ [-1, 1.0]。
+## 視線で建物を選ぶ(`home_picker.gd`)のに使う。(`segment_hit` は毎物理ステップ呼ばれ、関数呼び出しの分も遅くなるので、判定を共有せず、別に書いてある。2026-11-17)
+static func segment_hit_nearest(colliders: PackedFloat32Array, p0: Vector3, p1: Vector3) -> Array:
+	var seg := p1 - p0
+	var mid := (p0 + p1) * 0.5
+	var half_seg := seg.length() * 0.5
+	var count := colliders.size() / STRIDE
+	var best := -1
+	var best_t := 1.0
+	for i in count:
+		var t := _segment_box_t(colliders, i, p0, seg, mid, half_seg)
+		if t >= 0.0 and t < best_t:
+			best_t = t
+			best = i
+	return [best, best_t]
+
+
+## 線分(p0、方向と長さ seg)が建物 i の箱に入り始める位置 t(0〜1)。交わらなければ -1。
+static func _segment_box_t(colliders: PackedFloat32Array, i: int, p0: Vector3, seg: Vector3, mid: Vector3, half_seg: float) -> float:
+	var o := i * STRIDE
+	var base := Vector3(colliders[o], colliders[o + 1], colliders[o + 2])
+	var height := colliders[o + 11]
+	# 先に、建物を包む球で足切りする
+	var reach := Vector2(colliders[o + 9], colliders[o + 10]).length() + height + GROUND_MARGIN + half_seg
+	if mid.distance_squared_to(base) > reach * reach:
+		return -1.0
+	var up := Vector3(colliders[o + 3], colliders[o + 4], colliders[o + 5])
+	var ax := Vector3(colliders[o + 6], colliders[o + 7], colliders[o + 8])
+	var az := ax.cross(up)
+	var d0 := p0 - base
+	var a := Vector3(d0.dot(ax), d0.dot(up), d0.dot(az))
+	var v := Vector3(seg.dot(ax), seg.dot(up), seg.dot(az))
+	# 下端は、判定の地面(-GROUND_MARGIN)まで
+	var lo := Vector3(-colliders[o + 9], -GROUND_MARGIN, -colliders[o + 10])
+	var hi := Vector3(colliders[o + 9], height, colliders[o + 10])
+	var t0 := 0.0
+	var t1 := 1.0
+	for k in 3:
+		if absf(v[k]) < 1e-9:
+			if a[k] < lo[k] or a[k] > hi[k]:
+				return -1.0
+		else:
+			var ta := (lo[k] - a[k]) / v[k]
+			var tb := (hi[k] - a[k]) / v[k]
+			t0 = maxf(t0, minf(ta, tb))
+			t1 = minf(t1, maxf(ta, tb))
+			if t0 > t1:
+				return -1.0
+	return t0

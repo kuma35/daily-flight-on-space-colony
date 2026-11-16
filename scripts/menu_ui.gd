@@ -20,6 +20,8 @@ extends CanvasLayer
 @onready var airbrake_spin: SpinBox = $Panel/Margin/Items/AirbrakeRow/AirbrakeSpin
 @onready var target_spin: SpinBox = $Panel/Margin/Items/TargetRow/TargetSpin
 @onready var credits_button: Button = $Panel/Margin/Items/CreditsButton
+@onready var home_select_button: Button = $Panel/Margin/Items/HomeSelectButton
+@onready var home_reset_button: Button = $Panel/Margin/Items/HomeResetButton
 @onready var reset_button: Button = $Panel/Margin/Items/ResetButton
 @onready var quit_button: Button = $Panel/Margin/Items/QuitButton
 
@@ -46,6 +48,8 @@ func _ready() -> void:
 	target_spin.value_changed.connect(func(v: float) -> void: UiState.set_target_button(int(v)))
 	credits_button.pressed.connect(_on_credits)
 	reset_button.pressed.connect(_on_reset)
+	home_select_button.pressed.connect(_on_home_select)
+	home_reset_button.pressed.connect(_on_home_reset)
 	quit_button.pressed.connect(_on_quit)
 	UiState.changed.connect(_apply)
 
@@ -78,6 +82,12 @@ func _toggle() -> void:
 
 func _set_open(open: bool) -> void:
 	panel.visible = open
+	if open:
+		# JP: ホームの選択は、屋内・屋外の場面だけ(F-16 の場面は、対応するメソッドが無いので隠す)
+		var scene := get_tree().current_scene
+		var has_home: bool = scene != null and scene.has_method("toggle_home_select")
+		home_select_button.visible = has_home
+		home_reset_button.visible = has_home
 	UiState.set_menu_open(open)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED
 
@@ -98,6 +108,22 @@ func _on_reset() -> void:
 	var scene := get_tree().current_scene
 	if scene != null and scene.has_method("reset_to_start"):
 		scene.reset_to_start()
+
+
+## ホームの選択モードを入れる・終える(場面に任せる)。
+func _on_home_select() -> void:
+	_set_open(false)
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("toggle_home_select"):
+		scene.toggle_home_select()
+
+
+## ホームを、起動時に読んだ設定へ戻す(`home.cfg` も書き戻す)。
+func _on_home_reset() -> void:
+	_set_open(false)
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("reset_home"):
+		scene.reset_home()
 
 
 ## クレジット画面を開く。開いている間はメニューの枠を隠し、閉じたら戻す(マウスは出したまま)。

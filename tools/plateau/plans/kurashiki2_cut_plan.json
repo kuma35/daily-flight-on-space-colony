@@ -1,0 +1,23 @@
+{
+ "land": "kurashiki2",
+ "sector": null,
+ "width_m": 3141.592653589793,
+ "segments": [
+  {
+   "center": {
+    "lat": 34.64260011904059,
+    "lon": 133.87480258941653
+   },
+   "bearing_deg": 60,
+   "length_m": 30000
+  }
+ ],
+ "center": {
+  "lat": 34.64260011904059,
+  "lon": 133.87480258941653
+ },
+ "bearing_deg": 60,
+ "length_m": 30000,
+ "note": "segments = 区間(軸方向 x −15 km から順に並べる)。bearing_deg = 軸の向き(始め → 終わり。北 0°・東 90°)。始め = x −15 km(コロニーの北側)。右(+)= スピンワード側。center / bearing_deg / length_m は最初の区間(旧い形)",
+ "landmarks": []
+}
