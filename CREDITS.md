@@ -22,6 +22,8 @@ https://maps.gsi.go.jp/development/ichiran.html
 
 倉敷市・早島町の地形(標高)は、国土地理院の基盤地図情報(数値標高モデル)を元にした 3D 都市モデルを加工して作成しました。
 
+浜松市・湖西市の地形・建物の高さの一部は、静岡県の点群データ「VIRTUAL SHIZUOKA 静岡県 中・西部 点群データ」(クリエイティブ・コモンズ 表示 4.0 国際。https://www.geospatial.jp/ckan/dataset/virtual-shizuoka-mw)を元にした 3D 都市モデルを加工して作成しました。
+
 本作のデータは、公共測量の測量成果(上記の各市町の 3D 都市モデル)を使用しています(測量法第44条第4項)。
 
 利用規約: PLATEAU Site Policy(公共データ利用規約(第1.0版)/ CC BY 4.0 互換) https://www.mlit.go.jp/plateau/site-policy/
