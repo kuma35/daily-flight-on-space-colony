@@ -422,7 +422,7 @@ $ python3 tools/city.py kurashiki2 lod2
 [lod2] 実行
 
 $ python3 -I tools/plateau/lod2_to_strip.py ~/work/daily-flight-on-space-colony-data/plateau/cities/kurashiki2/region ~/work/daily-flight-on-space-colony-data/plateau/cities/kurashiki2/strip ~/work/daily-flight-on-space-colony-data/plateau/cities/kurashiki2/bldg_raw_30e5eb6f52 ~/work/daily-flight-on-space-colony-data/plateau/cities/kurashiki2/bldg_strip ~/work/daily-flight-on-space-colony-data/plateau/cities/kurashiki2/lod2 --picks ~/work/daily-flight-on-space-colony/tools/plateau/plans/kurashiki2_lod2_picks.json --max-texture 1024 --skip-missing --force --zip kurashiki2=https://assets.cms.plateau.reearth.io/assets/02/12130c-8b20-4a9f-a686-77d18db6bac0/33202_kurashiki-shi_city_2024_citygml_1_op.zip --zip okayama=https://assets.cms.plateau.reearth.io/assets/0a/984fc5-6af6-4a7c-9188-d825eea4a17f/33100_okayama-shi_city_2025_citygml_1_op.zip --zip hayashima=https://assets.cms.plateau.reearth.io/assets/ca/0a8d95-7921-4a9d-a596-be9cd98c561f/33423_hayashima-cho_city_2024_citygml_1_op.zip
-中西歯科医院: 行 1359、三角形 48、画像 ['kurashiki2/tex0001.jpg']、屋根の法線が上向き 15/15
+(名前略): 行 1359、三角形 48、画像 ['kurashiki2/tex0001.jpg']、屋根の法線が上向き 15/15
 bldg_d05f4535-4f3d-4cae-948e-a93c35e4f22b: 行 1360、三角形 42、画像 ['kurashiki2/tex0002.jpg']、屋根の法線が上向き 11/11
 bldg_fd87a7bf-34c0-4a1b-bc7f-84f71f1cd379: 行 1361、三角形 70、画像 ['kurashiki2/tex0003.jpg']、屋根の法線が上向き 15/15
 bldg_c14631d9-5980-4c50-8320-46d0046ba0b2: 行 1362、三角形 94、画像 ['kurashiki2/tex0004.jpg']、屋根の法線が上向き 18/18
@@ -431,7 +431,7 @@ bldg_54a8436d-af87-4da9-81ba-046dec1ed619: 行 1364、三角形 160、画像 ['k
 bldg_78f743b7-12db-4ad3-b15b-020df518b7a5: 行 1365、三角形 184、画像 ['kurashiki2/tex0007.jpg']、屋根の法線が上向き 62/62
 bldg_e6cc1cb2-a1cd-4662-a7f7-9fc806d1a725: 行 1366、三角形 52、画像 ['kurashiki2/tex0008.jpg']、屋根の法線が上向き 14/14
 bldg_0e46bab7-0aad-49bb-b612-f69a426e8655: 行 1367、三角形 108、画像 ['kurashiki2/tex0009.jpg']、屋根の法線が上向き 35/35
-手ひねり、絵付体験(愛美工房): 行 1368、三角形 552、画像 ['kurashiki2/tex0010.jpg']、屋根の法線が上向き 264/264
+(名前略): 行 1368、三角形 552、画像 ['kurashiki2/tex0010.jpg']、屋根の法線が上向き 264/264
 bldg_bba45ff2-b5a9-430a-8b9f-413914921a0d: 行 1369、三角形 74、画像 ['kurashiki2/tex0011.jpg']、屋根の法線が上向き 29/29
 bldg_f29fcfac-a91c-4e35-8190-8b17d6ab7b54: 行 1370、三角形 150、画像 ['kurashiki2/tex0012.jpg']、屋根の法線が上向き 61/61
 bldg_fa162046-c4aa-4a85-9e83-7c3887e45a69: 行 1371、三角形 116、画像 ['kurashiki2/tex0013.jpg']、屋根の法線が上向き 32/32

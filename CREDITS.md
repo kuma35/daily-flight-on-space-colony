@@ -20,6 +20,8 @@ https://maps.gsi.go.jp/development/ichiran.html
 - 岡山市(2025年度) https://www.geospatial.jp/ckan/dataset/plateau-33100-okayama-shi-2025
 - 早島町(2024年度) https://www.geospatial.jp/ckan/dataset/plateau-33423-hayashima-cho-2024
 
+倉敷市・早島町の地形(標高)は、国土地理院の基盤地図情報(数値標高モデル)を元にした 3D 都市モデルを加工して作成しました。
+
 本作のデータは、公共測量の測量成果(上記の各市町の 3D 都市モデル)を使用しています(測量法第44条第4項)。
 
 利用規約: PLATEAU Site Policy(公共データ利用規約(第1.0版)/ CC BY 4.0 互換) https://www.mlit.go.jp/plateau/site-policy/
