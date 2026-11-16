@@ -18,6 +18,8 @@ const CELL := 64.0
 
 var boxes := PackedFloat32Array()
 var _grid := {}
+## 無効にした箱の、元の底の中心の x(軸方向)。番号 → x。
+var _disabled := {}
 
 
 ## 箱の数。
@@ -43,6 +45,19 @@ func add(base: Vector3, up: Vector3, right: Vector3, width: float, depth: float,
 			var list: PackedInt32Array = _grid[key]
 			list.append(index)
 			_grid[key] = list
+
+
+## 箱 index を、屋根の地面として使う・使わない(非表示にした建物。`ColonyProps.set_building_hidden`)。無効にした箱は、遠くへ動かして、足跡に入らないようにする
+## (格子 `_grid` は変えない。候補に挙がっても、足跡の判定で外れる)。
+func set_enabled(index: int, on: bool) -> void:
+	var o := index * Collision.STRIDE
+	if on:
+		if _disabled.has(index):
+			boxes[o] = _disabled[index]
+			_disabled.erase(index)
+	elif not _disabled.has(index):
+		_disabled[index] = boxes[o]
+		boxes[o] = 1.0e9
 
 
 ## 位置 pos(ワールド)の真下の建物の屋根の高さ(m。床から)。足跡の外なら 0。複数あれば最も高いもの。

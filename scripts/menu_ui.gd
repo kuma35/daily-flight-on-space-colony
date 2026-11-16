@@ -22,6 +22,8 @@ extends CanvasLayer
 @onready var credits_button: Button = $Panel/Margin/Items/CreditsButton
 @onready var home_select_button: Button = $Panel/Margin/Items/HomeSelectButton
 @onready var home_reset_button: Button = $Panel/Margin/Items/HomeResetButton
+@onready var hide_select_button: Button = $Panel/Margin/Items/HideSelectButton
+@onready var hide_reset_button: Button = $Panel/Margin/Items/HideResetButton
 @onready var reset_button: Button = $Panel/Margin/Items/ResetButton
 @onready var quit_button: Button = $Panel/Margin/Items/QuitButton
 
@@ -48,6 +50,8 @@ func _ready() -> void:
 	target_spin.value_changed.connect(func(v: float) -> void: UiState.set_target_button(int(v)))
 	credits_button.pressed.connect(_on_credits)
 	reset_button.pressed.connect(_on_reset)
+	hide_select_button.pressed.connect(_on_hide_select)
+	hide_reset_button.pressed.connect(_on_hide_reset)
 	home_select_button.pressed.connect(_on_home_select)
 	home_reset_button.pressed.connect(_on_home_reset)
 	quit_button.pressed.connect(_on_quit)
@@ -88,6 +92,9 @@ func _set_open(open: bool) -> void:
 		var has_home: bool = scene != null and scene.has_method("toggle_home_select")
 		home_select_button.visible = has_home
 		home_reset_button.visible = has_home
+		var has_hide: bool = scene != null and scene.has_method("toggle_hide_select")
+		hide_select_button.visible = has_hide
+		hide_reset_button.visible = has_hide
 	UiState.set_menu_open(open)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED
 
@@ -116,6 +123,22 @@ func _on_home_select() -> void:
 	var scene := get_tree().current_scene
 	if scene != null and scene.has_method("toggle_home_select"):
 		scene.toggle_home_select()
+
+
+## 建物の表示・非表示の選択モードを入れる・終える(屋外の場面)。
+func _on_hide_select() -> void:
+	_set_open(false)
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("toggle_hide_select"):
+		scene.toggle_hide_select()
+
+
+## 非表示の建物を、全て表示に戻す。
+func _on_hide_reset() -> void:
+	_set_open(false)
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("reset_hidden"):
+		scene.reset_hidden()
 
 
 ## ホームを、起動時に読んだ設定へ戻す(`home.cfg` も書き戻す)。

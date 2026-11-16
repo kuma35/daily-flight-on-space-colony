@@ -149,6 +149,13 @@ tooltip_text = "屋外で建物を狙って右クリックすると、その建�
 [node name="HomeResetButton" type="Button" parent="Panel/Margin/Items"]
 text = "ホームを起動時の設定に戻す"
 
+[node name="HideSelectButton" type="Button" parent="Panel/Margin/Items"]
+text = "建物の表示・非表示を選ぶ"
+tooltip_text = "屋外で建物を狙って右クリックすると、その建物を非表示(衝突も無し)・表示に切り替える。非表示の建物は、このモードの間だけ青い箱で出る。もう一度押すと終える"
+
+[node name="HideResetButton" type="Button" parent="Panel/Margin/Items"]
+text = "非表示の建物を全て再表示"
+
 [node name="ResetButton" type="Button" parent="Panel/Margin/Items"]
 text = "初期位置に戻す"
 

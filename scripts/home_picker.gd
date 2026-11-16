@@ -1,5 +1,8 @@
 extends Node
-## ホームの選択モード(屋外)。画面中央の照準で建物を狙い、右クリック(または Enter)で選ぶ。
+## ホームの選択モード・建物の表示/非表示の選択モード(屋外)。画面中央の照準で建物を狙い、右クリック(または Enter)で選ぶ。
+##
+## JP(表示/非表示 = HIDE): 狙った建物を、右クリック(か Enter)で、非表示 ⇔ 表示に切り替える(`ColonyProps.toggle_hidden`。保存する)。連続して選べる(Q か E でやめる)。
+## モードの間は、非表示の建物の位置に青い半透明の箱が出る(再表示のため)。照準は、非表示にした建物も拾う(`pick_colliders` は原本)。
 ##
 ## JP: メニューの「ホームを選ぶ」で入る(キーの割り当ては無い)。照準の線(カメラの中央から REACH m)に最初に当たる建物の箱
 ## (`ColonyProps.colliders`。`collider_rows` で、どの地形の何番かが分かる)を、枠で強調する。選ぶと、その建物の部屋へ、仮の設定で入る
@@ -13,7 +16,11 @@ const HomeLocation = preload("res://scripts/home_location.gd")
 ## 照準の線の長さ(m)。
 const REACH := 3000.0
 
+## モード。HOME = ホームを選ぶ(選ぶと屋内で試す)、HIDE = 建物の表示/非表示を切り替える。
+enum Mode { HOME, HIDE }
+
 var active := false
+var mode := Mode.HOME
 
 var _props: Node
 var _guide: Node
@@ -70,15 +77,20 @@ func setup(props: Node, guide: Node) -> void:
 	set_process(false)
 
 
-## 選択モードを入れる・終える。
-func toggle() -> void:
-	set_active(not active)
+## 選択モードを入れる・終える。別のモードが入っているときは、そちらへ切り替える。
+func toggle(m := Mode.HOME) -> void:
+	if active and mode != m:
+		set_active(false)
+	set_active(not active, m)
 
 
-func set_active(on: bool) -> void:
+func set_active(on: bool, m := Mode.HOME) -> void:
 	if on == active:
 		return
 	active = on
+	mode = m
+	if _props != null and _props.has_method("hidden_markers_visible"):
+		_props.hidden_markers_visible(on and m == Mode.HIDE)
 	_layer.visible = on
 	_box.visible = false
 	_hit = -1
@@ -86,7 +98,10 @@ func set_active(on: bool) -> void:
 	if on:
 		_show_hit()                              # 最初の数フレームも、文字が空にならないように
 	if _guide != null and on:
-		_guide.show_line("ホームを選ぶ: 照準を建物に合わせて、右クリック(か Enter)。Q でやめる。")
+		if m == Mode.HIDE:
+			_guide.show_line("建物の表示・非表示: 照準を建物に合わせて、右クリック(か Enter)で切り替え。青い箱 = 非表示の建物。Q か E でやめる。")
+		else:
+			_guide.show_line("ホームを選ぶ: 照準を建物に合わせて、右クリック(か Enter)。Q か E でやめる。")
 
 
 func _process(_delta: float) -> void:
@@ -101,18 +116,23 @@ func _process(_delta: float) -> void:
 	var center := get_viewport().get_visible_rect().size * 0.5
 	var p0 := cam.project_ray_origin(center)
 	var p1 := p0 + cam.project_ray_normal(center) * REACH
-	var r: Array = Collision.segment_hit_nearest(_props.colliders, p0, p1)
+	var r: Array = Collision.segment_hit_nearest(_boxes(), p0, p1)
 	_hit = int(r[0])
 	_show_hit()
+
+
+## 照準の判定に使う箱。HIDE は原本(非表示の建物も拾う)、HOME は今の判定(非表示の建物は、見えないので拾わない)。
+func _boxes() -> PackedFloat32Array:
+	return _props.pick_colliders if mode == Mode.HIDE else _props.colliders
 
 
 ## 狙っている建物の、枠と文字。
 func _show_hit() -> void:
 	if _hit < 0:
 		_box.visible = false
-		_label.text = "ホームを選ぶ(狙っている建物は無い)"
+		_label.text = "建物の表示・非表示(狙っている建物は無い)" if mode == Mode.HIDE else "ホームを選ぶ(狙っている建物は無い)"
 		return
-	var c: PackedFloat32Array = _props.colliders
+	var c: PackedFloat32Array = _boxes()
 	var o := _hit * Collision.STRIDE
 	var base := Vector3(c[o], c[o + 1], c[o + 2])
 	var up := Vector3(c[o + 3], c[o + 4], c[o + 5])
@@ -127,11 +147,17 @@ func _show_hit() -> void:
 	if int(row_info[1]) < 0:
 		_label.text = "この建物は選べない(地形の建物ではない)"
 		return
+	if mode == Mode.HIDE:
+		var hid: bool = _props.is_hidden(_hit)
+		_label.text = "%s の %d 番  約 %.0f x %.0f m、高さ約 %.0f m  [%s]\n右クリック(か Enter)で%s / Q か E でやめる  (非表示 %d 棟)" % [
+			row_info[0], int(row_info[1]), hw * 2.0, hd * 2.0, h,
+			"非表示中" if hid else "表示中", "表示に戻す" if hid else "非表示にする", _props.hidden_count()]
+		return
 	if h < HomeLocation.WINDOW_TOP + 0.5:
 		_label.text = "%s の %d 番  高さ約 %.0f m: 低すぎて選べない" % [row_info[0], int(row_info[1]), h]
 		return
 	var fits := minf(hw, hd) * 2.0 >= HomeLocation.ROOM_SIZE
-	_label.text = "%s の %d 番  約 %.0f x %.0f m、高さ約 %.0f m  %s\n右クリック(か Enter)で選ぶ / Q でやめる" % [
+	_label.text = "%s の %d 番  約 %.0f x %.0f m、高さ約 %.0f m  %s\n右クリック(か Enter)で選ぶ / Q か E でやめる" % [
 		row_info[0], int(row_info[1]), hw * 2.0, hd * 2.0, h,
 		"部屋が入る" if fits else "部屋が入らない(はみ出す。選べる)"]
 
@@ -141,7 +167,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return                                   # マウスを放しているときの右クリックは、捕まえ直しに流す
-	if event.is_action_pressed(&"home_cancel"):
+	if event.is_action_pressed(&"home_cancel") or event.is_action_pressed(&"enter_exit"):       # Q か E でやめる(E は、ふだんの「部屋へ戻る」より先に受ける。屋内の試行の取消と同じ)
 		set_active(false)
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed(&"home_pick"):
@@ -154,6 +180,12 @@ func _pick() -> void:
 		return
 	var row_info: Array = _props.collider_rows[_hit]
 	if int(row_info[1]) < 0:
+		return
+	if mode == Mode.HIDE:
+		var before: bool = _props.is_hidden(_hit)
+		if _props.toggle_hidden(_hit) == before and _guide != null:
+			_guide.show_line("非表示の記録(hidden_buildings.cfg)を書けなかったので、切り替えなかった。")
+		_show_hit()
 		return
 	if not SceneRouter.begin_preview(str(row_info[0]), int(row_info[1])):
 		if _guide != null:

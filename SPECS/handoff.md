@@ -46,11 +46,15 @@
   `home_select_render_check.gd`。実機確認は `pending-checks.md` の
   2026-11-17。
 
+- **建物の表示・非表示の選択モード**(☰ メニュー。LOD1 の豆腐・
+  LOD2 を消す。衝突も無し。`terrain-godot.md` の同名の節、
+  `user-data.md` の `hidden_buildings.cfg`)。検査は
+  `hide_building_check.gd`・`hide_building_render_check.gd`。
 - ホーム選択の取消は、選ぶ直前の屋外へ戻る。窓の開口に見えない
   当たり判定の板を足した(窓から外へ出られた)。
 
 **次の作業**:
-- ユーザーの実機確認(上。`pending-checks.md` の 2026-11-17)。結果に応じて直す。
+- ユーザーの実機確認(上。`pending-checks.md` の 2026-11-17 の 2 節)。結果に応じて直す。
 - 既存の都市(倉敷・奥多摩・豊橋)は、`city.py <都市> terrain` が
   「古い」と表示する(点群の読み取り版が変わったため)。再生成する
   かは、ユーザーに確認する(11-15 から持ち越し)。

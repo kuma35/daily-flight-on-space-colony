@@ -177,14 +177,14 @@ func _check_collider_rows(phys: Node, startup: Dictionary) -> void:
 			tables[land] = t
 		var tbl = tables[land]
 		var o := i * Collision.STRIDE
-		if absf(props.colliders[o] - tbl.data[int(info[1]) * BuildingsScript.STRIDE]) > 0.01:    # 底の中心の x(軸方向) = 表の a
+		if absf(props.pick_colliders[o] - tbl.data[int(info[1]) * BuildingsScript.STRIDE]) > 0.01:    # 底の中心の x(軸方向) = 表の a
 			mismatched += 1
 		if i % 97 == 0:                                                                          # 全部は重いので間引く
 			tried += 1
-			var base := Vector3(props.colliders[o], props.colliders[o + 1], props.colliders[o + 2])
-			var up := Vector3(props.colliders[o + 3], props.colliders[o + 4], props.colliders[o + 5])
-			var top: Vector3 = base + up * (props.colliders[o + 11] + 20.0)
-			var r: Array = Collision.segment_hit_nearest(props.colliders, top, base + up * 1.0)
+			var base := Vector3(props.pick_colliders[o], props.pick_colliders[o + 1], props.pick_colliders[o + 2])
+			var up := Vector3(props.pick_colliders[o + 3], props.pick_colliders[o + 4], props.pick_colliders[o + 5])
+			var top: Vector3 = base + up * (props.pick_colliders[o + 11] + 20.0)
+			var r: Array = Collision.segment_hit_nearest(props.pick_colliders, top, base + up * 1.0)
 			if int(r[0]) < 0:
 				hit_fail += 1
 	_expect("collider_rows の行と、表の軸方向の位置が合う(ずれ 0 件)", mismatched, 0)

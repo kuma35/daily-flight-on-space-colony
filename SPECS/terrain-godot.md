@@ -750,13 +750,23 @@ git の外)にできる。
 `pick_home.py`(手作業)の代わりに、ゲームの中で選べる。LOD1 の箱も LOD2 の建物も、任意の建物・向き・階。景観シミュレーターとしても使える。
 
 - 入り方: ☰ メニューの「ホームを選ぶ」だけ(**キーの割り当ては無い**。ユーザー指示)。屋内からは、屋外(ビークル・ドローン、ホームの上空)へ出て選択モードに入る(`SceneRouter.home_select_pending`)。
-- 屋外(`home_picker.gd`): 画面中央の照準の線(3 km)に最初に当たる箱(`ColonyProps.colliders`。`collider_rows` が [地形のフォルダ名, buildings.f32 の行] を持つ。`Collision.segment_hit_nearest`)を、橙の枠で強調する。右クリック(か Enter)で選ぶ。Q でやめる。右クリックは `_input` で消費する(コントローラの「クリックでマウスを捕まえ直す」に流さない)。箱は判定用(幅 0.9 倍)を 1/0.9 に戻したもの。
+- 屋外(`home_picker.gd`): 画面中央の照準の線(3 km)に最初に当たる箱(`ColonyProps.colliders`。`collider_rows` が [地形のフォルダ名, buildings.f32 の行] を持つ。`Collision.segment_hit_nearest`)を、橙の枠で強調する。右クリック(か Enter)で選ぶ。Q か E でやめる(E は、ふだんの「部屋へ戻る」より先に受ける)。右クリックは `_input` で消費する(コントローラの「クリックでマウスを捕まえ直す」に流さない)。箱は判定用(幅 0.9 倍)を 1/0.9 に戻したもの。
 - 屋内の試行: 選んだ建物の部屋へ、仮の設定(最上階・向き 0°)で入る(`SceneRouter.begin_preview`。`home()` は試行中の値を返す)。U/O = 窓の向き ±15°、N/M = 床 ∓3 m。場面を作り直さず、`Room/World` の変換と部屋の高さだけを変える(`_set_room_height` は、何度呼んでも同じ結果になるよう、元の値をメタデータに控える)。Enter = 決定(`home.cfg` に保存)、Q か E = 取消(**選ぶ直前の屋外の位置・向き・乗り物の状態へ戻り、選択モードのまま**。近くの別の建物を選び直せる。`SceneRouter.home_select_return`・`colony_scene.gd` の `capture_pose`/`restore_pose`。ユーザー指示 2026-11-17)。
 - `home.cfg` に `floor_mode="level"` と `floor_m`(建物の底からの床の高さ。0〜`HomeLocation.max_floor_m` = 建物の高さ − 3.1 にクランプ)を追加。部屋の高さ = min(建物の高さ − 床 − 0.2, 10)。top・ground は今までどおり。
 - 部屋(10.2 m 角)が入らない建物も選べる(警告の文字だけ。`fits`)。窓の上の壁が作れないほど低い建物(高さ < 3.1 m)だけ、選べない。
 - 初期値・リセット: 起動時に読んだ `home.cfg` の値を、そのまま持つ(`SceneRouter.home_startup_values`。ホームが無効でも持つ)。「ホームを起動時の設定に戻す」で、その値を `home.cfg` へ書き戻す。
 - 窓の開口に、見えない当たり判定の板(`room.tscn` の `WallSouth/WindowGlass`。窓の高さ・部屋の高さの変更に追従)を置いた(2026-11-17)。三人称カメラ(SpringArm)・ロボットが窓から外へ出て、空中に浮いた部屋を外から見る不具合(ユーザー確認)の対策。窓は見た目のガラス無しのまま。
 - 検査: `home_select_check.gd`(headless)、`home_select_render_check.gd`(描画)。
+
+## 建物の表示・非表示の選択モード(2026-11-17。メニューの「建物の表示・非表示を選ぶ」)
+
+LOD1 の「豆腐」(地形の建物の箱)や LOD2 を、航空写真のほうがましな場所(例: 倉敷マスカット球場)で消す。ユーザー指示。
+
+- 入り方: ☰ メニューだけ(キー無し)。屋外の場面のみ。`home_picker.gd` の `Mode.HIDE`(ホーム選択と同じ照準・枠。右クリックか Enter で、非表示 ⇔ 表示を切り替える。モードは続く。Q か E でやめる。ホーム選択と同じ)。☰ の「非表示の建物を全て再表示」も。
+- 非表示 = 描かない + 衝突しない(`ColonyProps.set_building_hidden`): 箱は MultiMesh の instance を大きさ 0 に、LOD2 は詳細版のホルダーを非表示に、F-16 の判定(`colliders`)は底の x を遠く(1e9)へ(高さを負にすると、地面の下に薄い箱ができて当たるので不可)、屋根の地面(`BuildingGround.set_enabled`)も同様。F-16 の場面にも効く(保存した記録を、建物を作り終えたときに反映する)。
+- 照準は原本(`ColonyProps.pick_colliders`。非表示にする前の `colliders` の複製。Packed 配列は参照で渡るので `duplicate()`)を使うので、非表示の建物も拾える。モードの間だけ、非表示の建物の位置に青い半透明の箱(`HiddenMarkers`)が出る(再表示のため)。
+- 保存: 切り替えのたびに `user://hidden_buildings.cfg`(`hidden_buildings.gd`。個人の設定。リポジトリ外。形式は `user-data.md`)。保存できなければ、元に戻す。行番号は地形ごと。建物の数が違うと(地形の作り直し)、その地形の記録は無視する。
+- 検査: `hide_building_check.gd`(headless。MultiMesh の見た目は headless では読み戻せない)、`hide_building_render_check.gd`(描画)。
 
 ## 夜の建物
 

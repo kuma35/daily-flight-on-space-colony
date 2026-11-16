@@ -38,6 +38,7 @@ const LoadTimer = preload("res://scripts/load_timer.gd")
 const TerrainBuildingsScript = preload("res://scripts/terrain_buildings.gd")
 const BuildingGroundScript = preload("res://scripts/building_ground.gd")
 const TerrainLod2Script = preload("res://scripts/terrain_lod2.gd")
+const HiddenScript = preload("res://scripts/hidden_buildings.gd")
 
 ## 地形のセクタの建物を、軸方向にこの長さ(m)ごとの塊(MultiMesh)に分ける(視錐台カリングのため)。
 const TERRAIN_BUILDING_CHUNK := 3000.0
@@ -65,6 +66,19 @@ var _lod2_materials: Array = []
 var colliders := PackedFloat32Array()
 ## `colliders` の各建物の出どころ: [地形のフォルダ名, buildings.f32 の行番号]。家・住宅地(地形でない建物)は ["", -1]。ホームの選択(`home_picker.gd`)が使う。
 var collider_rows: Array = []
+## 非表示にする前の `colliders`(原本。照準の判定・青い目印の大きさに使う)。建物を作り終えたときの複製。
+var pick_colliders := PackedFloat32Array()
+## 建物(`colliders` の番号 ci)の描画・判定の参照。箱 = [MultiMesh, instance 番号, 元の Transform3D]、LOD2 のホルダー、屋根の地面(BuildingGround)の番号。
+var _box_ref := {}
+var _lod2_holder := {}
+var _ground_index := {}
+## "地形:行番号" → ci。地形 → 建物の数(非表示の記録の照合)。
+var _row_ci := {}
+var _land_counts := {}
+## 非表示の建物の ci(値は true)。
+var _hidden := {}
+## 青い目印(非表示の建物の位置。非表示の選択モードの間だけ)。
+var _markers: MultiMeshInstance3D
 var _placed: Array = []      # 置いた建物の [底の中心, 平面の外接円の半径]。重なり避けに使う
 
 var _wall_material: StandardMaterial3D
@@ -88,6 +102,8 @@ func _ready() -> void:
 		_build_district()
 	LoadTimer.mark("ColonyProps: 道・橋・家")
 	_build_terrain_buildings()
+	pick_colliders = colliders.duplicate()        # 原本(Packed 配列は参照で渡るので、複製する)
+	_apply_saved_hidden()
 	LoadTimer.mark("ColonyProps: 地形の建物(箱・LOD2)")
 	LoadTimer.progress("描画の準備中…", 0.94)
 
@@ -262,6 +278,7 @@ func _build_field_buildings(root: Node3D, field) -> void:
 	lod2.load(field.dir.path_join("lod2"), table, func(text: String, f: float) -> void:
 		LoadTimer.progress("地形の建物(%s): %s" % [land, text], share.x + (share.y - share.x) * f))
 	LoadTimer.mark("  地形の建物(%s): LOD2 の読み込み(%d 棟。画像・メッシュ)" % [field.dir.get_file(), lod2.count()])
+	_land_counts[land] = table.count()
 	var chunks := {}                                # 塊の番号 → 建物の番号の配列
 	for i in table.count():
 		if skip_terrain != "" and field.dir.get_file() == skip_terrain and i == skip_index:
@@ -283,15 +300,20 @@ func _build_field_buildings(root: Node3D, field) -> void:
 			var h: float = p.height
 			var sink: float = p.sink
 			var basis := Basis(p.right * float(p.width), up * (h + sink), p.depth_dir * float(p.depth))
-			mm.set_instance_transform(n, Transform3D(basis, p.base + up * ((h - sink) * 0.5)))
+			var xform := Transform3D(basis, p.base + up * ((h - sink) * 0.5))
+			mm.set_instance_transform(n, xform)
 			# JP: LOD2 に差し替えた建物は、見える屋根が(床 − めり込ませる量 + 高さ)にある。衝突・屋根の地面も、そこへ合わせる
 			#     (「建物の詳細(LOD2)」を OFF にして箱に戻すと、見える箱の屋根は、衝突より sink だけ高い。ON を基準にする)
 			var col_base: Vector3 = p.base
 			if lod2.rows.has(ids[n]):
 				col_base -= up * lod2.sink_for(table, ids[n])
+			var ci := collider_rows.size()
 			Collision.append_building(colliders, col_base, up, p.right, p.width, p.depth, h)
 			collider_rows.append([land, ids[n]])
+			_ground_index[ci] = _ground.count()
 			_ground.add(col_base, up, p.right, p.width, p.depth, h)
+			_box_ref[ci] = [mm, n, xform]
+			_row_ci["%s:%d" % [land, ids[n]]] = ci
 		var node := MultiMeshInstance3D.new()
 		node.name = "Sector%d_Chunk%d" % [field.sector, key] if key >= 0 else "Sector%d_Lod2Boxes" % field.sector
 		node.multimesh = mm
@@ -320,6 +342,9 @@ func _build_lod2_meshes(root: Node3D, field, table, lod2, center_deg: float) -> 
 		holder.name = "Lod2_%d" % int(b.row)
 		holder.transform = lod2.transform_of(ColonyPhysics, center_deg, table, b)
 		parent.add_child(holder)
+		var hci: int = _row_ci.get("%s:%d" % [field.dir.get_file(), int(b.row)], -1)
+		if hci >= 0:
+			_lod2_holder[hci] = holder
 		for part in b.parts:
 			var mat: StandardMaterial3D
 			if part.texture != null:
@@ -343,6 +368,132 @@ func _build_lod2_meshes(root: Node3D, field, table, lod2, center_deg: float) -> 
 			mi.material_override = mat
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			holder.add_child(mi)
+
+
+# --- 建物の表示・非表示(`home_picker.gd` の HIDE モード。`user://hidden_buildings.cfg`) ------------------
+
+## 非表示の建物の数。
+func hidden_count() -> int:
+	return _hidden.size()
+
+
+func is_hidden(ci: int) -> bool:
+	return _hidden.has(ci)
+
+
+## 建物 ci(`colliders` の番号)を、非表示・表示にする。非表示 = 描かない + 衝突しない(F-16 の判定 `colliders`、ロボット・ビークルの屋根の地面)。
+## 地形の建物でない(家・住宅地)は何もしない。保存は `toggle_hidden`・`show_all_hidden`。
+func set_building_hidden(ci: int, hidden: bool) -> void:
+	if not _box_ref.has(ci) or hidden == _hidden.has(ci):
+		return
+	var ref: Array = _box_ref[ci]
+	var o := ci * Collision.STRIDE
+	if hidden:
+		_hidden[ci] = true
+		(ref[0] as MultiMesh).set_instance_transform(ref[1], Transform3D(Basis.from_scale(Vector3.ZERO), (ref[2] as Transform3D).origin))
+		colliders[o] = 1.0e9                 # 遠くへ動かす(球の足切りで外れる。高さを負にすると、地面の下に薄い箱ができてしまう)
+	else:
+		_hidden.erase(ci)
+		(ref[0] as MultiMesh).set_instance_transform(ref[1], ref[2])
+		colliders[o] = pick_colliders[o]
+	if _lod2_holder.has(ci):
+		(_lod2_holder[ci] as Node3D).visible = not hidden
+	if _ground != null and _ground_index.has(ci):
+		_ground.set_enabled(_ground_index[ci], not hidden)
+
+
+## 建物 ci の、非表示・表示を切り替えて、保存する。切り替えたあとの状態(true = 非表示)。対象外・保存できなかったときは、変えずに今の状態を返す。
+func toggle_hidden(ci: int) -> bool:
+	if not _box_ref.has(ci):
+		return false
+	var now := not _hidden.has(ci)
+	set_building_hidden(ci, now)
+	if not _save_hidden(str(collider_rows[ci][0])):
+		set_building_hidden(ci, not now)         # 保存できなければ、元へ戻す(見た目と記録を食い違わせない)
+		return not now
+	_refresh_markers()
+	return now
+
+
+## 非表示を全部やめて、記録も空にする。戻した数を返す。記録を書けなかったときは -1(何も変えない。見た目と記録を食い違わせない)。
+func show_all_hidden() -> int:
+	var n := _hidden.size()
+	var lands := {}
+	for ci in _hidden.keys():
+		lands[str(collider_rows[ci][0])] = true
+	for land in lands:
+		if not HiddenScript.save_rows(land, PackedInt32Array(), int(_land_counts.get(land, 0))):
+			return -1
+	for ci in _hidden.keys():
+		set_building_hidden(ci, false)
+	_refresh_markers()
+	return n
+
+
+## 地形 land の非表示を保存する。
+func _save_hidden(land: String) -> bool:
+	var rows := PackedInt32Array()
+	for ci in _hidden:
+		if str(collider_rows[ci][0]) == land:
+			rows.append(int(collider_rows[ci][1]))
+	return HiddenScript.save_rows(land, rows, int(_land_counts.get(land, 0)))
+
+
+## 建物を作り終えたあと、保存してある非表示を反映する。
+func _apply_saved_hidden() -> void:
+	for land in _land_counts:
+		for row in HiddenScript.load_rows(land, int(_land_counts[land])):
+			set_building_hidden(_row_ci.get("%s:%d" % [land, row], -1), true)
+
+
+## 青い目印(非表示の建物の箱。非表示の選択モードの間だけ見せる)。
+func hidden_markers_visible(on: bool) -> void:
+	if _markers != null:
+		_markers.queue_free()
+		_markers = null
+	_markers_wanted = on
+	if on:
+		_refresh_markers()
+
+
+var _markers_wanted := false
+
+
+func _refresh_markers() -> void:
+	if _markers != null:
+		_markers.queue_free()
+		_markers = null
+	if not _markers_wanted or _hidden.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3.ONE
+	mm.mesh = mesh
+	mm.instance_count = _hidden.size()
+	var n := 0
+	var c := pick_colliders
+	for ci in _hidden:
+		var o: int = int(ci) * Collision.STRIDE
+		var base := Vector3(c[o], c[o + 1], c[o + 2])
+		var up := Vector3(c[o + 3], c[o + 4], c[o + 5])
+		var ax := Vector3(c[o + 6], c[o + 7], c[o + 8])
+		var hw := c[o + 9] / Collision.WIDTH_SCALE
+		var hd := c[o + 10] / Collision.WIDTH_SCALE
+		var h := c[o + 11]
+		mm.set_instance_transform(n, Transform3D(Basis(ax * (hw * 2.0), up * h, ax.cross(up) * (hd * 2.0)), base + up * (h * 0.5)))
+		n += 1
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.2, 0.45, 1.0, 0.45)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_markers = MultiMeshInstance3D.new()
+	_markers.name = "HiddenMarkers"
+	_markers.multimesh = mm
+	_markers.material_override = mat
+	_markers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_markers)
 
 
 ## 「建物の詳細(LOD2)」の ON/OFF。ON = 指定した建物を詳細版で描く、OFF = 箱に戻す(重いとき用)。

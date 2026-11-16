@@ -75,6 +75,20 @@ func toggle_home_select() -> void:
 	home_picker.toggle()
 
 
+## メニューの「建物の表示・非表示を選ぶ」: 表示/非表示の選択モードを入れる・終える。
+func toggle_hide_select() -> void:
+	home_picker.toggle(HomePickerScript.Mode.HIDE)
+
+
+## メニューの「非表示の建物を全て再表示」。
+func reset_hidden() -> void:
+	var n: int = props.show_all_hidden()
+	if n < 0:
+		guide.show_line("非表示の記録(hidden_buildings.cfg)を書けなかったので、戻さなかった。")
+	else:
+		guide.show_line("非表示の建物 %d 棟を、全て表示に戻した。" % n if n > 0 else "非表示の建物は無い。")
+
+
 ## メニューの「ホームを起動時の設定に戻す」。
 func reset_home() -> void:
 	home_picker.set_active(false)
