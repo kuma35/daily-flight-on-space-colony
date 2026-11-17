@@ -40,6 +40,12 @@ const BuildingGroundScript = preload("res://scripts/building_ground.gd")
 const TerrainLod2Script = preload("res://scripts/terrain_lod2.gd")
 const HiddenScript = preload("res://scripts/hidden_buildings.gd")
 
+## 底の高さの調節の基準(J で順に切り替える。0 = 元のデータ = フットプリントの中心の地形の高さ)。6 = M/N で動かした値。
+const REF_NAMES := ["中心(元のデータ)", "フットプリントの最低", "フットプリントの平均", "フットプリントの最高", "周囲の平均", "周囲の最高", "手動"]
+const REF_MANUAL := 6
+## 「周囲」の標本の輪: フットプリントの縁からこの距離(m)の矩形の周り。
+const RING_OFFSETS := [10.0, 20.0, 30.0]
+
 ## 地形のセクタの建物を、軸方向にこの長さ(m)ごとの塊(MultiMesh)に分ける(視錐台カリングのため)。
 const TERRAIN_BUILDING_CHUNK := 3000.0
 ## 地形の建物の色(昼)。夜は、この色を自己発光させる(`set_building_glow`)。
@@ -77,6 +83,14 @@ var _row_ci := {}
 var _land_counts := {}
 ## 非表示の建物の ci(値は true)。
 var _hidden := {}
+## 建物 ci の元の配置(箱・判定の底の位置など。底の高さの調節の基準)。{base, col_base, up, right, depth_dir, width, depth, h, sink}
+var _geo := {}
+## 底の高さの調節 ci → Vector2(調節量 m(> 0 で上げる)、基準の番号 `REF_NAMES`)。調節の無い建物は入れない。
+var _offset := {}
+## 調節の基準にする地形の高さの標本の控え(ci → {center, foot, ring})。
+var _samples := {}
+## LOD2 のホルダーの元の変換(ci → Transform3D。調節で動かす)。
+var _lod2_xf0 := {}
 ## 青い目印(非表示の建物の位置。非表示の選択モードの間だけ)。
 var _markers: MultiMeshInstance3D
 var _placed: Array = []      # 置いた建物の [底の中心, 平面の外接円の半径]。重なり避けに使う
@@ -313,6 +327,8 @@ func _build_field_buildings(root: Node3D, field) -> void:
 			_ground_index[ci] = _ground.count()
 			_ground.add(col_base, up, p.right, p.width, p.depth, h)
 			_box_ref[ci] = [mm, n, xform]
+			_geo[ci] = {"base": p.base, "col_base": col_base, "up": up, "right": p.right, "depth_dir": p.depth_dir,
+					"width": float(p.width), "depth": float(p.depth), "h": h, "sink": sink, "ch": colliders[ci * Collision.STRIDE + 11]}
 			_row_ci["%s:%d" % [land, ids[n]]] = ci
 		var node := MultiMeshInstance3D.new()
 		node.name = "Sector%d_Chunk%d" % [field.sector, key] if key >= 0 else "Sector%d_Lod2Boxes" % field.sector
@@ -345,6 +361,7 @@ func _build_lod2_meshes(root: Node3D, field, table, lod2, center_deg: float) -> 
 		var hci: int = _row_ci.get("%s:%d" % [field.dir.get_file(), int(b.row)], -1)
 		if hci >= 0:
 			_lod2_holder[hci] = holder
+			_lod2_xf0[hci] = holder.transform
 		for part in b.parts:
 			var mat: StandardMaterial3D
 			if part.texture != null:
@@ -422,7 +439,7 @@ func show_all_hidden() -> int:
 	for ci in _hidden.keys():
 		lands[str(collider_rows[ci][0])] = true
 	for land in lands:
-		if not HiddenScript.save_rows(land, PackedInt32Array(), int(_land_counts.get(land, 0))):
+		if not HiddenScript.save_land(land, PackedInt32Array(), _offsets_of(land), int(_land_counts.get(land, 0))):
 			return -1
 	for ci in _hidden.keys():
 		set_building_hidden(ci, false)
@@ -430,20 +447,220 @@ func show_all_hidden() -> int:
 	return n
 
 
-## 地形 land の非表示を保存する。
+## 地形 land の非表示と、底の高さの調節を保存する。
 func _save_hidden(land: String) -> bool:
 	var rows := PackedInt32Array()
 	for ci in _hidden:
 		if str(collider_rows[ci][0]) == land:
 			rows.append(int(collider_rows[ci][1]))
-	return HiddenScript.save_rows(land, rows, int(_land_counts.get(land, 0)))
+	return HiddenScript.save_land(land, rows, _offsets_of(land), int(_land_counts.get(land, 0)))
 
 
-## 建物を作り終えたあと、保存してある非表示を反映する。
+## 地形 land の、底の高さの調節(行番号 → Vector2(m, 基準の番号))。
+func _offsets_of(land: String) -> Dictionary:
+	var out := {}
+	for ci in _offset:
+		if str(collider_rows[ci][0]) == land:
+			out[int(collider_rows[ci][1])] = _offset[ci]
+	return out
+
+
+## 建物を作り終えたあと、保存してある底の高さの調節と非表示を反映する(調節が先。非表示の建物も、調節した位置に控える)。
 func _apply_saved_hidden() -> void:
 	for land in _land_counts:
+		var offs := HiddenScript.load_offsets(land, int(_land_counts[land]))
+		for row in offs:
+			var v: Vector2 = offs[row]
+			set_building_offset(_row_ci.get("%s:%d" % [land, row], -1), v.x, int(v.y))
 		for row in HiddenScript.load_rows(land, int(_land_counts[land])):
 			set_building_hidden(_row_ci.get("%s:%d" % [land, row], -1), true)
+
+
+# --- 建物の底の高さの調節(`home_picker.gd` の HIDE モード。丘・斜面の建物が、地面にめり込む・浮くのを直す) ------------------
+
+## 建物 ci の底の調節量(m。> 0 で上げる)。無ければ 0。
+func offset_of(ci: int) -> float:
+	return float((_offset.get(ci, Vector2.ZERO) as Vector2).x)
+
+
+## 建物 ci の調節の基準の番号(`REF_NAMES`)。調節が無ければ 0(中心)。
+func offset_ref(ci: int) -> int:
+	return int((_offset.get(ci, Vector2.ZERO) as Vector2).y)
+
+
+## 建物 ci の底の高さを、調節量 d(m)・基準の番号 ref にする(見た目・F-16 の判定・屋根の地面・照準の原本。保存はしない)。
+## 箱は、上げたときは底を元の位置のまま延ばして浮かせず、下げたときは底ごと下げる。LOD2 は、全体を動かす。
+func set_building_offset(ci: int, d: float, ref: int) -> void:
+	if not _geo.has(ci):
+		return
+	d = snappedf(d, 0.01)
+	if absf(d) < 0.005:
+		d = 0.0
+	if d == 0.0 and (ref == 0 or ref == REF_MANUAL):
+		_offset.erase(ci)                          # 調節なし(中心・0 m の手動)。基準が 1〜5 なら、0 m でも基準を覚える(J が次へ進めるように)
+	else:
+		_offset[ci] = Vector2(d, ref)
+	var g: Dictionary = _geo[ci]
+	var up: Vector3 = g.up
+	var bottom := minf(d, 0.0) - float(g.sink)
+	var top := float(g.h) + d
+	var xform := Transform3D(Basis(g.right * float(g.width), up * (top - bottom), g.depth_dir * float(g.depth)), (g.base as Vector3) + up * ((top + bottom) * 0.5))
+	var ref_arr: Array = _box_ref[ci]
+	ref_arr[2] = xform
+	if not _hidden.has(ci):
+		(ref_arr[0] as MultiMesh).set_instance_transform(ref_arr[1], xform)
+	# 判定: 上げたときは、底を元の位置のまま屋根を d 上げる(見える箱と同じ。底に判定の穴を作らない)。下げたときは、底ごと下げる(高さは同じ)
+	var nb: Vector3 = (g.col_base as Vector3) + up * minf(d, 0.0)
+	var o := ci * Collision.STRIDE
+	pick_colliders[o] = nb.x
+	pick_colliders[o + 1] = nb.y
+	pick_colliders[o + 2] = nb.z
+	pick_colliders[o + 11] = float(g.ch) + maxf(d, 0.0)
+	if not _hidden.has(ci):
+		colliders[o] = nb.x                       # 非表示の建物は、x を遠くへ置いたまま(表示に戻すとき pick_colliders から戻す)
+	colliders[o + 1] = nb.y
+	colliders[o + 2] = nb.z
+	colliders[o + 11] = pick_colliders[o + 11]
+	if _ground != null and _ground_index.has(ci):
+		_ground.set_base(_ground_index[ci], (g.col_base as Vector3) + up * d)       # 屋根の地面は、屋根の高さだけ見る(底ごと d 動かす)
+	if _lod2_holder.has(ci):
+		var xf0: Transform3D = _lod2_xf0[ci]
+		(_lod2_holder[ci] as Node3D).transform = Transform3D(xf0.basis, xf0.origin + up * d)
+
+
+## 調節の変更を、保存まで行う。保存できなければ元へ戻して false。非表示の建物・地形の建物でないものは変えない(false)。
+func change_offset(ci: int, d: float, ref: int) -> bool:
+	if not _geo.has(ci) or _hidden.has(ci):
+		return false
+	var old: Vector2 = _offset.get(ci, Vector2.ZERO)
+	set_building_offset(ci, d, ref)
+	if not _save_hidden(str(collider_rows[ci][0])):
+		set_building_offset(ci, old.x, int(old.y))
+		return false
+	return true
+
+
+## 建物 ci の調節の基準を、次へ切り替える(中心 → フットプリントの最低・平均・最高 → 周囲の平均・最高 → 中心。手動の値からは中心へ)。
+## 調節量は、地形の高さの範囲(`offset_range`)の中。保存まで行う。
+func cycle_reference(ci: int) -> bool:
+	var cur := offset_ref(ci)
+	var nxt := 0 if cur >= REF_MANUAL - 1 else cur + 1
+	var r := _reference_offset(ci, nxt)
+	if is_nan(r):
+		return false
+	var span := offset_range(ci)
+	return change_offset(ci, clampf(r, span.x, span.y), nxt)
+
+
+## 底を delta(m)だけ動かす(M/N)。地形の高さの範囲(`offset_range`)の外へは出ない(浮かせる・埋めるのが目的でない)。基準は「手動」になる。
+func nudge_offset(ci: int, delta: float) -> bool:
+	if _terrain_samples(ci).is_empty():
+		return false                              # 地形の高さが取れないときは、範囲が分からないので動かさない
+	var cur := offset_of(ci)
+	var span := offset_range(ci)
+	return change_offset(ci, clampf(cur + delta, minf(span.x, cur), maxf(span.y, cur)), REF_MANUAL)      # 範囲の外にある保存値は、跳ばさない
+
+
+## 調節を消す(元のデータ = 中心に戻す)。
+func reset_offset(ci: int) -> bool:
+	return change_offset(ci, 0.0, 0)
+
+
+## 調節できる範囲 Vector2(最小, 最大)(m。中心の地形の高さを 0 とした、フットプリントと周囲の地形の高さの最低〜最高。0 を含む)。標本が取れなければ (0, 0)。
+func offset_range(ci: int) -> Vector2:
+	var sm := _terrain_samples(ci)
+	if sm.is_empty():
+		return Vector2.ZERO
+	var lo := 0.0
+	var hi := 0.0
+	for arr in [sm.foot, sm.ring]:
+		for v in (arr as PackedFloat32Array):
+			lo = minf(lo, float(v) - float(sm.center))
+			hi = maxf(hi, float(v) - float(sm.center))
+	return Vector2(lo, hi)
+
+
+## 基準 ref(`REF_NAMES`。手動を除く)の調節量(m)。標本が取れなければ NaN。
+func _reference_offset(ci: int, ref: int) -> float:
+	var sm := _terrain_samples(ci)
+	if sm.is_empty():
+		return NAN
+	var foot: PackedFloat32Array = sm.foot
+	var ring: PackedFloat32Array = sm.ring
+	var c: float = sm.center
+	match ref:
+		1: return _min_of(foot) - c
+		2: return _mean_of(foot) - c
+		3: return _max_of(foot) - c
+		4: return _mean_of(ring) - c
+		5: return _max_of(ring) - c
+	return 0.0
+
+
+static func _min_of(a: PackedFloat32Array) -> float:
+	var m := INF
+	for v in a:
+		m = minf(m, v)
+	return m
+
+
+static func _max_of(a: PackedFloat32Array) -> float:
+	var m := -INF
+	for v in a:
+		m = maxf(m, v)
+	return m
+
+
+static func _mean_of(a: PackedFloat32Array) -> float:
+	var t := 0.0
+	for v in a:
+		t += v
+	return t / maxf(a.size(), 1)
+
+
+## 建物 ci の足元の、見えている地面の高さの標本(控える)。center = 中心、foot = フットプリントの内側(5 × 5 の格子。角を含む)、
+## ring = フットプリントの外側の、縁から RING_OFFSETS m の輪(矩形の周り)。地形が無いときは空。
+func _terrain_samples(ci: int) -> Dictionary:
+	if _samples.has(ci):
+		return _samples[ci]
+	var set = _terrain_set()
+	if set == null or not _geo.has(ci):
+		return {}
+	var g: Dictionary = _geo[ci]
+	var hw := float(g.width) * 0.5
+	var hd := float(g.depth) * 0.5
+	var foot := PackedFloat32Array()
+	for iu in 5:
+		for iv in 5:
+			_append_sample(foot, _terrain_at(set, g, (iu - 2) * 0.5 * hw, (iv - 2) * 0.5 * hd))
+	var ring := PackedFloat32Array()
+	for m: float in RING_OFFSETS:
+		var xh := hw + m
+		var zh := hd + m
+		for i in 9:
+			var t := -1.0 + 0.25 * i
+			_append_sample(ring, _terrain_at(set, g, t * xh, zh))
+			_append_sample(ring, _terrain_at(set, g, t * xh, -zh))
+			_append_sample(ring, _terrain_at(set, g, xh, t * zh))
+			_append_sample(ring, _terrain_at(set, g, -xh, t * zh))
+	# 中心の高さは、建物の底(元データの floor_h)。差をここへ足すので、地形のメッシュの補間値ではなく、実際の底の高さを基準にする
+	var sm := {"center": ColonyPhysics.altitude_at(g.base), "foot": foot, "ring": ring}
+	_samples[ci] = sm
+	return sm
+
+
+## 建物の中心から、幅の向きに x m・奥行きの向きに z m の位置の、見えている地面の高さ(m。床から)。地形のセクタ・軸方向の外(地形の端の向こう)は NAN。
+func _terrain_at(set, g: Dictionary, x: float, z: float) -> float:
+	var pt: Vector3 = (g.base as Vector3) + (g.right as Vector3) * x + (g.depth_dir as Vector3) * z
+	var angle := ColonyPhysics.angle_deg_at(pt)
+	if absf(pt.x) > ColonyPhysics.LENGTH * 0.5 or set.field_for_sector(set.sector_at(angle)) == null:
+		return NAN
+	return float(set.surface_altitude(angle, pt.x))
+
+
+func _append_sample(arr: PackedFloat32Array, v: float) -> void:
+	if is_finite(v):
+		arr.append(v)
 
 
 ## 青い目印(非表示の建物の箱。非表示の選択モードの間だけ見せる)。

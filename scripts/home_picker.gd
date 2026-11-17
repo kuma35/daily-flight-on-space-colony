@@ -3,6 +3,8 @@ extends Node
 ##
 ## JP(表示/非表示 = HIDE): 狙った建物を、右クリック(か Enter)で、非表示 ⇔ 表示に切り替える(`ColonyProps.toggle_hidden`。保存する)。連続して選べる(Q か E でやめる)。
 ## モードの間は、非表示の建物の位置に青い半透明の箱が出る(再表示のため)。照準は、非表示にした建物も拾う(`pick_colliders` は原本)。
+## 底の高さの調節(丘・斜面の建物のめり込み・浮き): J = 基準の切り替え(中心 → フットプリントの最低・平均・最高 → 周囲の平均・最高)、
+## M / N = 1 m 上げる・下げる(Shift で 5 m。地形の高さの範囲の中だけ)、K = 元に戻す。非表示の建物は調節できない。
 ##
 ## JP: メニューの「ホームを選ぶ」で入る(キーの割り当ては無い)。照準の線(カメラの中央から REACH m)に最初に当たる建物の箱
 ## (`ColonyProps.colliders`。`collider_rows` で、どの地形の何番かが分かる)を、枠で強調する。選ぶと、その建物の部屋へ、仮の設定で入る
@@ -99,7 +101,7 @@ func set_active(on: bool, m := Mode.HOME) -> void:
 		_show_hit()                              # 最初の数フレームも、文字が空にならないように
 	if _guide != null and on:
 		if m == Mode.HIDE:
-			_guide.show_line("建物の表示・非表示: 照準を建物に合わせて、右クリック(か Enter)で切り替え。青い箱 = 非表示の建物。Q か E でやめる。")
+			_guide.show_line("建物の表示・非表示: 照準を建物に合わせて、右クリック(か Enter)で切り替え。青い箱 = 非表示の建物。底の高さ: J = 基準の切り替え、M / N = 上げる・下げる(Shift で 5 m)、K = 戻す。Q か E でやめる。")
 		else:
 			_guide.show_line("ホームを選ぶ: 照準を建物に合わせて、右クリック(か Enter)。Q か E でやめる。")
 
@@ -158,6 +160,10 @@ func _set_hit_text() -> void:
 		_label.text = "%s の %d 番  約 %.0f x %.0f m、高さ約 %.0f m  [%s]\n右クリック(か Enter)で%s / Q か E でやめる  (非表示 %d 棟)" % [
 			row_info[0], int(row_info[1]), hw * 2.0, hd * 2.0, h,
 			"非表示中" if hid else "表示中", "表示に戻す" if hid else "非表示にする", _props.hidden_count()]
+		if not hid:
+			var span: Vector2 = _props.offset_range(_hit)
+			_label.text += "\n底 %+.1f m(基準: %s。範囲 %+.1f 〜 %+.1f m)  J = 基準 / M・N = 上下(Shift 5 m) / K = 戻す" % [
+				_props.offset_of(_hit), _props.REF_NAMES[_props.offset_ref(_hit)], span.x, span.y]
 		return
 	if h < HomeLocation.WINDOW_TOP + 0.5:
 		_label.text = "%s の %d 番  高さ約 %.0f m: 低すぎて選べない" % [row_info[0], int(row_info[1]), h]
@@ -179,6 +185,33 @@ func _input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"home_pick"):
 		get_viewport().set_input_as_handled()
 		_pick()
+	elif mode == Mode.HIDE and (event.is_action_pressed(&"bldg_align") or event.is_action_pressed(&"bldg_reset")
+			or event.is_action_pressed(&"bldg_raise", true) or event.is_action_pressed(&"bldg_lower", true)):
+		get_viewport().set_input_as_handled()
+		_adjust(event)
+
+
+## 狙っている建物の底の高さを調節する(J / M / N / K)。M / N は押し続けると繰り返す。
+func _adjust(event: InputEvent) -> void:
+	if _hit < 0 or int(_props.collider_rows[_hit][1]) < 0:
+		return
+	if _props.is_hidden(_hit):
+		if _guide != null:
+			_guide.show_line("非表示の建物の底は、調節できない(先に表示に戻す)。")
+		return
+	var step := 5.0 if Input.is_action_pressed(&"boost") else 1.0
+	var ok := true
+	if event.is_action_pressed(&"bldg_align"):
+		ok = _props.cycle_reference(_hit)
+	elif event.is_action_pressed(&"bldg_reset"):
+		ok = _props.reset_offset(_hit)
+	elif event.is_action_pressed(&"bldg_raise", true):
+		ok = _props.nudge_offset(_hit, step)
+	else:
+		ok = _props.nudge_offset(_hit, -step)
+	if not ok and _guide != null:
+		_guide.show_line("底の高さを変えられなかった(記録 hidden_buildings.cfg を書けない、または地形の高さが取れない)。")
+	_show_hit()
 
 
 func _pick() -> void:

@@ -327,6 +327,7 @@ python3 tools/city.py <名前> coverage → terrain …   # 足した分が「�
 
 - `dem_mosaic_multi.py`: 格子の原点・基準緯度の固定を解消(全国の格子 + 基準緯度 0.25° 刻み。豊橋のキャッシュは旧い格子として、そのまま使える)、8 桁メッシュ(分割なし)、地形の種類(`--dem-kind` / `--kind`)、`--self-test`。
 - `bldg_to_strip.py`: `lod0FootPrint` の足跡に対応(`lod0RoofEdge` を優先)。
+- **`measuredHeight` が標高込みの GML**(2026-11-17。**早島町 2024 年度**で、7805 棟の 100 % が「`measuredHeight` = 底の標高 + `lod1Solid` の高さ」。倉敷市 1 %・岡山市 0 %・豊橋・浜松・奥多摩・倉敷(旧)は 0 ファイル): 平野の建物の高さの 90 パーセンタイルが 46.6 m(実際は 7.9 m)になり、低い建物が「超高層」になった(足切り `min_height` も通る)。`parse_buildings` が、GML 1 ファイルごとに「高さのある建物(底が 1 m 以上)5 棟以上のうち 90 % 以上で一致(誤差 0.05 m)」を調べ、一致したファイルは、高さを `lod1Solid` の高さ(最大 − 最小)で代える(`buildings.json` の `height_from_solid_files`、実行時に該当ファイル数を表示)。`cut_planner.py`・`slope_map.py` なども `parse_buildings` を通るので、同じ高さになる。建物の数・行番号が変わる(足切りの結果が変わる)ので、作り直したら `remap_rows.py` で、`home.cfg`・`hidden_buildings.cfg` を付け替える。
 - `find_cliffs.py`: セクタ・格子の形を meta から。`cut_planner.py`・`slope_map.py`・`strip_cut.py`: 都市固有の既定値(豊橋・奥多摩)を外し、必須に。`lod2_map.py`: 見出し。`photo_fetch.py`: 年の範囲を現在の年から。
 - `paths.py`: データ置き場・ユーザーデータの場所を 1 か所に(環境変数 `FLIGHT_DATA`・`FLIGHT_USERDATA`)。`terrain_variant.py`・`pick_home.py`・`find_cliffs.py` が使う。
 - `public_meta.py`: 都市名を、設定から。`strip_review.py`: 奥多摩専用と明記(city.py は使わない)。

@@ -766,7 +766,13 @@ LOD1 の「豆腐」(地形の建物の箱)や LOD2 を、航空写真のほう�
 - 非表示 = 描かない + 衝突しない(`ColonyProps.set_building_hidden`): 箱は MultiMesh の instance を大きさ 0 に、LOD2 は詳細版のホルダーを非表示に、F-16 の判定(`colliders`)は底の x を遠く(1e9)へ(高さを負にすると、地面の下に薄い箱ができて当たるので不可)、屋根の地面(`BuildingGround.set_enabled`)も同様。F-16 の場面にも効く(保存した記録を、建物を作り終えたときに反映する)。
 - 照準は原本(`ColonyProps.pick_colliders`。非表示にする前の `colliders` の複製。Packed 配列は参照で渡るので `duplicate()`)を使うので、非表示の建物も拾える。モードの間だけ、非表示の建物の位置に青い半透明の箱(`HiddenMarkers`)が出る(再表示のため)。
 - 保存: 切り替えのたびに `user://hidden_buildings.cfg`(`hidden_buildings.gd`。個人の設定。リポジトリ外。形式は `user-data.md`)。保存できなければ、元に戻す。行番号は地形ごと。建物の数が違うと(地形の作り直し)、その地形の記録は無視する。
-- 検査: `hide_building_check.gd`(headless。MultiMesh の見た目は headless では読み戻せない)、`hide_building_render_check.gd`(描画)。
+- **底の高さの調節**(2026-11-17。ユーザー指示。岡山城が地面にめり込む・斜面や丘の上の建物の置き方): 箱の底は、元データではフットプリントの中心 1 点の地形の高さ(`bldg_to_strip.py` の `floor_h`)。モードの間、狙った建物に次のキーで調節する(`input_actions.gd` の `bldg_*`)。
+  - **J** = 基準を順に切り替える: 中心(元のデータ)→ フットプリントの最低 → 平均 → 最高 → 周囲の平均 → 周囲の最高 → 中心。標本は、見えている地面(`TerrainSet.surface_altitude`。屋根は含まない)を、フットプリントの内側の 5×5 の格子と、縁から 10・20・30 m の輪(矩形の周り)で取る。調節量 = 基準の高さ − 中心の高さ。
+  - **M / N** = 1 m 上げる・下げる(押し続けると繰り返す。Shift で 5 m)。基準は「手動」になる。**浮かせる・埋めるのが目的ではない**(ユーザー指示)ので、調節量は、標本(フットプリント + 周囲)の地形の高さの最低〜最高(`offset_range`。0 を含む)の中に収める。**K** = 元に戻す(中心・0 m)。
+  - 箱: 上げたときは、底を元の位置のまま延ばす(浮かせない)。下げたときは、底ごと下げる。LOD2: ホルダーを動かす。F-16 の判定(`colliders`)・照準の原本(`pick_colliders`)は、上げたとき底を元の位置のまま屋根を上げ(見える箱と同じ。底に穴を作らない)、下げたとき底ごと下げる。屋根の地面(`BuildingGround.set_base`)は、底ごと動かす。基準の高さは、標本の中心でなく建物の底(元データの `floor_h`)。地形の端の向こうの標本は捨てる。非表示の建物は調節できない(先に表示に戻す)。
+  - 保存: `hidden_buildings.cfg` の `offsets`(`user-data.md`)。F-16 の場面にも効く。`ColonyProps.change_offset`(保存まで。保存できなければ戻す)・`cycle_reference`・`nudge_offset`・`reset_offset`。
+  - 検査: `hide_building_check.gd` の [4]。
+- **地形を作り直すと行番号がずれる**(早島町の高さの修正など): `tools/plateau/remap_rows.py <地形名> <古い地形のフォルダ> [--apply]` が、位置・大きさが一致する行へ、`home.cfg` と `hidden_buildings.cfg` を付け替える(`city-pipeline.md`)。
 
 ## 夜の建物
 

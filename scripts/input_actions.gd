@@ -68,6 +68,12 @@ const BINDINGS := {
 	&"home_yaw_right": [KEY_O],
 	&"home_floor_down": [KEY_N],
 	&"home_floor_up": [KEY_M],
+	# 建物の表示・非表示の選択モード(屋外。メニューの「建物の表示・非表示を選ぶ」から入る)の、底の高さの調節。
+	# 基準の切り替え = J(中心 → フットプリントの最低・平均・最高 → 周囲の平均・最高)、上げ下げ = M/N(1 m。Shift で 5 m)、戻す = K。屋内の試行(N/M)・F-16 の操縦(J/K)とは場面が別
+	&"bldg_align": [KEY_J],
+	&"bldg_raise": [KEY_M],
+	&"bldg_lower": [KEY_N],
+	&"bldg_reset": [KEY_K],
 	# 時間
 	&"time_pause": [KEY_P],
 	&"time_slower": [KEY_COMMA],

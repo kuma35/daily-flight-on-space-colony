@@ -701,10 +701,14 @@ def do_doctor(c, args):
             ordered = sorted(bl, key=lambda i: i.filename)
             pick = [ordered[int(k * len(ordered) / n_s)] for k in range(n_s)]              # 名前順に等間隔
             tags = {"lod0RoofEdge": 0, "lod0FootPrint": 0, "lod1Solid": 0, "lod2Solid": 0, "measuredHeight": 0}
+            elevated = 0
             for i in pick:
                 text = zf.read(i.filename).decode("utf-8", "replace")
                 for t in tags:
                     tags[t] += text.count("<bldg:" + t) + text.count("<" + t) if t.startswith("lod") else text.count(t)
+                elevated += _elevated_height(text)
+            if elevated:
+                print("  注意: 標本 %d ファイルのうち %d ファイルは、measuredHeight が標高込み(屋根の標高)。bldg_to_strip.py が、lod1Solid の高さで代える(早島町 2024 年度と同じ)" % (len(pick), elevated))
             print("  建物 GML の標本 %d ファイル: %s" % (len(pick), tags))
             if tags["lod0RoofEdge"] == 0 and tags["lod0FootPrint"] == 0:
                 print("  NG lod0RoofEdge も lod0FootPrint も無い(bldg_to_strip.py は足跡を読めない。全棟が bad になる)")
@@ -725,6 +729,17 @@ def do_doctor(c, args):
     if problems:
         raise CityError("doctor: 問題 %d 件" % problems)
     print("\ndoctor: 問題なし")
+
+
+def _elevated_height(text):
+    """Return 1 if the GML's measuredHeight includes the ground elevation, else 0 (JP: bldg_to_strip.py と同じ判定。標高込みなら 1)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "plateau"))
+    try:
+        import bldg_to_strip
+        bldg_to_strip.parse_buildings(text)
+        return 1 if bldg_to_strip.parse_buildings.last_elevated else 0
+    except ImportError:
+        return 0
 
 
 def do_all(c, args):

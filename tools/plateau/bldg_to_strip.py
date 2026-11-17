@@ -65,13 +65,48 @@ SOLID = re.compile(r"<bldg:lod1Solid>.*?</bldg:lod1Solid>", re.S)
 POSLIST = re.compile(r"<gml:posList[^>]*>([^<]*)</gml:posList>")
 
 
-def parse_buildings(text):
+# 「標高込みの measuredHeight」の判定: 高さのある建物のうち、この割合以上で measuredHeight = 底の標高 + lod1Solid の高さ(誤差 ELEV_TOL m 以内)なら、
+# その GML は measuredHeight に標高が加わっているとみなす(早島町 2024 年度で 7805 棟の 100%。倉敷市 1%、岡山市 0%)。
+# 底の標高が 0 m に近い建物は、普通の高さでも一致するので、判定の標本にしない(ELEV_MIN_BASE)。1 棟だけの呼び出しでは、標本が足りず判定しない(ELEV_MIN_SAMPLES)。
+ELEV_FRACTION = 0.9
+ELEV_TOL = 0.1
+ELEV_MIN_BASE = 1.0
+ELEV_MIN_SAMPLES = 5
+
+
+def parse_buildings(text, fix_elevation=True):
     """Return a list of (footprint (N, 2) lat/lon, height m, base elevation m or None) from one GML text.
 
     JP: 1 つの GML から、建物ごとに (足跡の緯度経度(最後の点 = 始点は除く)、高さ、足元の標高(lod1Solid の最小の高さ)) を返す。
     足跡が読めない建物は、足跡を None にして返す(数えるため)。高さが無い建物は高さを NaN にする。
+    fix_elevation が真で、その GML が「標高込みの measuredHeight」(`elevated_height_file`)なら、高さを lod1Solid の高さ(最大 − 最小)で代える。
     """
+    out, solid_h = _parse_buildings(text)
+    parse_buildings.last_elevated = fix_elevation and elevated_height_file(out, solid_h)       # run() が、直したファイルを数えるために読む
+    if parse_buildings.last_elevated:
+        out = [(fp, (sh if sh is not None and sh > 0 else float("nan")), base) for (fp, _h, base), sh in zip(out, solid_h)]
+    return out
+
+
+def elevated_height_file(blds, solid_h):
+    """Return True if measuredHeight of this GML includes the ground elevation (height = base + solid height).
+
+    JP: この GML の measuredHeight が、標高込み(屋根の標高 = 底の標高 + lod1Solid の高さ)かを判定する。blds = `_parse_buildings` の結果、solid_h = lod1Solid の高さの配列。
+    """
+    n = hit = 0
+    for (fp, h, base), sh in zip(blds, solid_h):
+        if base is None or sh is None or sh <= 0 or not np.isfinite(h) or h <= 0 or base < ELEV_MIN_BASE:
+            continue
+        n += 1
+        if abs(h - (base + sh)) < ELEV_TOL:
+            hit += 1
+    return n >= ELEV_MIN_SAMPLES and hit >= ELEV_FRACTION * n
+
+
+def _parse_buildings(text):
+    """Return ([(footprint, measuredHeight, base)], [lod1Solid height or None]) (JP: 標高込みの判定のため、lod1Solid の高さも返す)."""
     out = []
+    solid_h = []
     for m in BUILDING.finditer(text):
         b = m.group(0)
         hm = HEIGHT.search(b)
@@ -89,6 +124,7 @@ def parse_buildings(text):
                     if len(pts) >= 3:
                         fp = pts
         base = None
+        sh = None
         sm = SOLID.search(b)
         if sm:
             zs = []
@@ -98,14 +134,16 @@ def parse_buildings(text):
                     zs.append(v.reshape(-1, 3)[:, 2].min())
             if zs:
                 base = float(min(zs))
+                tops = [np.array(pm.group(1).split(), dtype=np.float64)[2::3].max() for pm in POSLIST.finditer(sm.group(0))
+                        if len(pm.group(1).split()) % 3 == 0 and pm.group(1).split()]
+                if tops and max(tops) - base > 0:
+                    sh = float(max(tops) - base)
                 # measuredHeight が欠測(−9999 など)のときは、lod1Solid の高さ(最大 − 最小)で代える(奥多摩 2025 年度で 524 棟、3 m の仮の値)
-                if not (np.isfinite(height) and height > 0):
-                    tops = [np.array(pm.group(1).split(), dtype=np.float64)[2::3].max() for pm in POSLIST.finditer(sm.group(0))
-                            if len(pm.group(1).split()) % 3 == 0 and pm.group(1).split()]
-                    if tops and max(tops) - base > 0:
-                        height = float(max(tops) - base)
+                if not (np.isfinite(height) and height > 0) and sh is not None:
+                    height = sh
         out.append((fp, height, base))
-    return out
+        solid_h.append(sh)
+    return out, solid_h
 
 
 def min_area_rect(pts):
@@ -276,13 +314,17 @@ def run(strip, files, opts):
     recs, omitted = [], []
     counts = {r: 0 for r in REASONS}
     idx = 0
+    elevated_files = opts.setdefault("elevated_files", [])           # measuredHeight が標高込みだった GML(高さを lod1Solid の高さで代えた)
     force_ids = set(opts.get("force_ids") or ())
     relaxed = dict(opts, max_spread=1e9, min_side=0.0, min_height=0.0)
     for path in files:
         with open(path, encoding="utf-8") as f:
             text = f.read()
         gml_ids = [(GML_ID.search(m.group(0)) or [None, ""])[1] for m in BUILDING.finditer(text)]
-        for (fp, height, base), gid in zip(parse_buildings(text), gml_ids):
+        blds = parse_buildings(text)
+        if parse_buildings.last_elevated:
+            elevated_files.append(os.path.basename(path))
+        for (fp, height, base), gid in zip(blds, gml_ids):
             i = idx
             idx += 1
             if fp is None or base is None:
@@ -411,6 +453,17 @@ def self_test():
     got_fp = parse_buildings("<bldg:Building gml:id='f'><bldg:lod0FootPrint><gml:posList>35.0 139.0 0 35.0 139.001 0 35.001 139.001 0 35.001 139.0 0 35.0 139.0 0</gml:posList></bldg:lod0FootPrint></bldg:Building>")
     check("lod0RoofEdge が無ければ、lod0FootPrint の足跡を読む", len(got_fp) == 1 and got_fp[0][0] is not None and len(got_fp[0][0]) == 4)
     check("parse_buildings: 足跡が短い建物は足跡 None・高さ NaN", len(got) == 1 and got[0][0] is None and math.isnan(got[0][1]))
+    # 標高込みの measuredHeight(早島町): 底 100 m・lod1Solid の高さ 6 m・measuredHeight 106 m の建物が 25 棟 → 高さを 6 m に直す。普通のファイルは直さない
+    def _bld(i, mh, z0, zh):
+        return ("<bldg:Building gml:id='b%d'><bldg:measuredHeight uom='m'>%s</bldg:measuredHeight><bldg:lod0RoofEdge><gml:posList>35.0 139.0 0 35.0 139.001 0 35.001 139.001 0 35.001 139.0 0 35.0 139.0 0</gml:posList></bldg:lod0RoofEdge>"
+                "<bldg:lod1Solid><gml:posList>35.0 139.0 %s 35.0 139.001 %s</gml:posList></bldg:lod1Solid></bldg:Building>" % (i, mh, z0, z0 + zh))
+    elev = "".join(_bld(i, 106.0, 100.0, 6.0) for i in range(25))
+    plain = "".join(_bld(i, 6.0, 100.0, 6.0) for i in range(25))
+    check("標高込みの GML は、高さを lod1Solid の高さ(6 m)に直す", all(abs(b[1] - 6.0) < 1e-6 for b in parse_buildings(elev)))
+    check("標高込みの判定を切ると、直さない(106 m のまま)", all(abs(b[1] - 106.0) < 1e-6 for b in parse_buildings(elev, fix_elevation=False)))
+    check("普通の GML は直さない", all(abs(b[1] - 6.0) < 1e-6 for b in parse_buildings(plain)))
+    check("1 棟だけの呼び出しは、標本が足りず直さない", abs(parse_buildings(_bld(0, 106.0, 100.0, 6.0))[0][1] - 106.0) < 1e-6)
+    check("底が 0 m に近い建物は、標高込みの判定の標本にしない", abs(parse_buildings("".join(_bld(i, 6.0, 0.0, 6.0) for i in range(25)))[0][1] - 6.0) < 1e-6)
     # 出力先の防止策
     try:
         check_outside_git(os.path.dirname(os.path.abspath(__file__)))
@@ -469,6 +522,9 @@ def main():
     strip = load_strip(strip_dir, grid_dir)
     print("建物 GML %d ファイル、帯 向き %.1f°、高度 0 = 標高 %.1f m" % (len(files), strip["bearing"], strip["zero"]), flush=True)
     recs, omitted, counts, total = run(strip, files, opts)
+    elevated = opts.get("elevated_files") or []
+    if elevated:
+        print("measuredHeight が標高込みの GML %d ファイル(高さは lod1Solid の高さで代えた): %s ..." % (len(elevated), ", ".join(elevated[:3])))
     print("建物 %d 棟 → 置く %d 棟" % (total, counts["kept"]))
     for r in REASONS[1:]:
         print("  省く %-8s %d" % (r, counts[r]))
@@ -499,7 +555,8 @@ def main():
     meta = {
         "columns": ["a_m", "theta_deg", "floor_h_m", "width_m", "depth_m", "height_m", "yaw_deg", "source_index", "spread_m"], "count": int(len(recs)),
         "model": "足跡(lod0RoofEdge)の最小面積の長方形 + measuredHeight の高さの箱。底は帯の高さの表(strip_cut.py)から。箱は鉛直(放射方向)",
-        "yaw": "width の辺が軸方向となす角(−90〜90°)。スピンワード側へ回るのが正", "params": {k: v for k, v in opts.items() if k != "force_ids"}, "force_include_count": len(opts.get("force_ids") or ()), "total": total,
+        "yaw": "width の辺が軸方向となす角(−90〜90°)。スピンワード側へ回るのが正", "params": {k: v for k, v in opts.items() if k not in ("force_ids", "elevated_files")}, "force_include_count": len(opts.get("force_ids") or ()), "total": total,
+        "height_from_solid_files": len(opts.get("elevated_files") or ()),
         "counts": counts, "stats": stats, "strip": os.path.abspath(strip_dir), "source_gml": os.path.abspath(gml_dir),
         "retrieved": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
         "tool": "tools/plateau/bldg_to_strip.py (git %s)" % _tool_version(),

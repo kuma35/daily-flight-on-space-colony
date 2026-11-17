@@ -60,6 +60,18 @@ func set_enabled(index: int, on: bool) -> void:
 		boxes[o] = 1.0e9
 
 
+## 箱 index の底の中心を base(ワールド)へ動かす(底の高さの調節。`ColonyProps.set_building_offset`)。動かすのは上向きだけ(格子の位置は変わらない)。
+## 無効にしている箱は、x(遠くへ動かした値)を保ったまま、元の x だけ新しい値にしておく。
+func set_base(index: int, base: Vector3) -> void:
+	var o := index * Collision.STRIDE
+	if _disabled.has(index):
+		_disabled[index] = base.x
+	else:
+		boxes[o] = base.x
+	boxes[o + 1] = base.y
+	boxes[o + 2] = base.z
+
+
 ## 位置 pos(ワールド)の真下の建物の屋根の高さ(m。床から)。足跡の外なら 0。複数あれば最も高いもの。
 func roof_altitude_at(pos: Vector3) -> float:
 	var c := _cell_xy(pos)
