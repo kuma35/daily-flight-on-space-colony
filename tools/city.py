@@ -68,6 +68,7 @@ RESERVED_NAMES = {"init", "catalog", "list", "slots", "assign", "unassign", "hel
 BUILD_SECTOR = 0          # セクタ未割り当てで作るときの、仮のセクタ(データはセクタに依存しない。割り当ては city.py assign)
 STAGES = ["coverage", "plan", "terrain", "strip", "bldg", "photo", "lod2", "install"]
 GSI_READER_VERSION = 1                                      # 標高タイルの読み方・格子化(dem_fetch.py・dem_to_region.py)の版。算法を変えたら上げる
+GSI_ZERO = "auto:5"                                         # 標高タイルの陸(建物なし)の高度 0 の既定。帯の標高の下位 5 % 点 ≒ 海抜 0 付近。auto:60 だと、低い丘(標高 69 m 以下など)が、床に切り抜かれて消える
 GSI_LAYERS = ("dem5a", "dem5b", "dem5c", "dem10b")          # 標高タイルの層の優先順(tools/gsi/dem_fetch.py の LAYERS)
 DEFAULT_PARAMS = {
     "mapping": "cylinder", "zero": "auto:60", "dem_cell": 10.0,
@@ -142,6 +143,8 @@ def load_config(name):
         g = {"layers": list(GSI_LAYERS), "pad_m": 700.0, "sleep": 0.25}
         g.update(params.get("gsi_dem") or {})
         params["gsi_dem"] = g
+        if "zero" not in (cfg.get("params") or {}):
+            params["zero"] = GSI_ZERO
     cfg["params"] = params
     cfg.setdefault("plan", name + "_cut_plan.json")
     return cfg
@@ -432,6 +435,33 @@ def do_strip(c, args):
         run([tool("plateau/strip_segments.py"), c.region, c.strip, "--plan", c.plan, "--mapping", p["mapping"], "--zero", str(p["zero"]),
              "--sector", str(c.cfg["sector"] if c.cfg.get("sector") is not None else BUILD_SECTOR), "--force"])
     stage_wrapper(c, "strip", go, args.force)
+    warn_cut(c)
+
+
+CUT_WARN = 0.3          # 地形のうち、高度 0 以下で切り抜かれる割合がこれを超えたら警告する
+
+
+def warn_cut(c):
+    """Warn when much of the terrain is cut off below the zero elevation (JP: 地形の多くが、高度 0 以下で床に切り抜かれていたら警告する)."""
+    z = str(c.cfg["params"].get("zero"))
+    try:
+        if z.startswith("auto") and (float(z.split(":")[1]) if ":" in z else 60.0) >= 30.0:
+            return None                                          # auto:P(P が大きい)は、P % 近くを切り抜くのが仕様(PLATEAU の平野の都市)。警告しない
+    except ValueError:
+        pass
+    try:
+        with open(os.path.join(c.strip, "meta.json"), encoding="utf-8") as f:
+            m = json.load(f)
+        frac = (m.get("stats") or {}).get("cut_fraction_of_covered")
+        zero_m = float(m.get("zero_elevation_m") or 0.0)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+    if not isinstance(frac, (int, float)) or frac <= CUT_WARN:
+        return None
+    msg = ("地形の %.0f %% が、高度 0(標高 %.1f m)以下で床に切り抜かれている(低い丘・平地が出ない)。"
+           "設定の params.zero を下げる(例: \"zero\": \"auto:5\" か、標高 m の数。変えると strip 以降が「古い」になる)" % (100 * frac, zero_m))
+    print("  注意: " + msg)
+    return msg
 
 
 def do_bldg(c, args):
@@ -642,6 +672,7 @@ def do_check(c, args):
                 expect(key in bj and key in meta and abs(float(bj[key]) - float(meta[key])) < 1e-3, "建物と帯で %s が同じ" % key)
         if bj and "segments" not in meta:                  # 区間つきの帯の整合は、Godot の検査(terrain_buildings_check)が見る
             expect(bj.get("strip_center_grid_m") == meta.get("strip_center_grid_m"), "建物と帯で strip_center_grid_m が同じ")
+        warn_cut(c)                                        # 警告だけ(奥多摩の plane は、切り抜きが多いのが仕様)
         src = (meta.get("sources") or {}).get("plateau") or []
         used = [d for d in c.cfg["datasets"] if (d["dem"] != "none" and not c.gsi) or d["bldg"]]
         if used:
@@ -803,6 +834,20 @@ def doctor_gsi(c):
             px, py = dem_fetch.children_to_parent(cx, cy, dem_fetch.BASE_ZOOM, z)
             arr = cache.get(layer, px, py)
             print("  %-7s %s" % (layer, "無し(404)" if arr is None else "あり(欠測 %.1f %%)" % (100.0 * float(np_isnan_mean(arr)))))
+    reg = os.path.join(c.region, "height.npy")
+    if os.path.exists(reg):                                              # 地形を作ったあと: 帯の標高の分布と、高度 0 の見積もり
+        import numpy as np
+        h = np.load(reg)[np.load(os.path.join(c.region, "mask.npy"))]
+        if h.size:
+            pc = {q: float(np.percentile(h, q)) for q in (5, 20, 50, 60, 90)}
+            print("地域格子の標高の分布(測った升。帯の余白を含む目安。m): " + "、".join("%d %% = %.1f" % (q, v) for q, v in pc.items()))
+            z = str(c.cfg["params"]["zero"])
+            try:
+                p_ = (float(z.split(":")[1]) if ":" in z else 60.0) if z.startswith("auto") else None
+                at = "%.1f m(帯の標高の %g %% 点の目安)" % (float(np.percentile(h, p_)), p_) if p_ is not None else "%s m" % z
+            except (ValueError, IndexError):
+                at = z
+            print("設定の zero = %s。高度 0 以下は、床に切り抜かれる(おおよそ標高 %s 以下。実際の値は strip の出力 `高度 0 = 標高 …`)。低い丘を出すなら、zero を下げる" % (z, at))
     print("\ndoctor: 問題なし")
 
 
@@ -1121,7 +1166,7 @@ def init_gsi(a):
            "note": "city.py init --gsi で作った雛形(PLATEAU が無い場所。地形 = 地理院の標高タイル、建物なし)。display・params を確かめる",
            "datasets": [], "location": {"query": a.keyword, "title": title, "lat": round(lat, 5), "lon": round(lon, 5)},
            "landmarks": [{"name": disp, "lat": round(lat, 5), "lon": round(lon, 5)}],
-           "plan": a.name + "_cut_plan.json", "params": json.loads(json.dumps(DEFAULT_PARAMS))}
+           "plan": a.name + "_cut_plan.json", "params": {k: v for k, v in json.loads(json.dumps(DEFAULT_PARAMS)).items() if k != "zero"}}      # zero は書かない(標高タイルの陸の既定 GSI_ZERO)
     if a.sector is not None:
         cfg["sector"] = a.sector
     path = config_path(a.name)

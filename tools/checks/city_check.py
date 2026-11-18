@@ -89,6 +89,8 @@ g1 = city.City("g1")
 check("標高タイルの都市は、datasets が空でよい・gsi_dem の既定が入る・建物なし", g1.gsi and g1.cfg["datasets"] == [] and not g1.has_bldg and g1.cfg["params"]["gsi_dem"]["layers"][0] == "dem5a")
 write_cfg("g2", terrain_source="bogus")
 check("terrain_source の不正な値は断る", "terrain_source" in (raises(lambda: city.City("g2")) or ""))
+check("標高タイルの都市は、高度 0 の既定が auto:5(低い丘を床に切り抜かない)・PLATEAU の都市は auto:60・書けば優先",
+      g1.cfg["params"]["zero"] == "auto:5" and c6.cfg["params"]["zero"] == "auto:60" and city.City(write_cfg("g3", terrain_source="gsi", datasets=[], params={"zero": 3}) and "g3").cfg["params"]["zero"] == 3)
 check("PLATEAU の都市は、terrain_source が plateau・建物あり", not c6.gsi and c6.has_bldg and c6.cfg["terrain_source"] == "plateau")
 check("標高タイルの都市の terrain の入力は、地理院の層を含む(PLATEAU の都市の入力は、従来のまま)", "gsi_dem" in g1.inputs("terrain") and "datasets" in c6.inputs("terrain") and "gsi_dem" not in c6.inputs("terrain"))
 check("建物なしの陸は、bldg の出力が空(出力のファイルが無くても、記録があれば済になれる)", g1.outputs("bldg") == [] and c6.outputs("bldg") != [])

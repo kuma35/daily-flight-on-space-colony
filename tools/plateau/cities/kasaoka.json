@@ -20,7 +20,6 @@
  "plan": "kasaoka_cut_plan.json",
  "params": {
   "mapping": "cylinder",
-  "zero": "auto:60",
   "dem_cell": 10.0,
   "bldg": {
    "max_spread": 15.0,

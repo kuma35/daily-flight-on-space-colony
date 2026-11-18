@@ -357,6 +357,10 @@ python3 tools/city.py kasaoka all                           # terrain → strip 
 - **terrain 段階**: `tools/gsi/dem_to_region.py`(中で `dem_fetch.py` が標高タイルを取得)が、`dem_mosaic_multi.py` と**同じ形式**の `region/` を作る。strip 以降・写真・Godot は、変更なし。
   - 取得: 帯 + 余白にかかる z15 のタイルだけ。タイルごとに、層の優先順で、欠測が 0.1 % 未満になるまで次の層も取る(DEM10B は z14)。1 枚 約 100 KB。キャッシュ `~/work/daily-flight-on-space-colony-data/gsi/dem/`(git の外)、出所は `tools/gsi/provenance.sqlite` の `tiles`(役割 `dem:<層>`)、404 は `probes` に残して取り直さない。`--refresh` は `If-None-Match` の条件付き取得。間隔 0.25 秒。
   - 格子: 全国の格子(基準緯度 0.25° 刻み)。升(10 m)の値 = 升の中の 3×3 の点の平均。層は**升ごと**に決める(上位の層に値があればそれ)。どの層も無い升は mask=False で、最も近い値で埋める(海・範囲の外)。`dem_layer.npy` に、升ごとの層を残す(層の境の不連続の確認用)。湖・川の判定はしない(`water.npy` は全部 False)。
+- **高度 0(`params.zero`)の既定は `auto:5`**(帯の標高の下位 5 % 点 ≒ 海抜 0 付近。2026-11-18)。PLATEAU の都市の既定 `auto:60`(平野を床に載せる)だと、低い丘が消える。
+  **高度 0 以下は床に切り抜かれる**(cylinder の規則)ので、`auto:60` では、笠岡の仮の計画(山地を含む帯)で高度 0 = 標高 69.1 m となり、衣笠山(68.8 m)が出ず、帯の 60 % が切り抜きだった(ユーザーの指摘)。
+  `auto:5` で高度 0 = 標高 0.1 m、切り抜き 5 %、標高 60 m 超の升が帯の 18 %。設定に `zero`(`auto:P` か標高 m)を書けば、それを優先する(`init --gsi` は `zero` を書かない)。
+  切り抜きが 30 % を超えると、`strip`・`check` が警告する。`doctor` は、地形を作ったあと、標高の分布と高度 0 を表示する。
 - **建物なし**: `bldg` 段階は、建物のデータセットが無ければ「建物なし」で済になる。`install` は `buildings.f32` を要求せず、`check` も見ない。Godot は、`buildings.f32` が無ければ建物を出さない。
 - **出典**: `meta.json` の `sources.gsi_dem`(層ごとのタイル数・取得日)。`CREDITS.md` に「標高タイルの地形」の節(`init --gsi` が、無ければ足す)。`check` と `credits_check.gd` は、`sources.plateau` か `sources.gsi_dem` のどちらかを求める。
 - **限界**: 標高は地表面(建物・高架橋の高さは入らない)。水部は不正確なことがある。DEM の元データが切り替わる所で、数十 cm〜数 m の段差(層の境)が出ることがある(`dem_layer.npy` で確かめる)。海岸・湖は、床になる。標高タイルは日本だけ。
