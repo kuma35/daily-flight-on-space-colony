@@ -1,0 +1,39 @@
+{
+ "name": "kasaoka",
+ "display": "笠岡",
+ "terrain_source": "gsi",
+ "note": "city.py init --gsi で作った雛形(PLATEAU が無い場所。地形 = 地理院の標高タイル、建物なし)。display・params を確かめる",
+ "datasets": [],
+ "location": {
+  "query": "笠岡",
+  "title": "岡山県笠岡市",
+  "lat": 34.50714,
+  "lon": 133.50737
+ },
+ "landmarks": [
+  {
+   "name": "笠岡",
+   "lat": 34.50714,
+   "lon": 133.50737
+  }
+ ],
+ "plan": "kasaoka_cut_plan.json",
+ "params": {
+  "mapping": "cylinder",
+  "zero": "auto:60",
+  "dem_cell": 10.0,
+  "bldg": {
+   "max_spread": 15.0,
+   "min_side": 10.0,
+   "min_height": 12.0,
+   "allow_cut": true
+  },
+  "photo": {
+   "cell": 2,
+   "zoom": 16
+  },
+  "lod2": {
+   "max_texture": 1024
+  }
+ }
+}

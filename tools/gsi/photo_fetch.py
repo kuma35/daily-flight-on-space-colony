@@ -105,18 +105,23 @@ class Http:
             time.sleep(d)
         self._last = time.time()
 
-    def request(self, url, method="GET"):
-        """Return (status, body bytes or b'', headers dict)."""
+    def request(self, url, method="GET", headers=None):
+        """Return (status, body bytes or b'', headers dict).
+
+        JP: headers は追加のヘッダ(条件付き取得の If-None-Match など)。304(変更なし)は、404 と同じく、そのまま返す。
+        """
         for attempt in range(len(RETRY_WAIT) + 1):
             self._wait()
             self.requests += 1
-            req = urllib.request.Request(url, method=method, headers={"User-Agent": USER_AGENT})
+            req = urllib.request.Request(url, method=method, headers=dict({"User-Agent": USER_AGENT}, **(headers or {})))
             try:
                 with urllib.request.urlopen(req, timeout=60) as r:
                     return r.status, (r.read() if method == "GET" else b""), dict(r.headers)
             except urllib.error.HTTPError as e:
                 if e.code == 404:
                     return 404, b"", {}
+                if e.code == 304:
+                    return 304, b"", dict(e.headers) if e.headers else {}
                 if e.code in (429, 500, 502, 503, 504) and attempt < len(RETRY_WAIT):
                     wait = RETRY_WAIT[attempt]
                     ra = e.headers.get("Retry-After") if e.headers else None

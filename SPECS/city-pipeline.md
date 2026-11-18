@@ -338,6 +338,30 @@ python3 tools/city.py <名前> coverage → terrain …   # 足した分が「�
 - 建物: 487 ファイル(解凍後 4.1 GB)。足跡は `lod0FootPrint`。LOD2 の形状は、標本 24 ファイルの建物 28,843 棟のうち 318 棟(約 1 %)にある。**LOD2 のテクスチャ(appearance)は無い**。
 - 設定: `tools/plateau/cities/hamamatsu.json`(セクタ 4 = 豊橋の枠。目印 6 つ)。
 
+## PLATEAU の無い場所(標高タイル。2026-11-18)
+
+PLATEAU の 3D 都市リストに無い都市(例: 笠岡市)や、地形が網羅されていない場所も、**地理院の標高タイル + 航空写真**で陸を作れる(建物は無し)。
+ユーザー決定: **帯ごとに、地形は PLATEAU か標高タイルの一方だけ**(混ぜない。境の段差を出さない)。場所は、地名検索 + 地図で決める。
+
+```sh
+python3 tools/city.py init kasaoka 笠岡 --gsi               # 地理院の地名検索の候補(番号つき)。送るのは地名だけ
+python3 tools/city.py init kasaoka 笠岡 --gsi --pick 1      # 設定を作る(terrain_source: gsi・datasets は空・目印に検索した場所)
+#   緯度経度が分かるなら、外へ問い合わせずに: init kasaoka 笠岡 --gsi --at 34.507,133.507
+python3 tools/city.py kasaoka coverage                      # 空の範囲を書くだけ(PLATEAU の目次は読まない)
+python3 tools/city.py kasaoka plan                          # 地図(写真の上)で帯を置く。検索した場所の付近で開く
+python3 tools/city.py kasaoka doctor                        # 必要なタイルの枚数と、中心に、どの層(dem5a など)があるか
+python3 tools/city.py kasaoka all                           # terrain → strip → bldg(建物なし)→ photo → lod2(飛ばす)→ install → check
+```
+
+- **設定**: `terrain_source`(`plateau` 既定 / `gsi`)。`gsi` のとき `datasets` は空でよい。`params.gsi_dem` = `layers`(優先順。既定 dem5a → dem5b → dem5c → dem10b)・`pad_m`(帯の余白。700)・`sleep`(取得の間隔。0.25 秒)。PLATEAU の建物だけを足したいときは `dem: none, bldg: true` のデータセットを書く(**未対応**: 帯の `sources.plateau` に PLATEAU の出典が入らず、`check` が NG になる。`bldg_to_strip.py` が出典を足す対応が要る。`add` は PLATEAU の索引が要る)。
+- **terrain 段階**: `tools/gsi/dem_to_region.py`(中で `dem_fetch.py` が標高タイルを取得)が、`dem_mosaic_multi.py` と**同じ形式**の `region/` を作る。strip 以降・写真・Godot は、変更なし。
+  - 取得: 帯 + 余白にかかる z15 のタイルだけ。タイルごとに、層の優先順で、欠測が 0.1 % 未満になるまで次の層も取る(DEM10B は z14)。1 枚 約 100 KB。キャッシュ `~/work/daily-flight-on-space-colony-data/gsi/dem/`(git の外)、出所は `tools/gsi/provenance.sqlite` の `tiles`(役割 `dem:<層>`)、404 は `probes` に残して取り直さない。`--refresh` は `If-None-Match` の条件付き取得。間隔 0.25 秒。
+  - 格子: 全国の格子(基準緯度 0.25° 刻み)。升(10 m)の値 = 升の中の 3×3 の点の平均。層は**升ごと**に決める(上位の層に値があればそれ)。どの層も無い升は mask=False で、最も近い値で埋める(海・範囲の外)。`dem_layer.npy` に、升ごとの層を残す(層の境の不連続の確認用)。湖・川の判定はしない(`water.npy` は全部 False)。
+- **建物なし**: `bldg` 段階は、建物のデータセットが無ければ「建物なし」で済になる。`install` は `buildings.f32` を要求せず、`check` も見ない。Godot は、`buildings.f32` が無ければ建物を出さない。
+- **出典**: `meta.json` の `sources.gsi_dem`(層ごとのタイル数・取得日)。`CREDITS.md` に「標高タイルの地形」の節(`init --gsi` が、無ければ足す)。`check` と `credits_check.gd` は、`sources.plateau` か `sources.gsi_dem` のどちらかを求める。
+- **限界**: 標高は地表面(建物・高架橋の高さは入らない)。水部は不正確なことがある。DEM の元データが切り替わる所で、数十 cm〜数 m の段差(層の境)が出ることがある(`dem_layer.npy` で確かめる)。海岸・湖は、床になる。標高タイルは日本だけ。
+- **検査**: `python3 -I tools/gsi/dem_fetch.py --self-test`、`python3 -I tools/gsi/dem_to_region.py --self-test`(ネットワークなし)、`city_check.py`(gsi の設定・建物なしの入力)。
+
 ## 限界・注意
 
 - **旧い経路の都市は、city.py で再生成できない**: 倉敷(3 片の `strip_pieces.py`)、奥多摩(水部モデルつきの `strip_cut.py` + `lake_level.py` + `strip_shift.py`)。設定は記録用(`legacy_pipeline: true`)。

@@ -38,7 +38,7 @@ def tile_in_grus(z, x, y):
 def grus_tiles(db, name=None):
     """List the adopted tiles (z, x, y) in the GRUS area; all tiles, or those used by the bake `name` (JP: 範囲に入る採用タイル)."""
     if name is None:
-        rows = db.execute("SELECT DISTINCT z, x, y FROM tiles WHERE status = 200").fetchall()
+        rows = db.execute("SELECT DISTINCT z, x, y FROM tiles WHERE status = 200 AND role IN ('main', 'fill')").fetchall()
     else:
         rows = db.execute("SELECT DISTINCT bt.z, bt.x, bt.y FROM bake_tiles bt JOIN bakes b USING(bake_id) WHERE b.name = ?", (name,)).fetchall()
     return [(z, x, y) for z, x, y in rows if tile_in_grus(z, x, y)]

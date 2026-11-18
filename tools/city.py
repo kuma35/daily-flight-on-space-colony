@@ -67,6 +67,8 @@ NAME_RE = re.compile(r"^(?=.{1,32}$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")      # 識�
 RESERVED_NAMES = {"init", "catalog", "list", "slots", "assign", "unassign", "help"}      # 都市の名前に使えない(`city.py <コマンド>` と紛れる)
 BUILD_SECTOR = 0          # セクタ未割り当てで作るときの、仮のセクタ(データはセクタに依存しない。割り当ては city.py assign)
 STAGES = ["coverage", "plan", "terrain", "strip", "bldg", "photo", "lod2", "install"]
+GSI_READER_VERSION = 1                                      # 標高タイルの読み方・格子化(dem_fetch.py・dem_to_region.py)の版。算法を変えたら上げる
+GSI_LAYERS = ("dem5a", "dem5b", "dem5c", "dem10b")          # 標高タイルの層の優先順(tools/gsi/dem_fetch.py の LAYERS)
 DEFAULT_PARAMS = {
     "mapping": "cylinder", "zero": "auto:60", "dem_cell": 10.0,
     "bldg": {"max_spread": 15.0, "min_side": 10.0, "min_height": 12.0, "allow_cut": True},
@@ -107,8 +109,13 @@ def load_config(name):
         raise CityError("設定の name(%r)が、ファイル名(%s)と違う" % (cfg.get("name"), name))
     if cfg.get("sector") is not None and cfg.get("sector") not in (0, 2, 4):       # sector は任意(無ければ未割り当て。あとから city.py assign で決める)
         raise CityError("設定の sector は、陸のセクタ 0 / 2 / 4 のどれか(または、無し = 未割り当て): %r" % cfg.get("sector"))
+    if cfg.get("terrain_source", "plateau") not in ("plateau", "gsi"):
+        raise CityError("設定の terrain_source は plateau(既定)/ gsi(地理院の標高タイル。PLATEAU の無い場所): %r" % cfg.get("terrain_source"))
+    cfg.setdefault("terrain_source", "plateau")
     ds = cfg.get("datasets")
-    if not ds or not isinstance(ds, list):
+    if cfg["terrain_source"] == "gsi" and ds is None:
+        ds = cfg["datasets"] = []                                 # 標高タイルの都市は、PLATEAU の ZIP が無くてよい(PLATEAU の建物を足すのは未対応: 帯の出典に PLATEAU が入らず、check が NG になる)
+    if not isinstance(ds, list) or (not ds and cfg["terrain_source"] != "gsi"):
         raise CityError("設定の datasets(PLATEAU の ZIP の一覧)が無い")
     for d in ds:
         for k in ("name", "romaji", "display", "code", "fiscal_year", "zip_url"):
@@ -131,6 +138,10 @@ def load_config(name):
             params[k].update(v)
         else:
             params[k] = v
+    if cfg["terrain_source"] == "gsi":
+        g = {"layers": list(GSI_LAYERS), "pad_m": 700.0, "sleep": 0.25}
+        g.update(params.get("gsi_dem") or {})
+        params["gsi_dem"] = g
     cfg["params"] = params
     cfg.setdefault("plan", name + "_cut_plan.json")
     return cfg
@@ -160,6 +171,16 @@ class City:
         self.course_html = os.path.join(self.work, "course.html")
         self.adjust = os.path.join(PLANS, name + "_lod2_adjust.json")
         self.library = os.path.join(paths.user_dir(), "terrain_library", name)
+
+    @property
+    def gsi(self):
+        """True if the terrain comes from the GSI elevation tiles (JP: 地形が、地理院の標高タイル(PLATEAU の無い場所)か)."""
+        return self.cfg.get("terrain_source") == "gsi"
+
+    @property
+    def has_bldg(self):
+        """True if some dataset provides buildings (JP: 建物を取るデータセットがあるか。無ければ、建物なしの陸)."""
+        return any(d["bldg"] for d in self.cfg["datasets"])
 
     def raw_key(self):
         """Return a short key of the building GML source: the ZIP URLs and the plan (JP: 建物の生の GML の置き場の鍵。ZIP の URL と計画)."""
@@ -197,7 +218,8 @@ class City:
         table = {
             "coverage": {"datasets": [d["zip_url"] for d in c["datasets"]]},
             "plan": {"coverage": up("coverage")},
-            "terrain": {"plan": plan, "datasets": ds_dem, "cell": p["dem_cell"], "reader": READER_VERSION},
+            "terrain": ({"plan": plan, "source": "gsi", "cell": p["dem_cell"], "gsi_dem": {k: v for k, v in p["gsi_dem"].items() if k != "sleep"}, "reader": GSI_READER_VERSION} if self.gsi
+                        else {"plan": plan, "datasets": ds_dem, "cell": p["dem_cell"], "reader": READER_VERSION}),
             "strip": {"terrain": up("terrain"), "plan": plan, "mapping": p["mapping"], "zero": p["zero"], "sector": c.get("sector")},
             "bldg": {"strip": up("strip"), "plan": plan, "datasets": ds_bldg, "bldg": p["bldg"], "picks": file_hash(self.picks)},
             "photo": {"strip": up("strip"), "photo": p["photo"]},
@@ -214,7 +236,7 @@ class City:
         """Return the files that a finished stage must have (JP: 済の段階が持っているはずの出力。無ければ「未」)."""
         table = {
             "coverage": [self.coverage], "terrain": [os.path.join(self.region, "meta.json")], "strip": [os.path.join(self.strip, "meta.json")],
-            "bldg": [self.bldg_raw, os.path.join(self.bldg_strip, "buildings.f32")], "photo": [os.path.join(self.strip, "photo.webp")],
+            "bldg": [self.bldg_raw, os.path.join(self.bldg_strip, "buildings.f32")] if self.has_bldg else [], "photo": [os.path.join(self.strip, "photo.webp")],
             "lod2": [os.path.join(self.lod2, "lod2.json")], "install": [os.path.join(self.library, "meta.json")],
         }
         return table.get(stage, [])
@@ -307,6 +329,10 @@ def do_coverage(c, args):
     """List the data coverage of the ZIPs (JP: ZIP の目次から、データの範囲を列挙する)."""
     def go():
         os.makedirs(c.work, exist_ok=True)
+        if not c.cfg["datasets"]:                                   # 標高タイルの都市: PLATEAU の範囲は無い(計画の地図は、写真の上に帯を置くだけ)
+            save_config(c.coverage, {})
+            print("PLATEAU のデータセットが無いので、空の範囲を書いた: %s" % c.coverage)
+            return
         run([tool("plateau/cut_coverage.py"), c.coverage] + zip_args(c, "all"))
     stage_wrapper(c, "coverage", go, args.force)
 
@@ -383,6 +409,11 @@ def do_terrain(c, args):
     def go():
         clear_output(c, c.region)
         os.makedirs(c.work, exist_ok=True)
+        if c.gsi:
+            g = c.cfg["params"]["gsi_dem"]
+            run([tool("gsi/dem_to_region.py"), c.plan, c.region, "--cell", str(c.cfg["params"]["dem_cell"]), "--layers", ",".join(g["layers"]),
+                 "--pad-m", str(g["pad_m"]), "--sleep", str(g["sleep"]), "--force"])
+            return
         cmd = [tool("plateau/dem_mosaic_multi.py"), c.plan, c.region] + zip_args(c, "dem") + ["--cell", str(c.cfg["params"]["dem_cell"]), "--force"]
         for d in c.cfg["datasets"]:
             if d["dem"] != "none":
@@ -409,6 +440,11 @@ def do_bldg(c, args):
     b = c.cfg["params"]["bldg"]
 
     def go():
+        if not c.has_bldg:                                          # 建物なしの陸(標高タイルの都市など)
+            clear_output(c, c.bldg_strip)
+            clear_output(c, c.bldg_raw)
+            print("建物を取るデータセットが無い。建物なしの陸にする")
+            return
         os.makedirs(c.bldg_raw, exist_ok=True)
         for d in c.cfg["datasets"]:
             if d["bldg"]:
@@ -490,8 +526,8 @@ def do_course(c, args):
 
 def do_lod2(c, args):
     """Convert the picked LOD2 buildings (JP: 選んだ LOD2 の建物を変換する)."""
-    if not os.path.exists(c.picks):
-        print("[lod2] 選定(%s)が無いので、LOD2 は作らない(LOD2 を使うなら: python3 tools/city.py %s lod2-map)" % (c.picks, c.name))
+    if not os.path.exists(c.picks) or not c.has_bldg:
+        print("[lod2] 選定(%s)が無い(または建物なしの陸)ので、LOD2 は作らない(LOD2 を使うなら: python3 tools/city.py %s lod2-map)" % (c.picks, c.name))
         clear_output(c, c.lod2)                    # 以前の選定の LOD2 が残っていると、建物の表の行がずれたとき、install が古い LOD2 を入れる
         try:
             os.remove(c.stamp_path("lod2"))
@@ -533,7 +569,8 @@ def refresh_slot(c):
 def do_install(c, args):
     """Copy the result into the game library user://terrain_library/<city>/ (JP: 出来上がりを、ゲームのライブラリへ入れる)."""
     need(os.path.join(c.strip, "meta.json"), "帯", "python3 tools/city.py %s strip" % c.name)
-    need(os.path.join(c.bldg_strip, "buildings.f32"), "建物の表", "python3 tools/city.py %s bldg" % c.name)
+    if c.has_bldg:
+        need(os.path.join(c.bldg_strip, "buildings.f32"), "建物の表", "python3 tools/city.py %s bldg" % c.name)
 
     def go():
         if os.path.isdir(c.library):
@@ -554,8 +591,9 @@ def do_install(c, args):
                 json.dump(m, f, ensure_ascii=False, indent=1)
                 f.write("\n")
         for f in ("buildings.f32", "buildings.json"):
-            shutil.copy2(os.path.join(c.bldg_strip, f), os.path.join(c.library, f))
-        if os.path.isdir(c.lod2):
+            if c.has_bldg:
+                shutil.copy2(os.path.join(c.bldg_strip, f), os.path.join(c.library, f))
+        if c.has_bldg and os.path.isdir(c.lod2):
             shutil.copytree(c.lod2, os.path.join(c.library, "lod2"))
         if os.path.exists(c.course):
             shutil.copy2(c.course, os.path.join(c.library, "course.json"))
@@ -579,11 +617,12 @@ def do_check(c, args):
     expect(os.path.isdir(lib), "ライブラリがある(%s)" % lib)
     meta, bj = {}, {}
     if os.path.isdir(lib):
-        for f in ("meta.json", "height.f32", "flags.u8", "buildings.f32", "buildings.json"):
+        for f in ("meta.json", "height.f32", "flags.u8") + (("buildings.f32", "buildings.json") if c.has_bldg else ()):
             expect(os.path.exists(os.path.join(lib, f)), "ファイル %s" % f)
         try:
             meta = json.load(open(os.path.join(lib, "meta.json"), encoding="utf-8"))
-            bj = json.load(open(os.path.join(lib, "buildings.json"), encoding="utf-8"))
+            if c.has_bldg:
+                bj = json.load(open(os.path.join(lib, "buildings.json"), encoding="utf-8"))
         except (OSError, ValueError) as e:
             problems.append("meta.json / buildings.json を読めない: %s" % e)
     if meta:
@@ -598,14 +637,17 @@ def do_check(c, args):
         bp = os.path.join(lib, "buildings.f32")
         if os.path.exists(bp):
             expect(os.path.getsize(bp) % 36 == 0 and os.path.getsize(bp) // 36 == bj.get("count"), "buildings.f32 の棟数 = buildings.json の count(%s)" % bj.get("count"))
-        for key in ("bearing_deg", "k_m", "zero_elevation_m"):
+        for key in ("bearing_deg", "k_m", "zero_elevation_m") if bj else ():
             if key in bj or key in meta:
                 expect(key in bj and key in meta and abs(float(bj[key]) - float(meta[key])) < 1e-3, "建物と帯で %s が同じ" % key)
-        if "segments" not in meta:                         # 区間つきの帯の整合は、Godot の検査(terrain_buildings_check)が見る
+        if bj and "segments" not in meta:                  # 区間つきの帯の整合は、Godot の検査(terrain_buildings_check)が見る
             expect(bj.get("strip_center_grid_m") == meta.get("strip_center_grid_m"), "建物と帯で strip_center_grid_m が同じ")
         src = (meta.get("sources") or {}).get("plateau") or []
-        used = [d for d in c.cfg["datasets"] if d["dem"] != "none" or d["bldg"]]
-        expect(len(src) >= 1, "meta.json の sources.plateau に出典がある(%d 件。設定の datasets は %d 件)" % (len(src), len(used)))
+        used = [d for d in c.cfg["datasets"] if (d["dem"] != "none" and not c.gsi) or d["bldg"]]
+        if used:
+            expect(len(src) >= 1, "meta.json の sources.plateau に出典がある(%d 件。設定の datasets は %d 件)" % (len(src), len(used)))
+        if c.gsi:
+            expect(bool((meta.get("sources") or {}).get("gsi_dem")), "標高タイルの都市: meta.json の sources.gsi_dem に出典がある")
         cities = {e.get("city") for e in src}
         for d in used:
             expect(d["display"] in cities, "出典に %s(%s 年度)がある" % (d["display"], d["fiscal_year"]))
@@ -626,6 +668,8 @@ def do_check(c, args):
             expect(False, "枠の meta.json を読める")
     credits = os.path.join(REPO, "CREDITS.md")
     text = open(credits, encoding="utf-8").read() if os.path.exists(credits) else ""
+    if c.gsi:
+        expect("標高タイル" in text, "CREDITS.md に標高タイル(国土地理院)の出典がある")
     for d in c.cfg["datasets"]:
         url = "https://www.geospatial.jp/ckan/dataset/plateau-%s-%s-%s" % (d["code"], d["romaji"], d["fiscal_year"])
         expect(url in text, "CREDITS.md に %s(%s 年度)の行がある" % (d["display"], d["fiscal_year"]))
@@ -667,6 +711,8 @@ def do_doctor(c, args):
     import re
     from remote_zip import open_zip
     problems = 0
+    if c.gsi:
+        return doctor_gsi(c)
     for d in c.cfg["datasets"]:
         print("\n== %s(%s %s 年度)" % (d["name"], d["display"], d["fiscal_year"]))
         zf = open_zip(d["zip_url"])
@@ -729,6 +775,41 @@ def do_doctor(c, args):
     if problems:
         raise CityError("doctor: 問題 %d 件" % problems)
     print("\ndoctor: 問題なし")
+
+
+def doctor_gsi(c):
+    """Estimate the elevation tiles of a GSI-terrain city, and probe which layers exist at the centre (JP: 標高タイルの都市: 必要なタイルの見積もりと、帯の中心に、どの層があるか)."""
+    sys.path.insert(0, os.path.join(HERE, "gsi"))
+    import dem_fetch
+    g = c.cfg["params"]["gsi_dem"]
+    print("\n地形: 地理院の標高タイル(層の優先順 %s)。PLATEAU の ZIP は使わない" % " → ".join(g["layers"]))
+    if not os.path.exists(c.plan):
+        print("(計画がまだ無いので、見積もりは、計画を作ってから doctor をもう一度。plan で、地図に帯を置く)")
+        return
+    with open(c.plan, encoding="utf-8") as f:
+        plan = json.load(f)
+    need_tiles = dem_fetch.required_tiles(plan, float(g["pad_m"]))
+    print("必要なタイル(z%d): %d 枚(帯 + 余白 %.0f m)。1 枚 約 100 KB → 最大 約 %.0f MB(取得済みは取り直さない)" % (dem_fetch.BASE_ZOOM, len(need_tiles), g["pad_m"], len(need_tiles) * 0.1))
+    if need_tiles:
+        sys.path.insert(0, os.path.join(HERE, "gsi"))
+        import photo_fetch
+        import provdb
+        db = provdb.connect()
+        cache = dem_fetch.DemCache(db, photo_fetch.Http(float(g["sleep"])))
+        cx, cy = need_tiles[len(need_tiles) // 2]
+        print("中心に近い 1 枚(z%d の %d/%d)で、層ごとの有無を調べる:" % (dem_fetch.BASE_ZOOM, cx, cy))
+        for layer in g["layers"]:
+            z = dem_fetch.LAYERS[layer][1]
+            px, py = dem_fetch.children_to_parent(cx, cy, dem_fetch.BASE_ZOOM, z)
+            arr = cache.get(layer, px, py)
+            print("  %-7s %s" % (layer, "無し(404)" if arr is None else "あり(欠測 %.1f %%)" % (100.0 * float(np_isnan_mean(arr)))))
+    print("\ndoctor: 問題なし")
+
+
+def np_isnan_mean(arr):
+    """Return the fraction of NaN (JP: 欠測(NaN)の割合)."""
+    import numpy as np
+    return float(np.isnan(arr).mean())
 
 
 def _elevated_height(text):
@@ -931,7 +1012,9 @@ def do_init(argv):
     import re
     ap = argparse.ArgumentParser(prog="city.py init", description="都市の設定の雛形を作る")
     ap.add_argument("name", help="都市の名前(半角英数。例: hamamatsu)")
-    ap.add_argument("keyword", help="データセットの検索語(例: 浜松)")
+    ap.add_argument("keyword", nargs="?", default="", help="データセットの検索語(例: 浜松)。--gsi のときは、地名(例: 笠岡)")
+    ap.add_argument("--gsi", action="store_true", help="PLATEAU が無い場所: 地理院の標高タイルと航空写真で作る(建物なし)。地名は、地理院の地名検索で探す")
+    ap.add_argument("--at", help="--gsi: 緯度,経度(例: 34.5,133.5)。地名検索をしない(外へ問い合わせない)")
     ap.add_argument("--pick", type=int, help="候補の番号(1 起点)。無ければ、一覧を出すだけ")
     ap.add_argument("--sector", type=int, default=None, choices=(0, 2, 4), help="(省略可。通常は指定しない)陸のセクタ。あとから city.py assign で割り当てる")
     a = ap.parse_args(argv)
@@ -946,6 +1029,10 @@ def do_init(argv):
                         os.path.join(paths.data_root(), "cities", a.name)) if os.path.exists(p)]
     if left:                                                  # 設定を消して作り直すとき、前の計画・選定・作業フォルダを、黙って引き継がない
         raise CityError("同じ識別子の、前の計画・選定・作業フォルダが残っている:\n  %s\n  別の識別子にするか、消す(または、残したいなら、設定ファイルだけを作り直さず、そのまま使う)" % "\n  ".join(left))
+    if a.gsi:
+        return init_gsi(a)
+    if not a.keyword:
+        raise CityError("検索語が要る(例: python3 tools/city.py init %s 浜松)。PLATEAU の無い場所は --gsi" % a.name)
     sys.path.insert(0, PLATEAU)
     import find_dataset
     res = find_dataset.search(a.keyword, 10)
@@ -982,6 +1069,82 @@ def do_init(argv):
     ensure_credit(d0["display"], d0["code"], d0["romaji"], d0["fiscal_year"])
     print("作った: %s\n次: python3 tools/city.py %s doctor" % (path, a.name))
     print("  ライセンス: %s のデータセットページで、利用条件を確かめ、INQUIRY-LICENSE.md の表に行を足す(CREDITS.md の行は、自動で足した)" % p["name"])
+
+
+def gsi_geocode(keyword):
+    """Search a place name with the GSI address search; return [(title, lat, lon), ...] (JP: 地理院の地名検索(住所検索)で、地名から候補を探す。送るのは地名だけ)."""
+    import urllib.parse
+    import urllib.request
+    url = "https://msearch.gsi.go.jp/address-search/AddressSearch?q=" + urllib.parse.quote(keyword)
+    req = urllib.request.Request(url, headers={"User-Agent": "daily-flight-on-space-colony-dev-tool (one-time place-name search)"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as r:
+            data = json.loads(r.read().decode("utf-8"))
+    except (OSError, ValueError) as e:
+        raise CityError("地名検索に失敗した(%s)。緯度経度が分かるなら --at <緯度>,<経度>" % e)
+    out = []
+    for f in data if isinstance(data, list) else []:
+        try:
+            lon, lat = f["geometry"]["coordinates"][:2]
+            out.append((str(f["properties"].get("title") or keyword), float(lat), float(lon)))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def init_gsi(a):
+    """init --gsi: a config for a place without PLATEAU (elevation tiles + aerial photos, no buildings) (JP: PLATEAU の無い場所の設定の雛形)."""
+    if a.at:
+        try:
+            lat, lon = [float(v) for v in a.at.split(",")]
+        except ValueError:
+            raise CityError("--at は <緯度>,<経度>(例: --at 34.5,133.5)")
+        if not (20.0 <= lat <= 46.0 and 122.0 <= lon <= 154.0):
+            raise CityError("--at の緯度経度が、日本の範囲の外(標高タイルは日本だけ): %s" % a.at)
+        title = a.keyword or a.name
+    else:
+        if not a.keyword:
+            raise CityError("地名が要る(例: python3 tools/city.py init %s 笠岡 --gsi)。緯度経度で指すなら --at <緯度>,<経度>" % a.name)
+        cands = gsi_geocode(a.keyword)
+        if not cands:
+            raise CityError("地名が見つからない: %s(別の書き方か、--at <緯度>,<経度>)" % a.keyword)
+        for i, (t, la, lo) in enumerate(cands[:10], 1):
+            print("%d. %s  (北緯 %.4f 東経 %.4f)" % (i, t, la, lo))
+        if a.pick is None:
+            print("\n候補を選んで、--pick N を付けて、もう一度実行する")
+            return
+        if not (1 <= a.pick <= min(len(cands), 10)):
+            raise CityError("--pick は 1〜%d" % min(len(cands), 10))
+        title, lat, lon = cands[a.pick - 1]
+    disp = a.keyword or title
+    cfg = {"name": a.name, "display": disp, "terrain_source": "gsi",
+           "note": "city.py init --gsi で作った雛形(PLATEAU が無い場所。地形 = 地理院の標高タイル、建物なし)。display・params を確かめる",
+           "datasets": [], "location": {"query": a.keyword, "title": title, "lat": round(lat, 5), "lon": round(lon, 5)},
+           "landmarks": [{"name": disp, "lat": round(lat, 5), "lon": round(lon, 5)}],
+           "plan": a.name + "_cut_plan.json", "params": json.loads(json.dumps(DEFAULT_PARAMS))}
+    if a.sector is not None:
+        cfg["sector"] = a.sector
+    path = config_path(a.name)
+    save_config(path, cfg)
+    ensure_gsi_dem_credit()
+    print("作った: %s\n次: python3 tools/city.py %s coverage → plan(地図で帯を置く。地図は、検索した場所の付近で開く)→ doctor → all" % (path, a.name))
+    print("  建物は無い(標高タイルの陸)。標高の元データ(DEM5A など)は、場所で違う。doctor で、中心の層を調べる")
+
+
+def ensure_gsi_dem_credit():
+    """Add the elevation-tile credit to CREDITS.md once (JP: CREDITS.md に、標高タイルの出典が無ければ足す)."""
+    path = os.path.join(REPO, "CREDITS.md")
+    text = open(path, encoding="utf-8").read() if os.path.exists(path) else ""
+    if "標高タイル" in text:
+        return
+    block = ("\n## 標高タイルの地形\n\n一部の地形(PLATEAU の無い場所)は、地理院タイル(標高タイル)(国土地理院)を加工して作成しました。\n"
+             "https://maps.gsi.go.jp/development/ichiran.html\n")
+    marker = "\n## 建物と地形"
+    i = text.find(marker)
+    text = text[:i] + block + text[i:] if i >= 0 else text.rstrip("\n") + "\n" + block
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    print("  CREDITS.md に標高タイルの出典を足した")
 
 
 COMMANDS = {

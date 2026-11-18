@@ -76,7 +76,12 @@ def sources_from_gmeta(gmeta, tool=None):
     """Make the public `sources` from a regional-grid meta (JP: 地域格子の meta から、同梱する `sources` を作る)."""
     retrieved = gmeta.get("retrieved")
     plateau = [e for e in (plateau_entry(u, retrieved) for u in zip_urls_of(gmeta)) if e]
-    out = {"plateau": plateau, "surveying_note": "公共測量の測量成果(各自治体の 3D 都市モデル)を使用(測量法第44条第4項)"}
+    out = {"plateau": plateau}
+    if plateau:
+        out["surveying_note"] = "公共測量の測量成果(各自治体の 3D 都市モデル)を使用(測量法第44条第4項)"
+    g = (gmeta.get("sources") or {}).get("gsi_dem")
+    if isinstance(g, dict):                                     # 地理院の標高タイル(PLATEAU が無い場所。dem_to_region.py)
+        out["gsi_dem"] = {k: g[k] for k in ("layers", "tiles", "zoom", "retrieved") if k in g}
     if tool:
         out["tool"] = tool
     return out

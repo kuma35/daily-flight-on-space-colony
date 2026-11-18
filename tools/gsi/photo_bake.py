@@ -207,7 +207,7 @@ def main():
     cache = os.path.expanduser(opts["--cache"])
     db = provdb.connect(opts["--db"])
     geo = strip_geometry.texel_geometry(strip_dir, region_dir, cell)
-    rows = db.execute("SELECT x, y, role, local_path FROM tiles WHERE z = ? AND status = 200", (zoom,)).fetchall()
+    rows = db.execute("SELECT x, y, role, local_path FROM tiles WHERE z = ? AND status = 200 AND role IN ('main', 'fill')", (zoom,)).fetchall()
     tiles = {}
     for x, y, role, p in rows:
         if os.path.exists(os.path.join(cache, p)):

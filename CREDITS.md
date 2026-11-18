@@ -7,6 +7,11 @@
 地表の写真は、地理院タイル(年度別空中写真、全国最新写真(シームレス))(国土地理院)を加工して作成しました。
 https://maps.gsi.go.jp/development/ichiran.html
 
+## 標高タイルの地形
+
+一部の地形(PLATEAU の無い場所)は、地理院タイル(標高タイル)(国土地理院)を加工して作成しました。
+https://maps.gsi.go.jp/development/ichiran.html
+
 ## 建物と地形
 
 建物と地形は、3D都市モデル(Project PLATEAU)(国土交通省)の次のデータを加工して作成しました。著作権は各地方公共団体に帰属します。
@@ -19,6 +24,7 @@ https://maps.gsi.go.jp/development/ichiran.html
 - 浜松市(2023年度) https://www.geospatial.jp/ckan/dataset/plateau-22130-hamamatsu-shi-2023
 - 岡山市(2025年度) https://www.geospatial.jp/ckan/dataset/plateau-33100-okayama-shi-2025
 - 早島町(2024年度) https://www.geospatial.jp/ckan/dataset/plateau-33423-hayashima-cho-2024
+- 磐田市(2023年度) https://www.geospatial.jp/ckan/dataset/plateau-22210-iwata-shi-2023
 
 倉敷市・早島町の地形(標高)は、国土地理院の基盤地図情報(数値標高モデル)を元にした 3D 都市モデルを加工して作成しました。
 

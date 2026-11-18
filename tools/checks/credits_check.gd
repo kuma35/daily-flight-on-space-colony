@@ -49,7 +49,10 @@ func _check_terrains(credits: String) -> void:
 		if not (meta is Dictionary):
 			continue
 		var src = meta.get("sources")
-		_ok(src is Dictionary and src.get("plateau") is Array and not (src["plateau"] as Array).is_empty(), "%s: sources.plateau がある" % name)
+		var has_gsi_dem: bool = src is Dictionary and src.get("gsi_dem") is Dictionary           # PLATEAU の無い場所(地理院の標高タイル)
+		_ok(src is Dictionary and src.get("plateau") is Array and (not (src["plateau"] as Array).is_empty() or has_gsi_dem), "%s: sources.plateau(または、標高タイルの sources.gsi_dem)がある" % name)
+		if has_gsi_dem:
+			_ok(credits.contains("標高タイル"), "%s: 標高タイルの出典が CREDITS.md にある" % name)
 		if src is Dictionary and src.get("plateau") is Array:
 			for e in src["plateau"]:
 				_ok(credits.contains(str(e.get("city", "?"))), "%s: 都市名「%s」が CREDITS.md にある" % [name, e.get("city", "?")])
@@ -59,7 +62,8 @@ func _check_terrains(credits: String) -> void:
 		# 同梱物から位置座標・出所の手がかりを除く
 		for bad in ["center_lat_lon", "source_grid", "/home/"]:
 			_ok(not raw.contains(bad), "%s: meta.json に「%s」が無い" % [name, bad])
-		_ok(not FileAccess.get_file_as_string("%s/%s/buildings.json" % [base, name]).contains("center_lat_lon"), "%s: buildings.json に center_lat_lon が無い" % name)
+		if FileAccess.file_exists("%s/%s/buildings.json" % [base, name]):            # 建物なしの陸(標高タイルの都市)には無い
+			_ok(not FileAccess.get_file_as_string("%s/%s/buildings.json" % [base, name]).contains("center_lat_lon"), "%s: buildings.json に center_lat_lon が無い" % name)
 		var ld := DirAccess.open("%s/%s/lod2" % [base, name])
 		if ld != null:
 			var bad_names := 0

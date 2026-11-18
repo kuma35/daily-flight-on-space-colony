@@ -10,6 +10,15 @@ Claude は headless のチェックと、`DISPLAY=:0` での描画チェッ
 
 実機の起動: `godot4 --path .`(部屋から始まる。`E` で屋外へ)。
 
+## 2026-11-18 PLATEAU の無い場所(標高タイル。笠岡。未コミット)
+
+`SPECS/city-pipeline.md` の「PLATEAU の無い場所」。Claude は、自己検査と、笠岡の仮の計画(`kasaoka_cut_plan.json`。動作確認用。ユーザーの計画ではない)での通し実行(`all`・`check` OK)までを確認した。
+
+- [ ] `python3 tools/city.py init <名前> <好きな地名> --gsi` で候補が出て、`--pick` で設定ができる。`plan` の地図が、その場所の付近で開く。
+- [ ] 笠岡(か、好きな場所)の帯を決めて `all` → `assign` → ゲームで、地形・航空写真が出る。建物なしで落ちない。
+- [ ] 海岸・層の境(`dem_layer.npy`)に、気になる段差・穴がない。
+- [ ] 笠岡の仮の計画 `tools/plateau/plans/kasaoka_cut_plan.json` を、自分の計画に置き換える(または笠岡をやめるなら、設定と計画を消す)。
+
 ## 2026-11-17 建物の表示・非表示の選択モード(未コミット)
 
 Claude は、headless の検査(`hide_building_check.gd`)と描画の確認(`hide_building_render_check.gd`。LOD2 の駅舎が消え、青い箱が出る)までを行った。実機のマウス操作・衝突は未確認。
