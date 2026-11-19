@@ -410,6 +410,37 @@ buf = io.StringIO()
 with redirect_stdout(buf):
     city.publish_course(fake2)
 check("publish_course: ライブラリが無ければ、入れずに案内する", "ライブラリが無い" in buf.getvalue())
+# pull_course: ライブラリ(ゲーム内のコース作成モードが書く)→ plans(git)
+_pc = os.path.join(ud_lib, "..", "ka_pull_course.json")
+pull = types.SimpleNamespace(name="ka", library=fake.library, course=_pc)
+with redirect_stdout(io.StringIO()):
+    got = city.pull_course(pull)
+check("pull_course: plans に無ければ、ライブラリから書き戻す", got and open(_pc, "rb").read() == open(os.path.join(fake.library, "course.json"), "rb").read())
+with redirect_stdout(io.StringIO()):
+    got = city.pull_course(pull)
+check("pull_course: 同じなら何もしない", got is False)
+with open(_pc, "w") as _f:
+    _f.write('{"version": 1, "rings": [{"angle_deg": 1, "axial_m": 2, "agl_m": 30}], "balloons": []}')
+_lib_c = os.path.join(fake.library, "course.json")
+os.utime(_lib_c, (1, 1))                                   # ライブラリを古くする
+buf = io.StringIO()
+with redirect_stdout(buf):
+    got = city.pull_course(pull)
+check("pull_course: plans のほうが新しければ、上書きしない(注意を出す)", got is False and "上書きしない" in buf.getvalue() and '"agl_m": 30' in open(_pc).read())
+with redirect_stdout(io.StringIO()):
+    got = city.pull_course(pull, force=True)
+check("pull_course: force なら上書きする", got and '"agl_m": 30' not in open(_pc).read())
+nolib = types.SimpleNamespace(name="x", library=os.path.join(ud_lib, "nolib"), course=_pc)
+with redirect_stdout(io.StringIO()):
+    check("pull_course: ライブラリに course.json が無ければ False", city.pull_course(nolib) is False)
+# publish_course: 違うライブラリの course.json(ゲーム内で作った分)は、退避してから上書きする
+_lib_c2 = os.path.join(fake.library, "course.json")
+with open(_lib_c2, "w") as _f:
+    _f.write('{"version": 1, "rings": [{"angle_deg": 9, "axial_m": 9, "agl_m": 99}], "balloons": []}')
+with redirect_stdout(io.StringIO()):
+    city.publish_course(fake)
+_baks = [n for n in os.listdir(fake.library) if n.startswith("course.json.bak-")]
+check("publish_course: 違うライブラリの course.json は、退避してから上書きする", len(_baks) == 1 and '"agl_m": 99' in open(os.path.join(fake.library, _baks[0])).read() and open(_lib_c2, "rb").read() == open(fake.course, "rb").read())
 check("map_server: <都市>_course.json を保存してよい名前に含む", "abc_course.json" in map_server.allowed_names("abc"))
 
 print("\n[init の雛形]")

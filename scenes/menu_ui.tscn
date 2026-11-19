@@ -156,6 +156,14 @@ tooltip_text = "屋外で建物を狙って右クリックすると、その建�
 [node name="HideResetButton" type="Button" parent="Panel/Margin/Items"]
 text = "非表示の建物を全て再表示"
 
+[node name="CourseMakeButton" type="Button" parent="Panel/Margin/Items"]
+text = "コースを作る"
+tooltip_text = "屋外で地面を狙って右クリックすると、エアレースのリング・射撃のバルーンを置く(高さ・向きは、いまのビークルの高度・向きが既定)。Tab でリング → バルーン → 選択・編集。もう一度押すと終える"
+
+[node name="CourseClearButton" type="Button" parent="Panel/Margin/Items"]
+text = "コースを全て消す"
+tooltip_text = "いまいるセクタのコース(リング・バルーン)を全て消す。誤操作を防ぐため、5 秒以内に 2 回押す"
+
 [node name="ResetButton" type="Button" parent="Panel/Margin/Items"]
 text = "初期位置に戻す"
 

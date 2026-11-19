@@ -178,10 +178,33 @@ map.fitBounds(b);
 const layer = L.layerGroup().addTo(map);
 function headingOf(r) { return r.heading_deg * Math.PI / 180; }
 function arrowEnd(r, len) { const h = headingOf(r); return [-(r.angle_deg * ARC) - Math.sin(h) * len, r.axial_m + Math.cos(h) * len]; }
-function icon(cls, text) { return L.divIcon({className: "", html: '<div class="mk ' + cls + '" style="width:24px;height:24px;line-height:20px">' + text + '</div>', iconSize: [24, 24], iconAnchor: [12, 12]}); }
+function icon(cls, text) { return L.divIcon({className: "", html: '<div class="mk ' + cls + '" style="width:26px;height:26px;line-height:22px">' + text + '</div>', iconSize: [26, 26], iconAnchor: [13, 13]}); }
 function nextIdx() { return rings.length ? 0 : -1; }
+// 縮尺にかかわらず、向きの線は画面上で約 80 px(地図の縮尺が小さくても短くならず、大きくしても長くなりすぎない。最短 20 m)。実際のリングの大きさ・間隔とは関係なく、見やすさだけ
+function lineLen() { return Math.max(20, 80 / Math.pow(2, map.getZoom())); }
+// マーカー(リング・バルーン)が、縮尺が小さいと重なる。画面上で 28 px 以上離れるよう、アイコンだけを動かす(本当の位置は、細い線と小さな点で示す。ドラッグして放した所が、新しい位置)
+function declutter(items) {
+  const R = 28, pts = items.map(it => { const p = map.latLngToLayerPoint(it.ll); return {x: p.x, y: p.y}; });
+  for (let iter = 0; iter < 40; iter++) {
+    let moved = false;
+    for (let a = 0; a < pts.length; a++) for (let c = a + 1; c < pts.length; c++) {
+      let dx = pts[c].x - pts[a].x, dy = pts[c].y - pts[a].y, d = Math.hypot(dx, dy);
+      if (d >= R) continue;
+      if (d < 0.01) { const ang = a * 2.399963 + c; dx = Math.cos(ang); dy = Math.sin(ang); d = 1; }
+      const push = (R - d) / 2, ux = dx / d, uy = dy / d;
+      pts[a].x -= ux * push; pts[a].y -= uy * push; pts[c].x += ux * push; pts[c].y += uy * push; moved = true;
+    }
+    if (!moved) break;
+  }
+  return pts.map((p, i) => ({shown: map.layerPointToLatLng(L.point(p.x, p.y)), moved: Math.hypot(p.x - map.latLngToLayerPoint(items[i].ll).x, p.y - map.latLngToLayerPoint(items[i].ll).y) > 3}));
+}
 function draw() {
   layer.clearLayers();
+  const items = rings.map((r, i) => ({k: "r", i, ll: toLL(r.axial_m, r.angle_deg)})).concat(bals.map((q, i) => ({k: "b", i, ll: toLL(q.axial_m, q.angle_deg)})));
+  const dc = declutter(items), shownOf = {};
+  items.forEach((it, n) => { shownOf[it.k + it.i] = dc[n]; if (dc[n].moved) {
+    L.polyline([it.ll, dc[n].shown], {color: "#fff", weight: 1, opacity: 0.8}).addTo(layer);
+    L.circleMarker(it.ll, {radius: 3, color: "#fff", weight: 1, fillColor: it.k === "r" ? "#09c" : "#c3c", fillOpacity: 1, interactive: false}).addTo(layer); } });
   if (rings.length > 1) L.polyline(rings.map(r => toLL(r.axial_m, r.angle_deg)), {color: "#fc3", weight: 2, dashArray: "6 6"}).addTo(layer);
   if (rings.length) {                                  // 出発
     const r = rings[0], s = Math.cos(headingOf(r)) >= 0 ? 1 : -1;
@@ -189,12 +212,16 @@ function draw() {
   }
   rings.forEach((r, i) => {
     const issel = sel && sel.k === "r" && sel.i === i;
-    L.polyline([toLL(r.axial_m, r.angle_deg), arrowEnd(r, 160)], {color: issel ? "#f33" : "#0cf", weight: 3}).addTo(layer);
-    const m = L.marker(toLL(r.axial_m, r.angle_deg), {icon: icon("ring" + (i === 0 ? " next" : "") + (issel ? " sel" : ""), i + 1), draggable: true}).addTo(layer);
+    const ae = arrowEnd(r, lineLen());
+    L.polyline([toLL(r.axial_m, r.angle_deg), ae], {color: "#fff", weight: 7, opacity: 0.9}).addTo(layer);                         // 白い縁取り(写真の上でも見える)
+    L.polyline([toLL(r.axial_m, r.angle_deg), ae], {color: issel ? "#f33" : "#0cf", weight: 4}).addTo(layer);
+    const m = L.marker(shownOf["r" + i].shown, {icon: icon("ring" + (i === 0 ? " next" : "") + (issel ? " sel" : ""), i + 1), draggable: true}).addTo(layer);
     m.on("click", () => select("r", i));
-    m.on("dragend", e => { const p = fromLL(e.target.getLatLng()); r.axial_m = clampAx(p.axial); r.angle_deg = clampAn(p.angle); select("r", i); });
+    m.on("dragstart", e => { m._from = e.target.getLatLng(); });
+    m.on("dragend", e => { const d = e.target.getLatLng(), s = m._from || d, t = toLL(r.axial_m, r.angle_deg);        // アイコンが動かした分だけ、本当の位置を動かす(ずらして表示したアイコンを少し動かしても、飛ばない)
+      const p = fromLL(L.latLng(t[0] + (d.lat - s.lat), t[1] + (d.lng - s.lng))); r.axial_m = clampAx(p.axial); r.angle_deg = clampAn(p.angle); select("r", i); });
     if (issel) {
-      const hm = L.marker(arrowEnd(r, 160), {icon: icon("ring sel", "↗"), draggable: true}).addTo(layer);
+      const hm = L.marker(ae, {icon: icon("ring sel", "↗"), draggable: true}).addTo(layer);
       hm.on("drag", e => { const q = fromLL(e.target.getLatLng()); const dx = q.axial - r.axial_m, dy = (q.angle - r.angle_deg) * ARC;
         r.heading_deg = Math.round(Math.atan2(dy, dx) * 1800 / Math.PI) / 10; renderForm(); renderLists(); });
       hm.on("dragend", () => draw());
@@ -202,9 +229,11 @@ function draw() {
   });
   bals.forEach((q, i) => {
     const issel = sel && sel.k === "b" && sel.i === i;
-    const m = L.marker(toLL(q.axial_m, q.angle_deg), {icon: icon("bal" + (issel ? " sel" : ""), "B"), draggable: true}).addTo(layer);
+    const m = L.marker(shownOf["b" + i].shown, {icon: icon("bal" + (issel ? " sel" : ""), "B"), draggable: true}).addTo(layer);
     m.on("click", () => select("b", i));
-    m.on("dragend", e => { const p = fromLL(e.target.getLatLng()); q.axial_m = clampAx(p.axial); q.angle_deg = clampAn(p.angle); select("b", i); });
+    m.on("dragstart", e => { m._from = e.target.getLatLng(); });
+    m.on("dragend", e => { const d = e.target.getLatLng(), s = m._from || d, t = toLL(q.axial_m, q.angle_deg);
+      const p = fromLL(L.latLng(t[0] + (d.lat - s.lat), t[1] + (d.lng - s.lng))); q.axial_m = clampAx(p.axial); q.angle_deg = clampAn(p.angle); select("b", i); });
   });
   renderLists(); renderForm(); renderWarn();
 }
@@ -255,6 +284,7 @@ function renderForm() {
   f.appendChild(row);
 }
 function select(k, i) { sel = {k, i}; draw(); }
+map.on("zoomend", () => draw());                       // 縮尺が変わったら、向きの線の長さ・マーカーの間隔を、画面上の大きさに合わせて引き直す
 function setMode(m) { mode = m; for (const id of ["sel", "ring", "bal"]) document.getElementById("m_" + id).className = id === m ? "on" : ""; map.getContainer().style.cursor = m === "sel" ? "" : "crosshair"; }
 document.getElementById("m_sel").onclick = () => setMode("sel"); document.getElementById("m_ring").onclick = () => setMode("ring"); document.getElementById("m_bal").onclick = () => setMode("bal");
 map.on("click", e => {

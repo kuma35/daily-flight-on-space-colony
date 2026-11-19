@@ -16,10 +16,13 @@ const DISMOUNT_OFFSET := 2.6
 @onready var props = $ColonyProps
 
 const HomePickerScript = preload("res://scripts/home_picker.gd")
+const CourseMakerScript = preload("res://scripts/course_maker.gd")
 
 var riding := false
 ## ホームの選択モード(メニューの「ホームを選ぶ」。`home_picker.gd`)。
 var home_picker: Node
+## コース作成モード(メニューの「コースを作る」。`course_maker.gd`)。
+var course_maker: Node
 
 
 func _enter_tree() -> void:
@@ -39,6 +42,10 @@ func _ready() -> void:
 	home_picker.name = "HomePicker"
 	add_child(home_picker)
 	home_picker.setup(props, guide)
+	course_maker = CourseMakerScript.new()
+	course_maker.name = "CourseMaker"
+	add_child(course_maker)
+	course_maker.setup(guide, func() -> Node: return vehicle if riding else player)
 
 
 ## 今の位置・向き・乗り物の状態を控える(ホームの選択で屋内へ入る前。取消で、この位置へ戻る。`restore_pose`)。
@@ -72,12 +79,25 @@ func restore_pose(pose: Dictionary) -> void:
 
 ## メニューの「ホームを選ぶ」: 選択モードを入れる・終える。
 func toggle_home_select() -> void:
+	course_maker.set_active(false)
 	home_picker.toggle()
 
 
 ## メニューの「建物の表示・非表示を選ぶ」: 表示/非表示の選択モードを入れる・終える。
 func toggle_hide_select() -> void:
+	course_maker.set_active(false)
 	home_picker.toggle(HomePickerScript.Mode.HIDE)
+
+
+## メニューの「コースを作る」: コース作成モードを入れる・終える(ほかの選択モードは終える)。
+func toggle_course_make() -> void:
+	home_picker.set_active(false)
+	course_maker.toggle()
+
+
+## メニューの「コースを全て消す」: いまいるセクタのコースを消す(確認のため、5 秒以内に 2 回押す)。
+func reset_course() -> void:
+	course_maker.request_clear()
 
 
 ## メニューの「非表示の建物を全て再表示」。

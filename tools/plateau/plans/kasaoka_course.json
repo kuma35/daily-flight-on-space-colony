@@ -1,0 +1,36 @@
+{
+ "version": 1,
+ "city": "kasaoka",
+ "ring_radius_m": 10,
+ "rings": [
+  {
+   "angle_deg": -19.3364,
+   "axial_m": 777.3,
+   "agl_m": 613.8,
+   "heading_deg": 170.7,
+   "pitch_deg": 0
+  },
+  {
+   "angle_deg": -3.1018,
+   "axial_m": -3606.7,
+   "agl_m": 389.4,
+   "heading_deg": 136.6,
+   "pitch_deg": 0
+  },
+  {
+   "angle_deg": 28.303,
+   "axial_m": -5329.7,
+   "agl_m": 502.6,
+   "heading_deg": -168.2,
+   "pitch_deg": 0
+  },
+  {
+   "angle_deg": -8.5881,
+   "axial_m": -13909.2,
+   "agl_m": 627.6,
+   "heading_deg": -165.6,
+   "pitch_deg": 0
+  }
+ ],
+ "balloons": []
+}

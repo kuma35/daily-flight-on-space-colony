@@ -527,6 +527,10 @@ def publish_course(c):
     if not os.path.isfile(os.path.join(c.library, "meta.json")):
         print("  ライブラリが無いので、コースはまだゲームへ入らない(install の時に入る)")
         return
+    if os.path.exists(dst):                    # ゲーム内のコース作成モードが書いたものを、黙って消さない(違えば、退避してから上書きする)
+        bak = dst + ".bak-" + time.strftime("%Y%m%d%H%M%S")
+        shutil.copy2(dst, bak)
+        print("  ライブラリの元の course.json を退避: %s" % bak)
     shutil.copy2(c.course, os.path.join(c.library, "course.json"))
     print("  ライブラリへ入れた: %s" % os.path.join(c.library, "course.json"))
     try:
@@ -535,10 +539,36 @@ def publish_course(c):
         print("  注意: %s" % e)
 
 
+def pull_course(c, force=False):
+    """Copy the library's course.json (written by the in-game course-making mode) to plans/<city>_course.json (JP: ゲーム内のコース作成モードが書いたライブラリの course.json を、plans/<都市>_course.json(git)へ書き戻す).
+
+    plans 側のほうが新しいときは、上書きしない(force で上書き)。書き戻したら True。
+    """
+    src = os.path.join(c.library, "course.json")
+    if not os.path.isfile(src):
+        print("  ライブラリに course.json が無い(ゲーム内で「コースを作る」か、編集ページで置く)")
+        return False
+    if os.path.exists(c.course):
+        if open(src, "rb").read() == open(c.course, "rb").read():
+            print("  plans/%s_course.json は、ライブラリと同じ" % c.name)
+            return False
+        if os.path.getmtime(c.course) > os.path.getmtime(src) and not force:
+            print("  注意: %s のほうが新しいので、上書きしない(ライブラリへ入れるなら、course で編集ページを開いて保存。ライブラリで上書きするなら --force)" % c.course)
+            return False
+    os.makedirs(os.path.dirname(c.course), exist_ok=True)
+    shutil.copy2(src, c.course)
+    print("  書き戻した: %s → %s" % (src, c.course))
+    return True
+
+
 def do_course(c, args):
     """Edit the air-race rings and the gunnery balloons on the strip (JP: エアレースのリングと射撃のバルーンを、帯の上に置く。置き場所はユーザーが決める)."""
+    if getattr(args, "pull", False):
+        pull_course(c, args.force)
+        return
     need(os.path.join(c.library, "meta.json"), "ライブラリ(帯の写真・高さ)", "python3 tools/city.py %s install" % c.name)
     os.makedirs(c.work, exist_ok=True)
+    pull_course(c)                             # ゲーム内で置いたコース(ライブラリのほうが新しい)を、編集ページの元にする(さもないと、保存・中断のあと、古い plans がライブラリを上書きする)
     cmd = [tool("plateau/course_editor.py"), c.library, c.course_html, "--city", c.name]
     if os.path.exists(c.course):
         cmd += ["--course", c.course]
@@ -603,10 +633,13 @@ def do_install(c, args):
         need(os.path.join(c.bldg_strip, "buildings.f32"), "建物の表", "python3 tools/city.py %s bldg" % c.name)
 
     def go():
+        old_course = None
         if os.path.isdir(c.library):
             backup = c.library.rstrip("/") + ".bak-" + time.strftime("%Y%m%d%H%M%S")
             shutil.move(c.library, backup)
             print("  元のライブラリを退避: %s" % backup)
+            if os.path.isfile(os.path.join(backup, "course.json")):
+                old_course = os.path.join(backup, "course.json")
         os.makedirs(c.library)
         for f in ("meta.json", "meta_dev.json", "height.f32", "flags.u8", "photo.webp"):
             src = os.path.join(c.strip, f)
@@ -625,7 +658,10 @@ def do_install(c, args):
                 shutil.copy2(os.path.join(c.bldg_strip, f), os.path.join(c.library, f))
         if c.has_bldg and os.path.isdir(c.lod2):
             shutil.copytree(c.lod2, os.path.join(c.library, "lod2"))
-        if os.path.exists(c.course):
+        if old_course is not None and (not os.path.exists(c.course) or os.path.getmtime(old_course) > os.path.getmtime(c.course)):
+            shutil.copy2(old_course, os.path.join(c.library, "course.json"))          # ゲーム内で作ったコース(plans より新しい。`course --pull` の前)を引き継ぐ
+            print("  元のライブラリのコース(plans より新しい)を引き継いだ。git へ入れるなら: python3 tools/city.py %s course --pull" % c.name)
+        elif os.path.exists(c.course):
             shutil.copy2(c.course, os.path.join(c.library, "course.json"))
         print("  ライブラリへ入れた: %s" % c.library)
     stage_wrapper(c, "install", go, args.force)
@@ -1417,6 +1453,7 @@ def main(argv=None):
         ap.add_argument("--add", action="store_true", help="suggest: 候補をすべて足す(--yes が要る)")
         ap.add_argument("--yes", action="store_true", help="suggest --add の確認")
         ap.add_argument("--force", action="store_true", help="入力が変わっていなくても再実行する")
+        ap.add_argument("--pull", action="store_true", help="course: ライブラリの course.json(ゲーム内のコース作成モードが書く)を、plans/<都市>_course.json へ書き戻す")
         ap.add_argument("--no-serve", action="store_true", help="plan / lod2-map: 地図を配らず、HTML を作るだけ")
         ap.add_argument("--no-browser", action="store_true", help="plan / lod2-map: ブラウザを自動で開かない")
         ap.add_argument("--port", type=int, default=0, help="plan / lod2-map: 配るポート(既定: 空いている所)")

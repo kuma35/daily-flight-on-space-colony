@@ -8,7 +8,8 @@ extends SceneTree
 ## 同じ物理キーを2つのアクションへ割り当てていないかも見る(意図せぬ衝突を防ぐ)。
 ## ただし、場面が別で同時に使わない組は許す(F-16 の武器とロボット・ビークルの上昇・ブースト。2026-11-06 ユーザー判断)。
 const SHARED_ACROSS_SCENES := [[&"fire_gun", &"ascend"], [&"fire_missile", &"boost"], [&"home_pick", &"home_confirm"],
-		[&"bldg_raise", &"home_floor_up"], [&"bldg_lower", &"home_floor_down"], [&"bldg_align", &"stick_left"], [&"bldg_reset", &"stick_pull"]]
+		[&"bldg_raise", &"home_floor_up"], [&"bldg_lower", &"home_floor_down"], [&"bldg_align", &"stick_left"], [&"bldg_reset", &"stick_pull"],
+		[&"course_pitch_up", &"throttle_up"], [&"course_pitch_down", &"throttle_down"]]   # コース作成モード(屋外)のピッチ = F-16 のスロットル(F-16 の場面)と場面が別
 
 var _failed := 0
 

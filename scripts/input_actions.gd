@@ -74,6 +74,12 @@ const BINDINGS := {
 	&"bldg_raise": [KEY_M],
 	&"bldg_lower": [KEY_N],
 	&"bldg_reset": [KEY_K],
+	# コース作成モード(屋外。メニューの「コースを作る」から入る)。置く = home_pick(右クリック・Enter)、高さ = M/N(bldg_raise/lower。10 m。押し続けると繰り返す)、
+	# 方位 = U/O(home_yaw_left/right。15°)、最後に置いた 1 つを取り消す = K(bldg_reset)、やめる = Q/E。種類の切り替え(リング → バルーン → 選択・編集)= Tab、リングのピッチ = PageUp/PageDown(5°。
+	# 屋外ではスロットル(F-16 の場面)と重ならない。JIS 配列で位置が違う [ ] は使わない)
+	&"course_kind": [KEY_TAB],
+	&"course_pitch_up": [KEY_PAGEUP],
+	&"course_pitch_down": [KEY_PAGEDOWN],
 	# 時間
 	&"time_pause": [KEY_P],
 	&"time_slower": [KEY_COMMA],

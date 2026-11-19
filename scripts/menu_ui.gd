@@ -24,6 +24,8 @@ extends CanvasLayer
 @onready var home_reset_button: Button = $Panel/Margin/Items/HomeResetButton
 @onready var hide_select_button: Button = $Panel/Margin/Items/HideSelectButton
 @onready var hide_reset_button: Button = $Panel/Margin/Items/HideResetButton
+@onready var course_make_button: Button = $Panel/Margin/Items/CourseMakeButton
+@onready var course_clear_button: Button = $Panel/Margin/Items/CourseClearButton
 @onready var reset_button: Button = $Panel/Margin/Items/ResetButton
 @onready var quit_button: Button = $Panel/Margin/Items/QuitButton
 
@@ -52,6 +54,8 @@ func _ready() -> void:
 	reset_button.pressed.connect(_on_reset)
 	hide_select_button.pressed.connect(_on_hide_select)
 	hide_reset_button.pressed.connect(_on_hide_reset)
+	course_make_button.pressed.connect(_on_course_make)
+	course_clear_button.pressed.connect(_on_course_clear)
 	home_select_button.pressed.connect(_on_home_select)
 	home_reset_button.pressed.connect(_on_home_reset)
 	quit_button.pressed.connect(_on_quit)
@@ -95,6 +99,9 @@ func _set_open(open: bool) -> void:
 		var has_hide: bool = scene != null and scene.has_method("toggle_hide_select")
 		hide_select_button.visible = has_hide
 		hide_reset_button.visible = has_hide
+		var has_course: bool = scene != null and scene.has_method("toggle_course_make")           # コース作成は、屋外の場面だけ
+		course_make_button.visible = has_course
+		course_clear_button.visible = has_course
 	UiState.set_menu_open(open)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED
 
@@ -131,6 +138,21 @@ func _on_hide_select() -> void:
 	var scene := get_tree().current_scene
 	if scene != null and scene.has_method("toggle_hide_select"):
 		scene.toggle_hide_select()
+
+
+## コース作成モードを入れる・終える(屋外の場面)。
+func _on_course_make() -> void:
+	_set_open(false)
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("toggle_course_make"):
+		scene.toggle_course_make()
+
+
+## いまいるセクタのコースを消す(確認のため、5 秒以内に 2 回押す。場面に任せる)。メニューは開いたままにして、2 回目を押せるようにする。
+func _on_course_clear() -> void:
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("reset_course"):
+		scene.reset_course()
 
 
 ## 非表示の建物を、全て表示に戻す。
