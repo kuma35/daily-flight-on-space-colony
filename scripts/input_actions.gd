@@ -21,16 +21,17 @@ const BINDINGS := {
 	&"ascend": [KEY_SPACE],
 	&"descend": [KEY_CTRL],
 	&"boost": [KEY_SHIFT],
-	# F-16 の操縦(飛行の場面)。操縦桿は I/K(押す/引く)と J/L(左/右)、ペダルは Z/X、スロットルは PageUp/PageDown。
-	# 矢印キーは歩行・ビークルの操作に使っているので、別のキーにした。
-	&"stick_push": [KEY_I],
-	&"stick_pull": [KEY_K],
-	&"stick_left": [KEY_J],
-	&"stick_right": [KEY_L],
-	&"pedal_left": [KEY_Z],
-	&"pedal_right": [KEY_X],
-	&"throttle_up": [KEY_PAGEUP],
-	&"throttle_down": [KEY_PAGEDOWN],
+	# F-16 の操縦(飛行の場面)。操縦桿は矢印キー(↑ 押す・↓ 引く・← →)、ペダルは , .、スロットルは [ ](2026-11-21 ユーザー指示。
+	# 矢印は歩行・ビークルの前進・旋回と同じキーだが、場面が別。PageUp/PageDown は 89 キー配列で Fn+カーソルのため、スロットルは [ ] にした。
+	# 物理キーで、KEY_BRACKETLEFT = JIS の @、KEY_BRACKETRIGHT = JIS の [。凡例は SPECS/input.md)
+	&"stick_push": [KEY_UP],
+	&"stick_pull": [KEY_DOWN],
+	&"stick_left": [KEY_LEFT],
+	&"stick_right": [KEY_RIGHT],
+	&"pedal_left": [KEY_COMMA],
+	&"pedal_right": [KEY_PERIOD],
+	&"throttle_up": [KEY_BRACKETLEFT],
+	&"throttle_down": [KEY_BRACKETRIGHT],
 	# 武器(F-16)。ガン = Space(トリガー)、ミサイル = Shift(刻印2)。ロボット・ビークルの上昇・ブーストと同じキーだが、場面が別
 	&"fire_gun": [KEY_SPACE],
 	&"fire_missile": [KEY_SHIFT],
@@ -41,10 +42,10 @@ const BINDINGS := {
 	&"debug_hit_missile": [KEY_F10],
 	# エアブレーキ: 押している間だけ ON(開度は固定)(ジョイスティックのボタンは既定 JOY_BUTTON_AIRBRAKE、メニューで変更)
 	&"airbrake": [KEY_H],
-	# 視点を動かす(機体は動かさない)。W は見下ろし、S は仰ぎ見る
-	&"look_down": [KEY_W],
-	&"look_up": [KEY_S],
-	&"look_left": [KEY_A],
+	# 視点を動かす(機体は動かさない)。ワードスター風のダイヤモンド配置(2026-11-21 ユーザー指示): E = 仰ぎ見る(上)、X = 見下ろす(下)、S = 左、D = 右
+	&"look_down": [KEY_X],
+	&"look_up": [KEY_E],
+	&"look_left": [KEY_S],
 	&"look_right": [KEY_D],
 	&"toggle_view": [KEY_V],
 	# F-16 の場面: 視点を 一人称 ⇔ 追尾(三人称。機体の外観が見える)に切り替える = V(toggle_view。歩行・ビークルでは別の意味)、HUD の表示・非表示 = Y
@@ -53,21 +54,22 @@ const BINDINGS := {
 	# ビークルとシーン
 	&"toggle_flight_mode": [KEY_F],
 	&"swap_vehicle": [KEY_G],
-	&"enter_exit": [KEY_E],
+	&"enter_exit": [KEY_O],
 	&"menu_escape": [KEY_ESCAPE],
-	# 屋内の重力切替(開発者向けデバッグ機能)
-	&"gravity_normal": [KEY_1],
-	&"gravity_low": [KEY_2],
-	&"gravity_zero": [KEY_3],
-	# 屋外から F-16 に乗る(F-16 の場面から屋外へは enter_exit = E)
+	# メニュー(左上のアイコンと同じ): F1 = ☰ メニュー、F2 = ✈ 機体選択・機体の設定、F3 = ✎ エディット(押すたびに開閉)
+	&"menu_main": [KEY_F1],
+	&"menu_aircraft": [KEY_F2],
+	&"menu_edit": [KEY_F3],
+	# 屋内の重力切替(通常 / 低 / 無重力)のキーは、2026-11-21 に削除(ユーザー指示)。✈ メニューの「室内」にある
+	# F-16 に乗る(屋外・屋内から。F-16 の場面から屋外へは enter_exit = O)
 	&"board_f16": [KEY_B],
-	# ホームの選択(メニューの「ホームを選ぶ」から入る。開始のキーは無い)。屋外の選択モード: 照準の建物を選ぶ = 右クリックか Enter、やめる = Q。
-	# 屋内の試行: 窓の向き = U/O(15°)、床の高さ = N/M(3 m)、決定 = Enter、取消 = Q。右クリックの割り当ては、下の MOUSE_BINDINGS
+	# ホームの選択(メニューの「ホームを選ぶ」から入る。開始のキーは無い)。屋外の選択モード: 照準の建物を選ぶ = 右クリックか Enter、やめる = Q か O。
+	# 屋内の試行: 窓の向き = U/I(15°。O は出入り(enter_exit)に使うので I)、床の高さ = N/M(3 m)、決定 = Enter、取消 = Q。右クリックの割り当ては、下の MOUSE_BINDINGS
 	&"home_pick": [KEY_ENTER, KEY_KP_ENTER],
 	&"home_confirm": [KEY_ENTER, KEY_KP_ENTER],
 	&"home_cancel": [KEY_Q],
 	&"home_yaw_left": [KEY_U],
-	&"home_yaw_right": [KEY_O],
+	&"home_yaw_right": [KEY_I],
 	&"home_floor_down": [KEY_N],
 	&"home_floor_up": [KEY_M],
 	# 建物の表示・非表示の選択モード(屋外。メニューの「建物の表示・非表示を選ぶ」から入る)の、底の高さの調節。
@@ -77,15 +79,15 @@ const BINDINGS := {
 	&"bldg_lower": [KEY_N],
 	&"bldg_reset": [KEY_K],
 	# コース作成モード(屋外。メニューの「コースを作る」から入る)。置く = home_pick(右クリック・Enter)、高さ = M/N(bldg_raise/lower。10 m。押し続けると繰り返す)、
-	# 方位 = U/O(home_yaw_left/right。15°)、最後に置いた 1 つを取り消す = K(bldg_reset)、やめる = Q/E。種類の切り替え(リング → バルーン → 選択・編集)= Tab、リングのピッチ = PageUp/PageDown(5°。
-	# 屋外ではスロットル(F-16 の場面)と重ならない。JIS 配列で位置が違う [ ] は使わない)
+	# 方位 = U/I(home_yaw_left/right。15°)、最後に置いた 1 つを取り消す = K(bldg_reset)、やめる = Q/O。種類の切り替え(リング → バルーン → 選択・編集)= Tab、リングのピッチ = PageUp/PageDown(5°。
+	# PageUp/PageDown のまま。スロットルは @ [ に移した(2026-11-21)ので、F-16 の場面とも重ならない)
 	&"course_kind": [KEY_TAB],
 	&"course_pitch_up": [KEY_PAGEUP],
 	&"course_pitch_down": [KEY_PAGEDOWN],
-	# 時間
+	# 時間(, . はペダルに使うので、- ^ に移した。2026-11-21。物理キーで、^ は US 配列の = の位置(JIS 配列の ^ キー)。Shift を押さずに使える)
 	&"time_pause": [KEY_P],
-	&"time_slower": [KEY_COMMA],
-	&"time_faster": [KEY_PERIOD],
+	&"time_slower": [KEY_MINUS],
+	&"time_faster": [KEY_EQUAL],
 	&"time_next_phase": [KEY_T],
 }
 
@@ -235,6 +237,16 @@ func joy_axis(negative: StringName, positive: StringName) -> float:
 	if not UiState.accepts_input():
 		return 0.0
 	return Input.get_action_strength(positive) - Input.get_action_strength(negative)
+
+
+## ブースト(ビークルの飛行)。キー Shift か、スロットルのレバーを半分より押し込んだとき(ユーザー指示 2026-11-21)。
+## JP: レバーは、押し込む(出力を上げる)側が −。0(中央 = 50 %)は、接続しただけの機種が報告する値なので、中央付近(±0.1)では効かない(55 % を超えたとき)。
+## 中央付近のノイズで、ちらつかないための余裕。
+const BOOST_LEVER := 0.1
+
+
+func boost_pressed() -> bool:
+	return pressed(&"boost") or joy_axis(&"joy_slider_up", &"joy_slider_down") < -BOOST_LEVER
 
 
 ## ロボット・ビークルの前後の入力(−1〜+1。+ が前進)。キー(矢印)は ±1、ジョイスティックは軸の倒し具合(アナログ)。

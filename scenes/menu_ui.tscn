@@ -2,18 +2,65 @@
 
 [ext_resource type="Script" path="res://scripts/menu_ui.gd" id="1_script"]
 
+
 [node name="MenuUI" type="CanvasLayer"]
 layer = 10
 script = ExtResource("1_script")
 
 [node name="HamburgerButton" type="Button" parent="."]
+focus_mode = 0
 anchors_preset = 0
 offset_left = 20.0
 offset_top = 20.0
 offset_right = 64.0
 offset_bottom = 58.0
-tooltip_text = "メニュー"
+tooltip_text = "メニュー(F1)"
 text = "☰"
+
+[node name="AircraftButton" type="Button" parent="."]
+focus_mode = 0
+anchors_preset = 0
+offset_left = 70.0
+offset_top = 20.0
+offset_right = 114.0
+offset_bottom = 58.0
+tooltip_text = "機体の選択・設定(F2)"
+
+[node name="Glyph" type="Label" parent="AircraftButton"]
+mouse_filter = 2
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+rotation = -0.785398
+pivot_offset = Vector2(22, 19)
+theme_override_font_sizes/font_size = 32
+text = "✈"
+horizontal_alignment = 1
+vertical_alignment = 1
+
+[node name="EditButton" type="Button" parent="."]
+focus_mode = 0
+anchors_preset = 0
+offset_left = 120.0
+offset_top = 20.0
+offset_right = 164.0
+offset_bottom = 58.0
+tooltip_text = "エディット(F3)"
+
+[node name="Glyph" type="Label" parent="EditButton"]
+mouse_filter = 2
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+pivot_offset = Vector2(22, 19)
+theme_override_font_sizes/font_size = 32
+text = "✎"
+horizontal_alignment = 1
+vertical_alignment = 1
 
 [node name="Panel" type="PanelContainer" parent="."]
 visible = false
@@ -49,13 +96,99 @@ button_pressed = true
 tooltip_text = "指定した建物を、詳細な形(LOD2)で描く。重いときは OFF(箱に戻る)"
 text = "建物の詳細(LOD2)"
 
-[node name="GameModeRow" type="HBoxContainer" parent="Panel/Margin/Items"]
+[node name="Separator" type="HSeparator" parent="Panel/Margin/Items"]
 
-[node name="GameModeLabel" type="Label" parent="Panel/Margin/Items/GameModeRow"]
+[node name="CreditsButton" type="Button" parent="Panel/Margin/Items"]
+text = "クレジット"
+
+[node name="ResetButton" type="Button" parent="Panel/Margin/Items"]
+text = "自機を初期位置に戻す"
+
+[node name="Separator2" type="HSeparator" parent="Panel/Margin/Items"]
+
+[node name="AircraftJumpButton" type="Button" parent="Panel/Margin/Items"]
+text = "機体選択・機体の設定へ(F2)"
+
+[node name="EditJumpButton" type="Button" parent="Panel/Margin/Items"]
+text = "エディットへ(F3)"
+
+[node name="QuitButton" type="Button" parent="Panel/Margin/Items"]
+text = "終了(Exit)"
+
+[node name="AircraftPanel" type="PanelContainer" parent="."]
+visible = false
+anchors_preset = 0
+offset_left = 20.0
+offset_top = 64.0
+offset_right = 380.0
+offset_bottom = 300.0
+
+[node name="Margin" type="MarginContainer" parent="AircraftPanel"]
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 10
+
+[node name="Items" type="VBoxContainer" parent="AircraftPanel/Margin"]
+theme_override_constants/separation = 6
+
+[node name="Selector" type="HBoxContainer" parent="AircraftPanel/Margin/Items"]
+
+[node name="IndoorToggle" type="Button" parent="AircraftPanel/Margin/Items/Selector"]
+toggle_mode = true
+size_flags_horizontal = 3
+text = "室内"
+
+[node name="RobotToggle" type="Button" parent="AircraftPanel/Margin/Items/Selector"]
+toggle_mode = true
+size_flags_horizontal = 3
+text = "ロボット(室外)"
+
+[node name="VehicleToggle" type="Button" parent="AircraftPanel/Margin/Items/Selector"]
+toggle_mode = true
+size_flags_horizontal = 3
+text = "ビークル"
+
+[node name="F16Toggle" type="Button" parent="AircraftPanel/Margin/Items/Selector"]
+toggle_mode = true
+size_flags_horizontal = 3
+text = "F-16"
+
+[node name="Separator" type="HSeparator" parent="AircraftPanel/Margin/Items"]
+
+[node name="PageNote" type="Label" parent="AircraftPanel/Margin/Items"]
+text = "この機体の設定項目は、まだ無い。"
+
+[node name="IndoorPage" type="VBoxContainer" parent="AircraftPanel/Margin/Items"]
+theme_override_constants/separation = 6
+
+[node name="GravityRow" type="HBoxContainer" parent="AircraftPanel/Margin/Items/IndoorPage"]
+
+[node name="GravityLabel" type="Label" parent="AircraftPanel/Margin/Items/IndoorPage/GravityRow"]
+layout_mode = 2
+text = "重力(室内)"
+
+[node name="GravityOption" type="OptionButton" parent="AircraftPanel/Margin/Items/IndoorPage/GravityRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+item_count = 3
+popup/item_0/text = "通常重力"
+popup/item_0/id = 0
+popup/item_1/text = "低重力"
+popup/item_1/id = 1
+popup/item_2/text = "無重力"
+popup/item_2/id = 2
+
+[node name="F16Page" type="VBoxContainer" parent="AircraftPanel/Margin/Items"]
+theme_override_constants/separation = 6
+
+[node name="GameModeRow" type="HBoxContainer" parent="AircraftPanel/Margin/Items/F16Page"]
+
+[node name="GameModeLabel" type="Label" parent="AircraftPanel/Margin/Items/F16Page/GameModeRow"]
 layout_mode = 2
 text = "F-16 のモード"
 
-[node name="GameModeOption" type="OptionButton" parent="Panel/Margin/Items/GameModeRow"]
+[node name="GameModeOption" type="OptionButton" parent="AircraftPanel/Margin/Items/F16Page/GameModeRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 item_count = 4
@@ -68,35 +201,35 @@ popup/item_2/id = 2
 popup/item_3/text = "対戦(敵機)"
 popup/item_3/id = 3
 
-[node name="AircraftRow" type="HBoxContainer" parent="Panel/Margin/Items"]
+[node name="AircraftRow" type="HBoxContainer" parent="AircraftPanel/Margin/Items/F16Page"]
 
-[node name="AircraftLabel" type="Label" parent="Panel/Margin/Items/AircraftRow"]
+[node name="AircraftLabel" type="Label" parent="AircraftPanel/Margin/Items/F16Page/AircraftRow"]
 layout_mode = 2
 text = "自機の外観"
 
-[node name="AircraftOption" type="OptionButton" parent="Panel/Margin/Items/AircraftRow"]
+[node name="AircraftOption" type="OptionButton" parent="AircraftPanel/Margin/Items/F16Page/AircraftRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 tooltip_text = "追尾視点(V)で見える自機の外観。user://models/ の下のフォルダ(モデルと rig.json)から選ぶ。「自作」は、このプロジェクトの粗いジェット機。モデルはリポジトリに入れない。フォルダを消せば、自作に戻る"
 
-[node name="StickFeelRow" type="HBoxContainer" parent="Panel/Margin/Items"]
+[node name="StickFeelRow" type="HBoxContainer" parent="AircraftPanel/Margin/Items/F16Page"]
 
-[node name="StickFeelLabel" type="Label" parent="Panel/Margin/Items/StickFeelRow"]
+[node name="StickFeelLabel" type="Label" parent="AircraftPanel/Margin/Items/F16Page/StickFeelRow"]
 layout_mode = 2
 text = "操縦の感度"
 
-[node name="StickFeelOption" type="OptionButton" parent="Panel/Margin/Items/StickFeelRow"]
+[node name="StickFeelOption" type="OptionButton" parent="AircraftPanel/Margin/Items/F16Page/StickFeelRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 tooltip_text = "ジョイスティックの中央付近の効き(F-16)。低いほど、中央付近が緩く、精密に操縦できる。全開の舵は変わらない。キーには掛からない"
 
-[node name="HudColorRow" type="HBoxContainer" parent="Panel/Margin/Items"]
+[node name="HudColorRow" type="HBoxContainer" parent="AircraftPanel/Margin/Items/F16Page"]
 
-[node name="HudColorLabel" type="Label" parent="Panel/Margin/Items/HudColorRow"]
+[node name="HudColorLabel" type="Label" parent="AircraftPanel/Margin/Items/F16Page/HudColorRow"]
 layout_mode = 2
 text = "HUD の色"
 
-[node name="HudColorOption" type="OptionButton" parent="Panel/Margin/Items/HudColorRow"]
+[node name="HudColorOption" type="OptionButton" parent="AircraftPanel/Margin/Items/F16Page/HudColorRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 item_count = 3
@@ -107,13 +240,13 @@ popup/item_1/id = 1
 popup/item_2/text = "赤"
 popup/item_2/id = 2
 
-[node name="HudUnitsRow" type="HBoxContainer" parent="Panel/Margin/Items"]
+[node name="HudUnitsRow" type="HBoxContainer" parent="AircraftPanel/Margin/Items/F16Page"]
 
-[node name="HudUnitsLabel" type="Label" parent="Panel/Margin/Items/HudUnitsRow"]
+[node name="HudUnitsLabel" type="Label" parent="AircraftPanel/Margin/Items/F16Page/HudUnitsRow"]
 layout_mode = 2
 text = "HUD の単位"
 
-[node name="HudUnitsOption" type="OptionButton" parent="Panel/Margin/Items/HudUnitsRow"]
+[node name="HudUnitsOption" type="OptionButton" parent="AircraftPanel/Margin/Items/F16Page/HudUnitsRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 item_count = 2
@@ -122,61 +255,72 @@ popup/item_0/id = 0
 popup/item_1/text = "km/h・メートル(m)"
 popup/item_1/id = 1
 
-[node name="AirbrakeRow" type="HBoxContainer" parent="Panel/Margin/Items"]
+[node name="AirbrakeRow" type="HBoxContainer" parent="AircraftPanel/Margin/Items/F16Page"]
 
-[node name="AirbrakeLabel" type="Label" parent="Panel/Margin/Items/AirbrakeRow"]
+[node name="AirbrakeLabel" type="Label" parent="AircraftPanel/Margin/Items/F16Page/AirbrakeRow"]
 layout_mode = 2
 text = "エアブレーキのボタン"
 
-[node name="AirbrakeSpin" type="SpinBox" parent="Panel/Margin/Items/AirbrakeRow"]
+[node name="AirbrakeSpin" type="SpinBox" parent="AircraftPanel/Margin/Items/F16Page/AirbrakeRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 min_value = 0.0
 max_value = 6.0
 value = 4.0
 
-[node name="TargetRow" type="HBoxContainer" parent="Panel/Margin/Items"]
+[node name="TargetRow" type="HBoxContainer" parent="AircraftPanel/Margin/Items/F16Page"]
 
-[node name="TargetLabel" type="Label" parent="Panel/Margin/Items/TargetRow"]
+[node name="TargetLabel" type="Label" parent="AircraftPanel/Margin/Items/F16Page/TargetRow"]
 layout_mode = 2
 text = "標的選択のボタン"
 
-[node name="TargetSpin" type="SpinBox" parent="Panel/Margin/Items/TargetRow"]
+[node name="TargetSpin" type="SpinBox" parent="AircraftPanel/Margin/Items/F16Page/TargetRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 min_value = 0.0
 max_value = 6.0
 value = 2.0
 
-[node name="Separator" type="HSeparator" parent="Panel/Margin/Items"]
+[node name="EditPanel" type="PanelContainer" parent="."]
+visible = false
+anchors_preset = 0
+offset_left = 20.0
+offset_top = 64.0
+offset_right = 320.0
+offset_bottom = 300.0
 
-[node name="CreditsButton" type="Button" parent="Panel/Margin/Items"]
-text = "クレジット"
+[node name="Margin" type="MarginContainer" parent="EditPanel"]
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 10
 
-[node name="HomeSelectButton" type="Button" parent="Panel/Margin/Items"]
+[node name="Items" type="VBoxContainer" parent="EditPanel/Margin"]
+theme_override_constants/separation = 6
+
+[node name="EditNote" type="Label" parent="EditPanel/Margin/Items"]
+custom_minimum_size = Vector2(280, 0)
+autowrap_mode = 3
+text = ""
+
+[node name="HomeSelectButton" type="Button" parent="EditPanel/Margin/Items"]
 text = "ホームを選ぶ"
 tooltip_text = "屋外で建物を狙って右クリックすると、その建物の部屋へ入って、窓の向き・階を試せる(決定で保存)。もう一度押すと選択を終える"
 
-[node name="HomeResetButton" type="Button" parent="Panel/Margin/Items"]
+[node name="HomeResetButton" type="Button" parent="EditPanel/Margin/Items"]
 text = "ホームを起動時の設定に戻す"
 
-[node name="HideSelectButton" type="Button" parent="Panel/Margin/Items"]
+[node name="HideSelectButton" type="Button" parent="EditPanel/Margin/Items"]
 text = "建物の表示・非表示を選ぶ"
 tooltip_text = "屋外で建物を狙って右クリックすると、その建物を非表示(衝突も無し)・表示に切り替える。非表示の建物は、このモードの間だけ青い箱で出る。もう一度押すと終える"
 
-[node name="HideResetButton" type="Button" parent="Panel/Margin/Items"]
+[node name="HideResetButton" type="Button" parent="EditPanel/Margin/Items"]
 text = "非表示の建物を全て再表示"
 
-[node name="CourseMakeButton" type="Button" parent="Panel/Margin/Items"]
+[node name="CourseMakeButton" type="Button" parent="EditPanel/Margin/Items"]
 text = "コースを作る"
 tooltip_text = "屋外で地面を狙って右クリックすると、エアレースのリング・射撃のバルーンを置く(高さ・向きは、いまのビークルの高度・向きが既定)。Tab でリング → バルーン → 選択・編集。もう一度押すと終える"
 
-[node name="CourseClearButton" type="Button" parent="Panel/Margin/Items"]
+[node name="CourseClearButton" type="Button" parent="EditPanel/Margin/Items"]
 text = "コースを全て消す"
 tooltip_text = "いまいるセクタのコース(リング・バルーン)を全て消す。誤操作を防ぐため、5 秒以内に 2 回押す"
-
-[node name="ResetButton" type="Button" parent="Panel/Margin/Items"]
-text = "初期位置に戻す"
-
-[node name="QuitButton" type="Button" parent="Panel/Margin/Items"]
-text = "ゲームを終了"

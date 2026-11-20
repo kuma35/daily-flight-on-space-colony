@@ -38,8 +38,8 @@ func _physics_process(_delta: float) -> bool:
 
 ## JP: 実際にキーを流し込んで測る。コードの符号を直接読まないので、
 ## 実装を変えても確認がずれない。parse_input_event() は次フレーム反映なので間を空ける。
-const LOOK_KEYS := [KEY_W, KEY_S, KEY_A, KEY_D]
-const LOOK_LABELS := ["W", "S", "A", "D"]
+const LOOK_KEYS := [KEY_X, KEY_E, KEY_S, KEY_D]
+const LOOK_LABELS := ["X", "E", "S", "D"]
 
 
 func _process_look_stage() -> void:

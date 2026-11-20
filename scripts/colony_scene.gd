@@ -124,14 +124,26 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"swap_vehicle"):
 		_toggle_ride()
 	elif event.is_action_pressed(&"board_f16"):
-		if not SceneRouter.busy:
-			# JP: ロボット・ビークルのいた場所の上空から、F-16 で始める(絶対高度 2000 ft。地形・建物と干渉しない高さ)
-			var body: CharacterBody3D = vehicle if riding else player
-			SceneRouter.go_f16_from(body.global_position, -body.global_transform.basis.z)
+		board_f16()
 	elif event.is_action_pressed(&"enter_exit"):
-		# JP: 部屋の出口は描画しない方針なので、場所を問わず E だけで切り替える。
+		# JP: 部屋の出口は描画しない方針なので、場所を問わず O だけで切り替える。
 		if not SceneRouter.busy:
 			SceneRouter.go_indoor()
+
+
+## F-16 に乗る(B キー・メニューの機体選択)。
+## JP: ロボット・ビークルのいた場所の上空から、F-16 で始める(絶対高度 2000 ft。地形・建物と干渉しない高さ)。
+func board_f16() -> void:
+	if SceneRouter.busy:
+		return
+	var body: CharacterBody3D = vehicle if riding else player
+	SceneRouter.go_f16_from(body.global_position, -body.global_transform.basis.z)
+
+
+## ビークルに乗る・降りる(メニューの機体選択)。すでにその状態なら何もしない。降りる・乗る条件は G(`_toggle_ride`)と同じ。
+func request_riding(value: bool) -> void:
+	if riding != value:
+		_toggle_ride()
 
 
 ## 屋外へ出たときの状態を作る。部屋の上空に、ビークルに乗って浮いた状態で現れる。
@@ -160,17 +172,15 @@ func spawn_robot(transform: Transform3D) -> void:
 
 
 func _toggle_ride() -> void:
+	# JP: 降りる・乗るに、場所の制限は無い(ユーザー指示 2026-11-21。ロボットなので、空中に放り出されても問題ない。
+	# 遠くにいても、ビークルのいる所で乗れる)。以前は、空中では降りられず(can_dismount)、200 m より遠いと乗れなかった。
 	if riding:
-		if not vehicle.can_dismount():
-			guide.show_line("空中では降りられない。着陸してからだ。")
-			return
-		vehicle.settle()
-		_place_player_beside_vehicle()
+		var airborne: bool = not vehicle.can_dismount()
+		if not airborne:
+			vehicle.settle()                       # 空中では、ビークルは飛行のまま空中で待つ(走行にすると、止まったまま浮く)
+		_place_player_beside_vehicle(airborne)
 		_set_riding(false)
 	else:
-		if player.global_position.distance_to(vehicle.global_position) > 200.0:
-			guide.show_line("ビークルが遠い。あそこまで戻らないと。")
-			return
 		_set_riding(true)
 
 
@@ -206,9 +216,15 @@ func _snap_to_shell(body: CharacterBody3D) -> void:
 
 ## 降りた位置をビークルの真横にする。
 ## JP: 同じ座標に出すとロボットが車体に埋まるので、内壁に沿った横方向へずらす。
-func _place_player_beside_vehicle() -> void:
+func _place_player_beside_vehicle(airborne := false) -> void:
 	var side := vehicle.global_transform.basis.x.normalized()
 	var pos := vehicle.global_position + side * DISMOUNT_OFFSET
+	if airborne:
+		# JP: 空中で降りたロボットは、ビークルの横の空中に出て、落ちる(ユーザー指示 2026-11-21)
+		player.global_position = pos
+		player.remove_meta(&"_shell_prev_pos")
+		player.velocity = Vector3.ZERO
+		return
 	var h := ColonyPhysics.ground_height_at(pos)
 	# JP: 横が建物の壁なら、屋根の上(最大数十 m 上)へ飛ばさず、ビークルのいる場所に降りる
 	if h > ColonyPhysics.ground_height_at(vehicle.global_position) + 3.0:

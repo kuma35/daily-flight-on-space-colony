@@ -5,7 +5,7 @@
 [node name="Panel" type="PanelContainer" parent="."]
 anchors_preset = 10
 anchor_right = 1.0
-offset_left = 76.0
+offset_left = 172.0
 offset_top = 20.0
 offset_right = -20.0
 grow_horizontal = 2
@@ -18,8 +18,8 @@ theme_override_constants/margin_bottom = 10
 
 [node name="Label" type="Label" parent="Panel/Margin"]
 text = "[部屋の操作]  ↑ 前進   ↓ 後退(あとずさる)   ← → その場旋回
-　　　　　　W 視点を下へ   S 視点を上へ   A D 視点を左右(パン)   C 視点を正面へ   マウス 見回し
+　　　　　　E 視点を上へ   X 視点を下へ   S D 視点を左右(パン)   C 視点を正面へ   マウス 見回し
 　　　　　　Space 上昇(押し続けで加速)   Ctrl 下降(無重力)   V 視点切替(三人称⇔一人称)
-　　　　　　1 通常重力   2 低重力   3 無重力   E 外へ出る(上空にビークルで出る)   Esc マウス解放
-　　　　　　P 一時停止/再開(ゲーム全体)   , . 時間の速さ   T 次の時間帯へ   ☰ 左上のメニュー"
+　　　　　　O 外へ出る(上空にビークルで出る)   B F-16 に乗る   重力は ✈ メニュー   Esc マウス解放
+　　　　　　P 一時停止/再開(ゲーム全体)   - ^ 時間の速さ   T 次の時間帯へ   F1 メニュー   F2 機体   F3 エディット   (記号は JIS 刻印。US 配列: @=[  [=]  ^==)"
 autowrap_mode = 3

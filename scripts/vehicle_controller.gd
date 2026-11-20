@@ -40,7 +40,7 @@ const HAT_LOOK_MAX_DEG := 90.0
 const LOOK_RATE_DEG := 400.0
 const MOUSE_SENSITIVITY := 0.003
 const PITCH_LIMIT_DEG := 80.0
-## キーボードでの視点操作の速さ(度/秒)。W=見下ろす S=仰ぎ見る、A/D でパン、C で正面に戻す。
+## キーボードでの視点操作の速さ(度/秒)。X=見下ろす E=仰ぎ見る、S/D でパン、C で正面に戻す。
 const LOOK_SPEED_DEG := 90.0
 
 @onready var camera_rig: Node3D = $CameraRig
@@ -145,12 +145,12 @@ func center_view() -> void:
 	pitch_pivot.rotation.x = 0.0
 
 
-## W/S でチルト(W=見下ろす / S=仰ぎ見る)、A/D でパン(首を振る)。
+## X/E でチルト(X=見下ろす / E=仰ぎ見る)、S/D でパン(首を振る)。
 ## JP: 機体は一切動かさない。カメラリグを回すだけなので、進む向きは正面のまま変わらない。
 ## コロニーは頭上にも地面が続くので、飛びながら仰ぎ見られると効く。
 func _process_look(delta: float) -> void:
 	var tilt := 0.0
-	# JP: W で見下ろし、S で見上げる。ユーザーの指定によりこの向きにしている。
+	# JP: X で見下ろし、E で見上げる。ユーザーの指定によりこの向きにしている。
 	if InputActions.pressed(&"look_down"):
 		tilt -= 1.0
 	if InputActions.pressed(&"look_up"):
@@ -161,7 +161,7 @@ func _process_look(delta: float) -> void:
 	if InputActions.pressed(&"look_right"):
 		pan -= 1.0
 	# JP: HAT(十字キーのボタン)は F-16 と同じ挙動: 倒した向きに左右・上下 90° を目標にして LOOK_RATE の速さで近づき、
-	# 中立に戻したら正面へ戻る。HAT を使っている間と戻るまでの間は、キー(A D S W)の連続回転は働かない。
+	# 中立に戻したら正面へ戻る。HAT を使っている間と戻るまでの間は、キー(E X S D)の連続回転は働かない。
 	var hat_x := InputActions.joy_axis(&"joy_look_left", &"joy_look_right")
 	var hat_y := InputActions.joy_axis(&"joy_look_down", &"joy_look_up")
 	if hat_x != 0.0 or hat_y != 0.0:
@@ -257,7 +257,7 @@ func _process_drone(delta: float, up: Vector3) -> void:
 	)
 	velocity += residual * delta
 
-	var thrust := DRONE_BOOST_THRUST if InputActions.pressed(&"boost") else DRONE_THRUST
+	var thrust := DRONE_BOOST_THRUST if InputActions.boost_pressed() else DRONE_THRUST
 	var input := _forward_input()
 	if input != 0.0:
 		velocity += -global_transform.basis.z * input * thrust * delta

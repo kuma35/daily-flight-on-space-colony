@@ -6,7 +6,7 @@ extends SceneTree
 ## 確かめること:
 ##  1. 操縦桿を触らずに 10 s 飛ぶと、墜落せず、高度がほぼ保たれる(開始の釣り合い)
 ##  2. カメラが機体の位置・姿勢と一致し、HUD に値が渡る(方位 0°、ロール 0° など)
-##  3. 操縦のキー: K で引くと荷重が増え高度が上がる / J で左ロール / PageUp で推力が増える / 離すと操縦桿が中立へ戻る
+##  3. 操縦のキー: ↓ で引くと荷重が増え高度が上がる / ← で左ロール / @ で推力が増える / 離すと操縦桿が中立へ戻る
 ##  4. 墜落すると 3 s 後に最初の状態へ戻る
 ## 物理ステップは _physics_process() を直接呼んで進める(エンジンの時刻に依らない)。
 
@@ -100,32 +100,32 @@ func _test_keys() -> void:
 	_scene.reset_to_start()
 	var f = _scene.flight
 	var h0 := _alt()
-	_key(KEY_K, true)
+	_key(KEY_DOWN, true)
 	_run(2.0)
 	print("  K で 2 s: 操縦桿 %.2f、高度 %+.1f m、G %.2f" % [_scene.stick_pitch, _alt() - h0, _scene.hud.g_load])
-	_expect("K を押すと操縦桿が引かれる(> 0.9)", _scene.stick_pitch > 0.9, true)
-	_expect("K で高度が上がる", _alt() - h0 > 10.0, true)
-	_expect("K で荷重が 1G より増える", _scene.hud.g_load > 2.0, true)
-	_key(KEY_K, false)
+	_expect("↓ を押すと操縦桿が引かれる(> 0.9)", _scene.stick_pitch > 0.9, true)
+	_expect("↓ で高度が上がる", _alt() - h0 > 10.0, true)
+	_expect("↓ で荷重が 1G より増える", _scene.hud.g_load > 2.0, true)
+	_key(KEY_DOWN, false)
 	_run(0.6)
-	_expect("K を離すと操縦桿が中立へ戻る", absf(_scene.stick_pitch) < 0.01, true)
+	_expect("↓ を離すと操縦桿が中立へ戻る", absf(_scene.stick_pitch) < 0.01, true)
 
 	_scene.reset_to_start()
-	_key(KEY_J, true)
+	_key(KEY_LEFT, true)
 	_run(1.0)
 	var roll_left: float = _scene.hud.roll_deg
 	print("  J で 1 s: ロール角 %.1f°(右翼下げが正)" % roll_left)
-	_expect("J で左へロールする(右翼下げが正なので、角度が負)", roll_left < -20.0, true)
-	_key(KEY_J, false)
+	_expect("← で左へロールする(右翼下げが正なので、角度が負)", roll_left < -20.0, true)
+	_key(KEY_LEFT, false)
 
 	_scene.reset_to_start()
 	var t0: float = _scene.throttle
-	_key(KEY_PAGEUP, true)
+	_key(KEY_BRACKETLEFT, true)
 	_run(1.0)
-	_key(KEY_PAGEUP, false)
+	_key(KEY_BRACKETLEFT, false)
 	print("  PageUp で 1 s: スロットル %.3f → %.3f、推力 %.0f N" % [t0, _scene.throttle, _scene.flight.thrust])
-	_expect("PageUp でスロットルが上がる", _scene.throttle > t0 + 0.3, true)
-	_expect("PageUp で推力が増える", _scene.flight.thrust > 20000.0, true)
+	_expect("@ でスロットルが上がる", _scene.throttle > t0 + 0.3, true)
+	_expect("@ で推力が増える", _scene.flight.thrust > 20000.0, true)
 	_run(0.1)
 
 
@@ -333,11 +333,11 @@ func _test_joystick() -> void:
 	_run(0.2)
 	_expect("HUD のスロットル = 0.5 × (1 − 軸) = 0.7", absf(_scene.hud.throttle - 0.7) < 0.01, true)
 	# キーを押すと、レバーでなくキーが優先される
-	_key(KEY_PAGEDOWN, true)
+	_key(KEY_BRACKETRIGHT, true)
 	_run(0.5)
-	_key(KEY_PAGEDOWN, false)
+	_key(KEY_BRACKETRIGHT, false)
 	_run(0.1)
-	_expect("PageDown でスロットルが下がる(0.7 → 下がる)", _scene.throttle < 0.55, true)
+	_expect("[ でスロットルが下がる(0.7 → 下がる)", _scene.throttle < 0.55, true)
 	_joy(_ia().JOY_AXIS_THROTTLE, 0.0)
 	# レバーが中央以外で止まったまま場面に入っても、動かすまでは使わない(開始のスロットルのまま)
 	_joy(_ia().JOY_AXIS_THROTTLE, -0.6)
@@ -366,9 +366,9 @@ func _test_joystick() -> void:
 	print("  レバー −0.5 のまま墜落 → 再スタート: スロットル %.3f(レバーの値 0.75。開始 %.3f)" % [_scene.throttle, start_throttle])
 	_expect("再スタートしても、レバーの位置(0.75)を読む(開始のスロットルに戻らない)", absf(_scene.throttle - 0.75) < 0.01, true)
 	_expect("再スタートの直後から、飛行の側のスロットルも、レバーの位置", absf(_scene.flight.throttle - 0.75) < 0.01, true)
-	_key(KEY_PAGEDOWN, true)                  # キーで動かしたあとは、キーが主(レバーは、また動かすまで使わない)
+	_key(KEY_BRACKETRIGHT, true)                  # キーで動かしたあとは、キーが主(レバーは、また動かすまで使わない)
 	_run(0.3)
-	_key(KEY_PAGEDOWN, false)
+	_key(KEY_BRACKETRIGHT, false)
 	_scene.reset_to_start()
 	_expect("キーで動かしたあとの再スタートは、開始のスロットル", absf(_scene.throttle - start_throttle) < 0.001, true)
 	_run(0.3)
@@ -385,11 +385,11 @@ func _test_joystick() -> void:
 	# ジョイスティックが遊びの外でドリフトしていても、キーが効く
 	_scene.reset_to_start()
 	_joy(_ia().JOY_AXIS_PITCH, -0.3)           # 押す側へドリフト
-	_key(KEY_K, true)
+	_key(KEY_DOWN, true)
 	_run(1.0)
-	_key(KEY_K, false)
+	_key(KEY_DOWN, false)
 	print("  ドリフト −0.3 + K: 操縦桿 %.2f" % _scene.stick_pitch)
-	_expect("ドリフト(−0.3)があっても、K(引く)で操縦桿が + になる(キーが無視されない)", _scene.stick_pitch > 0.3, true)
+	_expect("ドリフト(−0.3)があっても、↓(引く)で操縦桿が + になる(キーが無視されない)", _scene.stick_pitch > 0.3, true)
 	_joy(_ia().JOY_AXIS_PITCH, 0.0)
 
 

@@ -22,12 +22,12 @@ func _physics_process(_delta: float) -> bool:
 	_frames += 1
 	if _frames == 40:
 		_grab(0)
-		_key(KEY_J, true)
-		_key(KEY_K, true)
+		_key(KEY_LEFT, true)
+		_key(KEY_DOWN, true)
 	elif _frames == 100:
 		_grab(1)
-		_key(KEY_J, false)
-		_key(KEY_K, false)
+		_key(KEY_LEFT, false)
+		_key(KEY_DOWN, false)
 		quit()
 	return false
 

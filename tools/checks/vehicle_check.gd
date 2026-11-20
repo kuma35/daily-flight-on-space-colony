@@ -54,10 +54,12 @@ func _physics_process(_delta: float) -> bool:
 				_vehicle.velocity.length(), _cp.felt_gravity(pos, _vehicle.velocity)])
 
 		145:
-			print("\n-- 空中での降車を拒否するか --")
-			print("  can_dismount() = %s (期待 false)" % _vehicle.can_dismount())
+			print("\n-- 空中でも降りられるか(2026-11-21 から制限なし) --")
+			print("  can_dismount() = %s (期待 false。着陸していない)" % _vehicle.can_dismount())
 			_scene._toggle_ride()
-			print("  G を押しても riding=%s (期待 true)" % _scene.riding)
+			print("  G を押すと riding=%s (期待 false。空中でも降りる)" % _scene.riding)
+			_scene._toggle_ride()
+			print("  もう一度 G で riding=%s (期待 true。離れていても乗れる)" % _scene.riding)
 			# JP: 着陸させてから降りる。
 			_vehicle.global_position = _cp.surface_position(0.0, 0.0, 0.0)
 			_vehicle.velocity = Vector3.ZERO

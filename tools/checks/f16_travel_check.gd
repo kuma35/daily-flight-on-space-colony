@@ -3,7 +3,7 @@ extends SceneTree
 ##
 ##   godot4 --headless --path . --script res://tools/checks/f16_travel_check.gd
 ##
-## 屋外へ出る → B で F-16 → E で屋外へ戻る → もう一度 B。場面の名前、重力ソース、
+## 屋外へ出る → B で F-16 → O で屋外へ戻る → もう一度 B。場面の名前、重力ソース、
 ## F-16 が開始の状態で飛んでいること、屋外でビークルに乗った状態で現れることを見る。
 
 ## 段階。各段階は、条件(場面の名前と、ルーターが暗転中でないこと)が揃うまで待つ。待つ上限(フレーム数)を超えたら NG。
@@ -48,12 +48,12 @@ func _process(_delta: float) -> bool:
 			_expect("カメラが現在のカメラ", current_scene.camera.current, true)
 			_expect("建物の判定のデータが場面に渡っている", (f.colliders as PackedFloat32Array).size() > 0, true)
 			_leave_pos = f.pos
-			_key(KEY_E)
+			_key(KEY_O)
 			_advance()
 		"to_f16_again":
 			if _name() != "Colony":
 				return false
-			_expect("E で屋外へ戻る", _name(), "Colony")
+			_expect("O で屋外へ戻る", _name(), "Colony")
 			_expect("屋外ではビークルに乗って現れる", current_scene.riding, true)
 			var vp: Vector3 = current_scene.vehicle.global_position
 			# JP: 初期位置(部屋の上空)ではなく、F-16 のいた位置(軸方向 数十 m 以内。高度は地面より上へ補正されうる)

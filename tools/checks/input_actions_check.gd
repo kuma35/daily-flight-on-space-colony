@@ -8,8 +8,7 @@ extends SceneTree
 ## 同じ物理キーを2つのアクションへ割り当てていないかも見る(意図せぬ衝突を防ぐ)。
 ## ただし、場面が別で同時に使わない組は許す(F-16 の武器とロボット・ビークルの上昇・ブースト。2026-11-06 ユーザー判断)。
 const SHARED_ACROSS_SCENES := [[&"fire_gun", &"ascend"], [&"fire_missile", &"boost"], [&"home_pick", &"home_confirm"],
-		[&"bldg_raise", &"home_floor_up"], [&"bldg_lower", &"home_floor_down"], [&"bldg_align", &"stick_left"], [&"bldg_reset", &"stick_pull"],
-		[&"course_pitch_up", &"throttle_up"], [&"course_pitch_down", &"throttle_down"]]   # コース作成モード(屋外)のピッチ = F-16 のスロットル(F-16 の場面)と場面が別
+		[&"bldg_raise", &"home_floor_up"], [&"bldg_lower", &"home_floor_down"], [&"move_forward", &"stick_push"], [&"move_back", &"stick_pull"], [&"turn_left", &"stick_left"], [&"turn_right", &"stick_right"]]   # F-16 の操縦桿 = 屋外の前進・旋回と同じ矢印キー(場面が別。2026-11-21)
 
 var _failed := 0
 
@@ -87,15 +86,15 @@ func _process(_delta: float) -> bool:
 	Input.flush_buffered_events()
 
 	# JP: 物理キーだけで登録したアクションは修飾キーを無視する(旧コードの physical_keycode 判定と同じ)。
-	# Ctrl+W でも look_down が押された扱いになる。意図した挙動なので、変わったら気づけるよう固定しておく。
-	var ctrl_w := InputEventKey.new()
-	ctrl_w.physical_keycode = KEY_W
-	ctrl_w.ctrl_pressed = true
-	ctrl_w.pressed = true
-	Input.parse_input_event(ctrl_w)
+	# Ctrl+X でも look_down が押された扱いになる。意図した挙動なので、変わったら気づけるよう固定しておく。
+	var ctrl_x := InputEventKey.new()
+	ctrl_x.physical_keycode = KEY_X
+	ctrl_x.ctrl_pressed = true
+	ctrl_x.pressed = true
+	Input.parse_input_event(ctrl_x)
 	Input.flush_buffered_events()
-	_expect("Ctrl+W でも look_down", actions.pressed(&"look_down"), true)
-	var released := ctrl_w.duplicate()
+	_expect("Ctrl+X でも look_down", actions.pressed(&"look_down"), true)
+	var released := ctrl_x.duplicate()
 	released.pressed = false
 	Input.parse_input_event(released)
 	Input.flush_buffered_events()
@@ -212,7 +211,7 @@ func _process(_delta: float) -> bool:
 	# メニューの OptionButton: 2 項目で、選ぶと UiState が変わる。表示の選択は UiState の値に合う
 	var menu = load("res://scenes/menu_ui.tscn").instantiate()
 	root.add_child(menu)
-	var option: OptionButton = menu.get_node("Panel/Margin/Items/HudUnitsRow/HudUnitsOption")
+	var option: OptionButton = menu.get_node("AircraftPanel/Margin/Items/F16Page/HudUnitsRow/HudUnitsOption")
 	_expect("単位の選択肢は 2 つ(kt・ft / km/h・m)", option.item_count, 2)
 	_expect("起動時の選択は UiState の値(0)", option.selected, 0)
 	option.item_selected.emit(1)

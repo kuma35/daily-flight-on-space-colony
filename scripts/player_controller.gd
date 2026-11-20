@@ -20,7 +20,7 @@ const MOUSE_SENSITIVITY := 0.003
 ## カメラの上下限界(度)。
 const PITCH_LIMIT_DEG := 80.0
 ## キーボードでの視点操作の速さ(度/秒)。
-## JP: W で見下ろし、S で仰ぎ見る(チルト)。A/D で首を振る(パン)。体は動かさない。
+## JP: X で見下ろし、E で仰ぎ見る(チルト)。S/D で首を振る(パン)。体は動かさない。
 ## マウスと同じことをキーでもできるようにしてある。メニューを開くと
 ## マウスカーソルが出てしまうので、キーだけで見回せると都合がよい。
 const LOOK_SPEED_DEG := 90.0
@@ -144,12 +144,12 @@ func _physics_process(delta: float) -> void:
 		_stop_on_collision()
 
 
-## W/S でチルト(W=見下ろす / S=仰ぎ見る)、A/D でパン(首を振る)。
+## X/E でチルト(X=見下ろす / E=仰ぎ見る)、S/D でパン(首を振る)。
 ## JP: 体は一切動かさない。カメラリグを回すだけなので、進む向きは正面のまま変わらない。
 ## マウスの見回しと同じ場所を回しているので、両方を混ぜて使える。
 func _process_look(delta: float) -> void:
 	var tilt := 0.0
-	# JP: W で見下ろし、S で見上げる。ユーザーの指定によりこの向きにしている。
+	# JP: X で見下ろし、E で見上げる。ユーザーの指定によりこの向きにしている。
 	if InputActions.pressed(&"look_down"):
 		tilt -= 1.0
 	if InputActions.pressed(&"look_up"):
@@ -160,7 +160,7 @@ func _process_look(delta: float) -> void:
 	if InputActions.pressed(&"look_right"):
 		pan -= 1.0
 	# JP: HAT(十字キーのボタン)は F-16 と同じ挙動: 倒した向きに左右・上下 90° を目標にして LOOK_RATE の速さで近づき、
-	# 中立に戻したら正面へ戻る。HAT を使っている間と戻るまでの間は、キー(A D S W)の連続回転は働かない。
+	# 中立に戻したら正面へ戻る。HAT を使っている間と戻るまでの間は、キー(E X S D)の連続回転は働かない。
 	var hat_x := InputActions.joy_axis(&"joy_look_left", &"joy_look_right")
 	var hat_y := InputActions.joy_axis(&"joy_look_down", &"joy_look_up")
 	if hat_x != 0.0 or hat_y != 0.0:

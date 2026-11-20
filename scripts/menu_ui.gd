@@ -9,27 +9,50 @@ extends CanvasLayer
 
 const AircraftVisual = preload("res://scripts/aircraft_visual.gd")
 
+## 枠の番号(`_panels()` の並び)と、機体の番号(機体の枠のトグルの並び)。
+const PANEL_MAIN := 0
+const PANEL_AIRCRAFT := 1
+const PANEL_EDIT := 2
+const VEHICLE_INDOOR := 0
+const VEHICLE_ROBOT := 1
+const VEHICLE_VEHICLE := 2
+const VEHICLE_F16 := 3
+
 @onready var hamburger: Button = $HamburgerButton
 @onready var panel: PanelContainer = $Panel
+@onready var aircraft_panel: PanelContainer = $AircraftPanel
+@onready var edit_panel: PanelContainer = $EditPanel
+@onready var aircraft_button: Button = $AircraftButton
+@onready var edit_button: Button = $EditButton
+@onready var aircraft_jump_button: Button = $Panel/Margin/Items/AircraftJumpButton
+@onready var edit_jump_button: Button = $Panel/Margin/Items/EditJumpButton
+@onready var vehicle_toggles: Array[Button] = [
+	$AircraftPanel/Margin/Items/Selector/IndoorToggle, $AircraftPanel/Margin/Items/Selector/RobotToggle,
+	$AircraftPanel/Margin/Items/Selector/VehicleToggle, $AircraftPanel/Margin/Items/Selector/F16Toggle]
+@onready var page_note: Label = $AircraftPanel/Margin/Items/PageNote
+@onready var indoor_page: VBoxContainer = $AircraftPanel/Margin/Items/IndoorPage
+@onready var gravity_option: OptionButton = $AircraftPanel/Margin/Items/IndoorPage/GravityRow/GravityOption
+@onready var f16_page: VBoxContainer = $AircraftPanel/Margin/Items/F16Page
+@onready var edit_note: Label = $EditPanel/Margin/Items/EditNote
 @onready var help_check: CheckBox = $Panel/Margin/Items/HelpCheck
 @onready var message_check: CheckBox = $Panel/Margin/Items/MessageCheck
 @onready var lights_check: CheckBox = $Panel/Margin/Items/LightsCheck
 @onready var detail_check: CheckBox = $Panel/Margin/Items/DetailCheck
-@onready var game_mode_option: OptionButton = $Panel/Margin/Items/GameModeRow/GameModeOption
-@onready var aircraft_row: HBoxContainer = $Panel/Margin/Items/AircraftRow
-@onready var aircraft_option: OptionButton = $Panel/Margin/Items/AircraftRow/AircraftOption
-@onready var stick_feel_option: OptionButton = $Panel/Margin/Items/StickFeelRow/StickFeelOption
-@onready var hud_color_option: OptionButton = $Panel/Margin/Items/HudColorRow/HudColorOption
-@onready var hud_units_option: OptionButton = $Panel/Margin/Items/HudUnitsRow/HudUnitsOption
-@onready var airbrake_spin: SpinBox = $Panel/Margin/Items/AirbrakeRow/AirbrakeSpin
-@onready var target_spin: SpinBox = $Panel/Margin/Items/TargetRow/TargetSpin
+@onready var game_mode_option: OptionButton = $AircraftPanel/Margin/Items/F16Page/GameModeRow/GameModeOption
+@onready var aircraft_row: HBoxContainer = $AircraftPanel/Margin/Items/F16Page/AircraftRow
+@onready var aircraft_option: OptionButton = $AircraftPanel/Margin/Items/F16Page/AircraftRow/AircraftOption
+@onready var stick_feel_option: OptionButton = $AircraftPanel/Margin/Items/F16Page/StickFeelRow/StickFeelOption
+@onready var hud_color_option: OptionButton = $AircraftPanel/Margin/Items/F16Page/HudColorRow/HudColorOption
+@onready var hud_units_option: OptionButton = $AircraftPanel/Margin/Items/F16Page/HudUnitsRow/HudUnitsOption
+@onready var airbrake_spin: SpinBox = $AircraftPanel/Margin/Items/F16Page/AirbrakeRow/AirbrakeSpin
+@onready var target_spin: SpinBox = $AircraftPanel/Margin/Items/F16Page/TargetRow/TargetSpin
 @onready var credits_button: Button = $Panel/Margin/Items/CreditsButton
-@onready var home_select_button: Button = $Panel/Margin/Items/HomeSelectButton
-@onready var home_reset_button: Button = $Panel/Margin/Items/HomeResetButton
-@onready var hide_select_button: Button = $Panel/Margin/Items/HideSelectButton
-@onready var hide_reset_button: Button = $Panel/Margin/Items/HideResetButton
-@onready var course_make_button: Button = $Panel/Margin/Items/CourseMakeButton
-@onready var course_clear_button: Button = $Panel/Margin/Items/CourseClearButton
+@onready var home_select_button: Button = $EditPanel/Margin/Items/HomeSelectButton
+@onready var home_reset_button: Button = $EditPanel/Margin/Items/HomeResetButton
+@onready var hide_select_button: Button = $EditPanel/Margin/Items/HideSelectButton
+@onready var hide_reset_button: Button = $EditPanel/Margin/Items/HideResetButton
+@onready var course_make_button: Button = $EditPanel/Margin/Items/CourseMakeButton
+@onready var course_clear_button: Button = $EditPanel/Margin/Items/CourseClearButton
 @onready var reset_button: Button = $Panel/Margin/Items/ResetButton
 @onready var quit_button: Button = $Panel/Margin/Items/QuitButton
 
@@ -56,6 +79,13 @@ func _ready() -> void:
 	target_spin.tooltip_text = "標的を次へ送るボタン(キー R と同じ)。Cyborg V.1 の既定は 2(刻印3)。0 はガン、1 はミサイルのボタンと重なる(重なると、撃つたびに標的も変わる)"
 	target_spin.value_changed.connect(func(v: float) -> void: UiState.set_target_button(int(v)))
 	credits_button.pressed.connect(_on_credits)
+	aircraft_button.pressed.connect(func() -> void: _toggle_panel(PANEL_AIRCRAFT))
+	edit_button.pressed.connect(func() -> void: _toggle_panel(PANEL_EDIT))
+	aircraft_jump_button.pressed.connect(func() -> void: _show_panel(PANEL_AIRCRAFT))
+	edit_jump_button.pressed.connect(func() -> void: _show_panel(PANEL_EDIT))
+	gravity_option.item_selected.connect(func(i: int) -> void: GravityState.set_mode(i as GravityState.GravityMode))
+	for i in vehicle_toggles.size():
+		vehicle_toggles[i].pressed.connect(_on_vehicle_toggle.bind(i))
 	reset_button.pressed.connect(_on_reset)
 	hide_select_button.pressed.connect(_on_hide_select)
 	hide_reset_button.pressed.connect(_on_hide_reset)
@@ -66,8 +96,8 @@ func _ready() -> void:
 	quit_button.pressed.connect(_on_quit)
 	UiState.changed.connect(_apply)
 
-	help_check.button_pressed = UiState.help_visible
-	message_check.button_pressed = UiState.messages_visible
+	help_check.set_pressed_no_signal(UiState.help_visible)
+	message_check.set_pressed_no_signal(UiState.messages_visible)
 	lights_check.set_pressed_no_signal(UiState.building_lights)
 	detail_check.set_pressed_no_signal(UiState.building_detail)
 	game_mode_option.select(UiState.game_mode)
@@ -81,38 +111,166 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	# JP: Esc はメニューを閉じる。開いていなければ各コントローラのマウス解放に流す。
-	if event.is_action_pressed(&"menu_escape") and panel.visible:
-		_set_open(false)
+	# JP: Esc は開いているメニューを閉じる。開いていなければ各コントローラのマウス解放に流す。
+	# F1 = メニュー、F2 = 機体選択・機体の設定、F3 = エディット(開いていれば閉じる。別のを開いていれば切り替える)。
+	if event.is_action_pressed(&"menu_escape") and _open_index() >= 0:
+		_show_panel(-1)
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed(&"menu_main"):
+		_toggle_panel(PANEL_MAIN)
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed(&"menu_aircraft"):
+		_toggle_panel(PANEL_AIRCRAFT)
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed(&"menu_edit"):
+		_toggle_panel(PANEL_EDIT)
 		get_viewport().set_input_as_handled()
 
 
+## 開いている枠の番号(PANEL_*)。どれも開いていなければ -1。
+func _open_index() -> int:
+	for i in _panels().size():
+		if _panels()[i].visible:
+			return i
+	return -1
+
+
+func _panels() -> Array[PanelContainer]:
+	return [panel, aircraft_panel, edit_panel]
+
+
 func _toggle() -> void:
-	if credits != null and credits.visible:        # クレジットを開いている間は、☰ で状態を変えない
+	_toggle_panel(PANEL_MAIN)
+
+
+## 指定の枠を開く(開いていれば閉じる)。クレジットを開いている間は、状態を変えない。
+func _toggle_panel(index: int) -> void:
+	if credits != null and credits.visible:
 		return
-	_set_open(not panel.visible)
+	_show_panel(-1 if _open_index() == index else index)
 
 
+## 全部閉じる(false)か、メインの枠を開く(true)。
 func _set_open(open: bool) -> void:
-	panel.visible = open
-	if open:
-		# JP: ホームの選択は、屋内・屋外の場面だけ(F-16 の場面は、対応するメソッドが無いので隠す)
-		var scene := get_tree().current_scene
-		var has_home: bool = scene != null and scene.has_method("toggle_home_select")
-		home_select_button.visible = has_home
-		home_reset_button.visible = has_home
-		var has_view: bool = scene != null and scene.has_method("toggle_third_person")                # 自機の外観は、F-16 の場面だけ
-		aircraft_row.visible = has_view
-		if has_view:
-			_fill_aircraft_options()
-		var has_hide: bool = scene != null and scene.has_method("toggle_hide_select")
-		hide_select_button.visible = has_hide
-		hide_reset_button.visible = has_hide
-		var has_course: bool = scene != null and scene.has_method("toggle_course_make")           # コース作成は、屋外の場面だけ
-		course_make_button.visible = has_course
-		course_clear_button.visible = has_course
-	UiState.set_menu_open(open)
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED
+	_show_panel(PANEL_MAIN if open else -1)
+
+
+## index の枠だけを開く(-1 で全部閉じる)。開いている間はマウスを出し、ゲーム側の操作を止める。
+func _show_panel(index: int) -> void:
+	var panels := _panels()
+	for i in panels.size():
+		panels[i].visible = (i == index)
+	if index == PANEL_AIRCRAFT:
+		_refresh_aircraft_panel()
+	elif index == PANEL_EDIT:
+		_refresh_edit_panel()
+	UiState.set_menu_open(index >= 0)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if index >= 0 else Input.MOUSE_MODE_CAPTURED
+
+
+## いまの場面の機体の番号(VEHICLE_*)。屋内 = 0、屋外 = ロボット 1 / ビークル 2、F-16 = 3。
+func _current_vehicle() -> int:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return VEHICLE_INDOOR
+	if scene.has_method("toggle_third_person"):
+		return VEHICLE_F16
+	if scene.has_method("toggle_hide_select"):
+		return VEHICLE_VEHICLE if bool(scene.get("riding")) else VEHICLE_ROBOT
+	return VEHICLE_INDOOR
+
+
+## 機体の枠を開くとき: 選択を、いまの機体に合わせ、その機体の項目を出す。
+## JP: トグルは、機体の切り替えそのもの(`_on_vehicle_toggle`)。ここでは、いまの機体を選んだ状態にするだけ。
+func _refresh_aircraft_panel() -> void:
+	_select_vehicle(_current_vehicle())
+	_fill_aircraft_options()
+
+
+## 機体のトグルを押した: いまの機体と違えば、その機体へ切り替える(場面の読み込みが入ることがある)。
+func _on_vehicle_toggle(index: int) -> void:
+	var current := _current_vehicle()
+	# JP: 一時停止中(P)は切り替えない(新しい場面が一時停止のまま始まるため。O・B も一時停止中は効かない)
+	if index == current or SceneRouter.busy or get_tree().paused:
+		_select_vehicle(current)
+		return
+	_show_panel(-1)
+	# JP: ホームの試行中(屋内)に切り替えたら、試行は取り消す(仮のホームを残さない)
+	if SceneRouter.previewing:
+		SceneRouter.cancel_preview()
+		SceneRouter.home_select_return = {}
+	_switch_vehicle(current, index)
+
+
+## 機体 from から to へ切り替える。位置は、いまいる場所を引き継ぐ(屋内からは、屋外の出現位置)。
+## JP: ロボット ⇔ ビークルは G と同じ(制限なし。空中でも降り、遠くてもビークルのいる所で乗る)。
+func _switch_vehicle(from: int, to: int) -> void:
+	var scene := get_tree().current_scene
+	if scene == null:
+		return
+	var outdoor := from == VEHICLE_ROBOT or from == VEHICLE_VEHICLE
+	match to:
+		VEHICLE_INDOOR:
+			SceneRouter.go_indoor()
+		VEHICLE_F16:
+			if outdoor:
+				scene.board_f16()
+			else:
+				SceneRouter.go_f16()                      # 屋内から: 飛行の場面の既定の出発
+		VEHICLE_ROBOT:
+			if outdoor:
+				scene.request_riding(false)
+			elif from == VEHICLE_F16:
+				scene.leave_to_outdoor(true)
+			else:
+				SceneRouter.go_outdoor_robot_at(SceneRouter.outdoor_spawn_transform().origin, Vector3.RIGHT)
+		VEHICLE_VEHICLE:
+			if outdoor:
+				scene.request_riding(true)
+			elif from == VEHICLE_F16:
+				scene.leave_to_outdoor(false)
+			else:
+				SceneRouter.go_outdoor()
+
+
+func _select_vehicle(index: int) -> void:
+	for i in vehicle_toggles.size():
+		vehicle_toggles[i].set_pressed_no_signal(i == index)
+	var f16 := index == VEHICLE_F16
+	f16_page.visible = f16
+	var indoor := index == VEHICLE_INDOOR
+	indoor_page.visible = indoor
+	if indoor:
+		gravity_option.select(GravityState.current_mode)
+	page_note.visible = not f16 and not indoor
+	# JP: ロボットとビークルは、トグルは別だが出す項目は共通(屋外の項目)。いまは、どちらも項目が無い
+	page_note.text = "屋外(ロボット・ビークル共通)の設定項目は、まだ無い。"
+
+
+## エディットは、屋外のビークルに乗っているときだけ使える。それ以外では項目を薄くして、案内を出す。
+func _edit_allowed() -> bool:
+	return _current_vehicle() == VEHICLE_VEHICLE
+
+
+func _refresh_edit_panel() -> void:
+	var allowed := _edit_allowed()
+	for button in _edit_buttons():
+		button.modulate = Color.WHITE if allowed else Color(1, 1, 1, 0.4)
+	edit_note.visible = not allowed
+	edit_note.text = "エディットは、屋外のビークルに乗っているときに使う。部屋・F-16 からは O で屋外へ、ロボットなら G でビークルに乗ってから開く。"
+
+
+func _edit_buttons() -> Array[Button]:
+	return [home_select_button, home_reset_button, hide_select_button, hide_reset_button,
+		course_make_button, course_clear_button]
+
+
+## エディットの項目を押したとき、使えない場面なら案内を出して false(何もしない)。
+func _edit_gate() -> bool:
+	if _edit_allowed():
+		return true
+	_refresh_edit_panel()
+	return false
 
 
 ## 自機の外観の選択肢を、いまの `user://models/` の中身で作り直す(開くたび。フォルダを足した・消したのが反映される)。
@@ -156,6 +314,8 @@ func _on_reset() -> void:
 
 ## ホームの選択モードを入れる・終える(場面に任せる)。
 func _on_home_select() -> void:
+	if not _edit_gate():
+		return
 	_set_open(false)
 	var scene := get_tree().current_scene
 	if scene != null and scene.has_method("toggle_home_select"):
@@ -164,6 +324,8 @@ func _on_home_select() -> void:
 
 ## 建物の表示・非表示の選択モードを入れる・終える(屋外の場面)。
 func _on_hide_select() -> void:
+	if not _edit_gate():
+		return
 	_set_open(false)
 	var scene := get_tree().current_scene
 	if scene != null and scene.has_method("toggle_hide_select"):
@@ -172,6 +334,8 @@ func _on_hide_select() -> void:
 
 ## コース作成モードを入れる・終える(屋外の場面)。
 func _on_course_make() -> void:
+	if not _edit_gate():
+		return
 	_set_open(false)
 	var scene := get_tree().current_scene
 	if scene != null and scene.has_method("toggle_course_make"):
@@ -180,6 +344,8 @@ func _on_course_make() -> void:
 
 ## いまいるセクタのコースを消す(確認のため、5 秒以内に 2 回押す。場面に任せる)。メニューは開いたままにして、2 回目を押せるようにする。
 func _on_course_clear() -> void:
+	if not _edit_gate():
+		return
 	var scene := get_tree().current_scene
 	if scene != null and scene.has_method("reset_course"):
 		scene.reset_course()
@@ -187,6 +353,8 @@ func _on_course_clear() -> void:
 
 ## 非表示の建物を、全て表示に戻す。
 func _on_hide_reset() -> void:
+	if not _edit_gate():
+		return
 	_set_open(false)
 	var scene := get_tree().current_scene
 	if scene != null and scene.has_method("reset_hidden"):
@@ -195,6 +363,8 @@ func _on_hide_reset() -> void:
 
 ## ホームを、起動時に読んだ設定へ戻す(`home.cfg` も書き戻す)。
 func _on_home_reset() -> void:
+	if not _edit_gate():
+		return
 	_set_open(false)
 	var scene := get_tree().current_scene
 	if scene != null and scene.has_method("reset_home"):

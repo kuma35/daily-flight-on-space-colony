@@ -15,7 +15,7 @@ const TARGET_MS := 1000.0 / 24.0
 ## 場面: [名前, 開始の高度, 軸方向, 押しているキー]
 const CASES := [
 	["水平飛行(高度 200 m)", 200.0, 0.0, []],
-	["引ききってロール(機動中)", 600.0, 0.0, [KEY_K, KEY_L]],
+	["引ききってロール(機動中)", 600.0, 0.0, [KEY_DOWN, KEY_RIGHT]],
 	["住宅地の低空(高度 25 m)", 25.0, 400.0, []],
 ]
 
@@ -65,8 +65,8 @@ func _process(_delta: float) -> bool:
 ## 物理 1 ステップ(制御則 + 運動 + 衝突)の CPU 時間(µs)。機動中の状態で測る。
 func _measure_step() -> float:
 	_place(600.0, 0.0)
-	_key(KEY_K, true)
-	_key(KEY_L, true)
+	_key(KEY_DOWN, true)
+	_key(KEY_RIGHT, true)
 	for k in 60:
 		_scene._physics_process(1.0 / 60.0)
 	var t0 := Time.get_ticks_usec()
@@ -74,8 +74,8 @@ func _measure_step() -> float:
 	for k in steps:
 		_scene._physics_process(1.0 / 60.0)
 	var us := (Time.get_ticks_usec() - t0) / float(steps)
-	_key(KEY_K, false)
-	_key(KEY_L, false)
+	_key(KEY_DOWN, false)
+	_key(KEY_RIGHT, false)
 	return us
 
 

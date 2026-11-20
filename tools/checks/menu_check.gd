@@ -7,6 +7,7 @@ var _router
 var _ui
 var _cp
 var _frames := 0
+var _ng := 0
 var _body_basis: Basis
 var _body_pos: Vector3
 
@@ -15,6 +16,9 @@ func _initialize() -> void:
 	_router = root.get_node("SceneRouter")
 	_ui = root.get_node("UiState")
 	_cp = root.get_node("ColonyPhysics")
+	_ui.cfg_path = "user://menu_check_main_ui.cfg"          # 利用者の ui.cfg を書き換えない
+	_ui.help_visible = true                                 # 本物の ui.cfg(起動時に読んだ値)に左右されない
+	_ui.messages_visible = true
 	change_scene_to_file("res://scenes/main.tscn")
 
 
@@ -47,7 +51,24 @@ func _physics_process(_delta: float) -> bool:
 			_press(KEY_UP, false)
 		350:
 			_check_persistence()
-			quit()
+		360:
+			_check_panels()
+			print("\n-- 機体のトグルで切り替える(屋外のビークル → F-16) --")
+			_menu()._on_vehicle_toggle(3)
+		700:
+			var scene_name: String = current_scene.name if current_scene != null else "(なし)"
+			_expect("ビークル → F-16 に切り替わる(場面 %s)" % scene_name, _menu()._current_vehicle() == 3 and _ui.accepts_input())
+			print("  F-16 → ロボット(屋外へ): 要求")
+			_menu()._on_vehicle_toggle(1)
+		1100:
+			_expect("F-16 → ロボットに切り替わる", _menu()._current_vehicle() == 1 and _ui.accepts_input())
+			print("  ロボット → ビークルへ(G と同じ): 要求")
+			_menu()._on_vehicle_toggle(2)
+		1130:
+			_expect("ロボット → ビークルに切り替わる", _menu()._current_vehicle() == 2)
+			DirAccess.remove_absolute(ProjectSettings.globalize_path("user://menu_check_main_ui.cfg"))
+			print("\nメニューのチェック: %s" % ("OK" if _ng == 0 else "NG %d 件" % _ng))
+			quit(_ng)
 	return false
 
 
@@ -88,17 +109,17 @@ func _check_look_indoor_start() -> void:
 	var player: CharacterBody3D = current_scene.get_node("Player")
 	_body_basis = player.global_transform.basis
 	_body_pos = player.global_position
-	_press(KEY_W, true)
-	_press(KEY_A, true)
+	_press(KEY_X, true)
+	_press(KEY_S, true)
 
 
 func _check_look_indoor_end() -> void:
 	var player: CharacterBody3D = current_scene.get_node("Player")
-	_press(KEY_W, false)
-	_press(KEY_A, false)
+	_press(KEY_X, false)
+	_press(KEY_S, false)
 	var moved: float = player.global_position.distance_to(_body_pos)
 	var turned := rad_to_deg(player.global_transform.basis.z.angle_to(_body_basis.z))
-	print("  W と A を1秒 → チルト %+.1f度(正=見上げ)  パン %+.1f度(正=左)" % [
+	print("  X と S を1秒 → チルト %+.1f度(正=見上げ)  パン %+.1f度(正=左)" % [
 		rad_to_deg(player.pitch_pivot.rotation.x), rad_to_deg(player.camera_rig.rotation.y)])
 	print("  その間の体の移動 %.4f m / 体の回転 %.4f 度 (どちらも 0 が期待)" % [moved, turned])
 	player.center_view()
@@ -136,3 +157,31 @@ func _press(key: Key, pressed: bool) -> void:
 	event.keycode = key
 	event.pressed = pressed
 	Input.parse_input_event(event)
+
+
+## 3 つの枠(F1 メニュー・F2 機体・F3 エディット)の切り替えと、エディットの可否(ビークルに乗っているときだけ)。
+func _check_panels() -> void:
+	print("\n-- 枠の切り替え・エディットの可否 --")
+	var menu := _menu()
+	menu._show_panel(1)
+	_expect("F2 相当: 機体の枠だけが開き、メニュー中になる", menu.aircraft_panel.visible and not menu.panel.visible and not menu.edit_panel.visible and not _ui.accepts_input())
+	menu._toggle_panel(2)
+	_expect("F3 相当で、エディットの枠へ切り替わる", not menu.aircraft_panel.visible and menu.edit_panel.visible)
+	menu._toggle_panel(2)
+	_expect("もう一度 F3 で閉じる(メニュー中でなくなる)", not menu.edit_panel.visible and menu._open_index() == -1 and _ui.accepts_input())
+	var scene: Node = current_scene
+	_expect("屋外・ビークル搭乗中: 機体 = ビークル、エディット可", menu._current_vehicle() == 2 and menu._edit_allowed())
+	scene._set_riding(false)
+	_expect("ロボットに降りた: 機体 = ロボット、エディット不可", menu._current_vehicle() == 1 and not menu._edit_allowed())
+	menu._show_panel(2)
+	_expect("エディットを開くと、案内が出る", menu.edit_note.visible)
+	menu._on_hide_select()
+	_expect("ロボットで「建物の表示・非表示を選ぶ」を押しても、枠は開いたまま(モードに入らない)", menu.edit_panel.visible)
+	scene._set_riding(true)
+	menu._show_panel(-1)
+
+
+func _expect(label: String, cond: bool) -> void:
+	if not cond:
+		_ng += 1
+	print("  %s %s" % ["OK" if cond else "NG", label])

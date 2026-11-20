@@ -5,11 +5,11 @@ extends Node
 ## 高さ・向きの既定は、**置く瞬間のビークル(か、ロボット)の高度と向き**:
 ##   高さ(agl。その地点の地面からの高さ)= ビークルの床からの高度 − 狙った地点の地面の高さ(`COURSE_MIN_AGL` = 15 m 未満は 15 m)、
 ##   方位 = いま見ている向き(カメラの前方を、その地点の水平面へ射影した方位。0 = +x、90 = スピンワード)、ピッチ = 0。
-## 置く前に、M / N(高さ。10 m。押し続けると繰り返す)・U / O(方位。15°)・PageUp / PageDown(ピッチ。5°。リングのみ)で、既定からずらせる(置いたら 0 に戻る)。
-## Tab で リング → バルーン → 選択・編集 の順に切り替える。K で、このモードで最後に置いた 1 つを取り消す。Q か E でやめる。置く・取り消すたびに、`course.json` を書く(下)。
+## 置く前に、M / N(高さ。10 m。押し続けると繰り返す)・U / I(方位。15°)・PageUp / PageDown(ピッチ。5°。リングのみ)で、既定からずらせる(置いたら 0 に戻る)。
+## Tab で リング → バルーン → 選択・編集 の順に切り替える。K で、このモードで最後に置いた 1 つを取り消す。Q か O でやめる。置く・取り消すたびに、`course.json` を書く(下)。
 ##
 ## 選択・編集(ユーザー要望 2026-11-19): 飛んでいる最中に、高さ・向きまで決めながら狙うのは難しいので、**置いたあとで直す**。Tab で「選択・編集」にして、リング・バルーンの印を狙い、
-## 右クリック(か Enter)で選ぶ(もう一度で解除)。選んだものを、M / N(高さ。10 m)・U / O(方位。15°)・PageUp / PageDown(ピッチ。5°。リングのみ)で直す(押すたびに保存)。
+## 右クリック(か Enter)で選ぶ(もう一度で解除)。選んだものを、M / N(高さ。10 m)・U / I(方位。15°)・PageUp / PageDown(ピッチ。5°。リングのみ)で直す(押すたびに保存)。
 ## K = 選んだものを削除。狙っている印は黄、選んだ印は赤で囲み、選んだリングには、くぐる向きの矢印が出る。
 ##
 ## ファイル: 狙った地点のセクタの都市の `course.json`(形は `tools/plateau/course_editor.py` と同じ。角度 = セクタの中心から、軸方向、agl)。
@@ -332,7 +332,7 @@ func set_active(on: bool) -> void:
 		_update_hit()
 		_show_info()
 		if _guide != null:
-			_guide.show_line("コース作成: 照準を地面に合わせて、右クリック(か Enter)で置く。高さ・向きの既定は、いまのビークルの高度・向き。Tab = リング → バルーン → 選択・編集(置いたものを選んで、高さ・向きを直す)、M / N = 高さ、U / O = 方位、PageUp / PageDown = ピッチ、K = 取り消す(選択・編集では削除)、Q か E でやめる。")
+			_guide.show_line("コース作成: 照準を地面に合わせて、右クリック(か Enter)で置く。高さ・向きの既定は、いまのビークルの高度・向き。Tab = リング → バルーン → 選択・編集(置いたものを選んで、高さ・向きを直す)、M / N = 高さ、U / I = 方位、PageUp / PageDown = ピッチ、K = 取り消す(選択・編集では削除)、Q か O でやめる。")
 
 
 ## 枠(ゲームが読む所)の各地形の course.json を読む。無ければ空のコース。
@@ -664,14 +664,14 @@ func _show_info() -> void:
 	counts = "リング %d・バルーン %d" % [total_r, total_b]
 	var title := "コース作成【%s】  (%s)" % [{KIND_RING: "リング", KIND_BALLOON: "バルーン", KIND_EDIT: "選択・編集"}[kind], counts]
 	if kind == KIND_EDIT:
-		_label.text = title + "\n" + _edit_info() + "\n右クリック(か Enter)= 選ぶ・解除 / M・N = 高さ / U・O = 方位 / PgUp・PgDn = ピッチ / K = 削除 / Tab = 次のモード\n【終了は E】(Q でも可)"
+		_label.text = title + "\n" + _edit_info() + "\n右クリック(か Enter)= 選ぶ・解除 / M・N = 高さ / U・I = 方位 / PgUp・PgDn = ピッチ / K = 削除 / Tab = 次のモード\n【終了は O】(Q でも可)"
 		return
 	if _hit.is_empty():
-		_label.text = title + "\n地面を狙っていない(照準を地面へ)\n【終了は E】(Q でも可)"
+		_label.text = title + "\n地面を狙っていない(照準を地面へ)\n【終了は O】(Q でも可)"
 		return
 	var f = _hit["field"]
 	if f == null:
-		_label.text = title + "\nこのセクタには地形が無いので、置けない(陸のセクタの地面を狙う)\n【終了は E】(Q でも可)"
+		_label.text = title + "\nこのセクタには地形が無いので、置けない(陸のセクタの地面を狙う)\n【終了は O】(Q でも可)"
 		return
 	var v := _preview_values()
 	var rel: float = f.relative_deg(float(_hit["angle"]))
@@ -681,7 +681,7 @@ func _show_info() -> void:
 		line += "  方位 %.0f°  ピッチ %+.0f°  (%d 個目)" % [float(v["heading"]), float(v["pitch"]), _data[f.dir]["rings"].size() + 1]
 	else:
 		line += "  (%d 個目)" % [_data[f.dir]["balloons"].size() + 1]
-	_label.text = title + "\n" + line + "\n右クリック(か Enter)で置く / Tab = 種類 / M・N = 高さ / U・O = 方位 / PgUp・PgDn = ピッチ / K = 取消\n【終了は E】(Q でも可)"
+	_label.text = title + "\n" + line + "\n右クリック(か Enter)で置く / Tab = 種類 / M・N = 高さ / U・I = 方位 / PgUp・PgDn = ピッチ / K = 取消\n【終了は O】(Q でも可)"
 
 
 ## 選択・編集の情報(選んだ印の値と、狙っている印)。

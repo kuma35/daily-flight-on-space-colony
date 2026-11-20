@@ -31,16 +31,16 @@ func _physics_process(_delta: float) -> bool:
 		_scene.hud_layer.visible = false
 	elif _frames == 40:
 		_grab(0)
-		_key(KEY_K, true)       # 引く(水平尾翼 TE 上げ)
-		_key(KEY_L, true)       # 右ロール(右エルロン TE 上げ、左 TE 下げ)
+		_key(KEY_DOWN, true)       # 引く(水平尾翼 TE 上げ)
+		_key(KEY_RIGHT, true)       # 右ロール(右エルロン TE 上げ、左 TE 下げ)
 	elif _frames == 70:
 		_grab(1)
-		_key(KEY_K, false)
-		_key(KEY_L, false)
-		_key(KEY_Z, true)       # 左ペダル(ラダーの後縁が左へ)
+		_key(KEY_DOWN, false)
+		_key(KEY_RIGHT, false)
+		_key(KEY_COMMA, true)       # 左ペダル(ラダーの後縁が左へ)
 	elif _frames == 90:
 		_grab(2)
-		_key(KEY_Z, false)
+		_key(KEY_COMMA, false)
 		_key(KEY_SPACE, true)   # ガン(曳光弾が砲口から出る)
 	elif _frames == 110:
 		_grab(3)

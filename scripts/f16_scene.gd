@@ -78,7 +78,7 @@ const EXPLOSION_RADIUS := 30.0
 const SMOKE_WIDTH_HEAD := 0.5
 const SMOKE_WIDTH_TAIL := 1.6
 ## 敵機の当たり判定の半径(m。機体の全長の約半分)。被弾のフラッシュの強さ(1 回のダメージに比例。小さい連続の被弾でも赤くなる)。
-## 追尾視点(三人称)のカメラの位置(機体の後方・上。m)。見回し(A D S W)は、機体のまわりを回る。
+## 追尾視点(三人称)のカメラの位置(機体の後方・上。m)。見回し(E X S D)は、機体のまわりを回る。
 const CHASE_BACK := 26.0
 const CHASE_UP := 5.0
 const ENEMY_RADIUS := 8.0
@@ -139,7 +139,7 @@ var _blackout := 0                    # 0 なし、1 暗くしている、2 明�
 var _key_pitch := 0.0
 var _key_roll := 0.0
 var _key_pedal := 0.0
-## スロットルのレバー(ジョイスティックの絶対位置)を使っているか。基準の位置から動かすと true、PageUp / PageDown を押すと false
+## スロットルのレバー(ジョイスティックの絶対位置)を使っているか。基準の位置から動かすと true、[ ] を押すと false
 var _joy_throttle_active := false
 var _joy_throttle_base := 0.0         # 基準のレバー位置(場面に入ったとき、キーで動かしたとき)。ここから動いたら、レバーを使う
 # 描画の補間用: 直前と現在の物理ステップの位置・姿勢。物理は 1/60 s 固定で、描画の周期とは合わないので、間を補う
@@ -174,9 +174,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not UiState.accepts_input():
 		return
 	if event.is_action_pressed(&"enter_exit"):
-		if not SceneRouter.busy:
-			# JP: 初期位置へ戻さず、F-16 のいた位置(機首の向き)でビークルに乗り換える
-			SceneRouter.go_outdoor_at(flight.pos, flight.to_world(Vector3.RIGHT, flight.basis))
+		leave_to_outdoor(false)
 	elif event.is_action_pressed(&"toggle_view"):
 		toggle_third_person()
 	elif event.is_action_pressed(&"toggle_hud"):
@@ -191,6 +189,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	elif event is InputEventMouseButton and event.pressed:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
+
+## F-16 から屋外へ出る(O キー・メニューの機体選択)。初期位置へ戻さず、F-16 のいた位置(機首の向き)に、ビークル(as_robot なら、ロボット)で出る。
+func leave_to_outdoor(as_robot: bool) -> void:
+	if SceneRouter.busy:
+		return
+	var forward: Vector3 = flight.to_world(Vector3.RIGHT, flight.basis)
+	if as_robot:
+		SceneRouter.go_outdoor_robot_at(flight.pos, forward)
+	else:
+		SceneRouter.go_outdoor_at(flight.pos, forward)
 
 
 ## 開発用の開始位置を使うか。検査は、false にして(add_child の前に)、利用者の dev.cfg に左右されないようにする。
@@ -367,7 +376,7 @@ func _lever() -> float:
 	return InputActions.joy_axis(&"joy_slider_up", &"joy_slider_down")
 
 
-## スロットル。キー(PageUp / PageDown)は、押している間だけ動かす。ジョイスティックのレバーは、動かしたら、その位置をそのまま使う。
+## スロットル。キー([ ])は、押している間だけ動かす。ジョイスティックのレバーは、動かしたら、その位置をそのまま使う。
 ## JP: レバーは絶対位置の軸。接続しただけでは位置が分からない(最初は 0 を報告する機種がある)ので、基準の位置から
 ## LEVER_MOVED 以上動くまでは使わない。基準は、場面に入ったとき(reset_to_start)と、キーで動かしたときの位置。
 ## 1 ステップごとの差でなく、基準からの差で見るので、ゆっくり動かしても効く。
@@ -394,7 +403,7 @@ func _process(delta: float) -> void:
 	_update_missile_visual()
 
 
-## 見回し。HAT(十字キーのボタン)とキー(A D S W)の入力を、視線の目標の角度にして、LOOK_RATE の速さで近づける。離すと正面に戻る。
+## 見回し。HAT(十字キーのボタン)とキー(E X S D)の入力を、視線の目標の角度にして、LOOK_RATE の速さで近づける。離すと正面に戻る。
 ## JP: 右が +、上が + の入力を、視線では 左が +(Basis の Y 軸まわりの正)にするので、符号を反転している。
 func _update_look(delta: float) -> void:
 	# JP: メニューを開いている間は、視線もその向きのまま止める(飛行の一時停止と同じ扱い)

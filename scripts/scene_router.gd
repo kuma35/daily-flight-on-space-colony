@@ -324,6 +324,17 @@ func go_outdoor_at(pos: Vector3, forward: Vector3) -> void:
 	_travel(OUTDOOR_SCENE, func(scene: Node) -> void: scene.spawn_in_vehicle(outdoor_transform_at(pos, forward)))
 
 
+## 屋外へ出る(機体選択でロボットを選んだとき): pos・forward の地面に、ロボットが立った状態で現れる。ビークルは、その横の地面に置かれる。
+func go_outdoor_robot_at(pos: Vector3, forward: Vector3) -> void:
+	_travel(OUTDOOR_SCENE, func(scene: Node) -> void:
+		var t := outdoor_transform_at(pos, forward)
+		var axial := t.origin.x
+		var angle := ColonyPhysics.angle_deg_at(t.origin)
+		var ground := ColonyPhysics.ground_height_at(ColonyPhysics.surface_position(angle, axial, 0.0))
+		var stand := ColonyPhysics.surface_transform(angle, axial, ground)
+		scene.spawn_robot(Transform3D(t.basis, stand.origin)))
+
+
 ## go_outdoor_at の出現の変換(検査のため分けてある)。
 func outdoor_transform_at(pos: Vector3, forward: Vector3) -> Transform3D:
 	var axial := clampf(pos.x, -ColonyPhysics.LENGTH * 0.5 + 1.0, ColonyPhysics.LENGTH * 0.5 - 1.0)

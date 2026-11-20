@@ -301,13 +301,13 @@ func _test_scene(ui) -> void:
 	# メニューの選択肢(F-16 の場面)
 	var menu = scene.get_node("MenuUI")
 	current_scene = scene                                  # メニューは、現在の場面(F-16)に toggle_third_person があるときだけ、この行を出す
-	menu._set_open(true)
-	_expect("メニューに「自機の外観」が出る", menu.aircraft_row.visible, true)
+	menu._show_panel(1)                                    # 機体の枠(F2)。F-16 の場面なので F-16 の項目が出る
+	_expect("機体の枠に「自機の外観」が出る", menu.aircraft_row.is_visible_in_tree(), true)
 	_expect("選択肢は 自作 + 2 機(norig・test)", menu.aircraft_option.item_count, 3)
 	_expect("選んでいる機体(test)が選ばれている", str(menu.aircraft_option.get_item_metadata(menu.aircraft_option.selected)), "test")
 	menu._on_aircraft_selected(1)                          # norig(名前順で 1 番目)
 	_expect("メニューで選ぶと UiState が変わる", ui.aircraft_visual, "norig")
-	menu._set_open(false)
+	menu._show_panel(-1)
 	current_scene = null
 	_expect("追尾視点のあいだは、すぐ作り直す", scene._own_visual_name, "norig")
 	_expect("rig.json の無いモデルは、舵面なし", scene._own_rig, null)

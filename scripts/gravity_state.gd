@@ -3,7 +3,7 @@ extends Node
 ##
 ## JP: 重力を「問い合わせ形式」で提供する Autoload シングルトン。
 ##
-## 屋内(FIXED)は Phase 1 からのデバッグ機能そのままで、キー入力で重力ベクトルを切り替える。
+## 屋内(FIXED)は Phase 1 からのデバッグ機能そのままで、メニューで重力ベクトルを切り替える。
 ## 屋外(COLONY)は場所ごとに重力の向きも強さも変わるので、定数では表せない。
 ## そこで利用側は gravity_vector を直接見るのではなく get_acceleration() / get_up() を
 ## 呼ぶようにし、屋内・屋外で同じコントローラが使えるようにしている(元プロジェクトの SPEC.md 8.5)。
@@ -25,17 +25,7 @@ var current_mode: GravityMode = GravityMode.NORMAL
 var gravity_vector: Vector3 = NORMAL_GRAVITY
 
 
-func _unhandled_input(event: InputEvent) -> void:
-	# JP: 重力切替は屋内のデバッグ機能。屋外では回転が重力を決めるので受け付けない。
-	if source != Source.FIXED or not UiState.accepts_input():
-		return
-	if event.is_action_pressed(&"gravity_normal"):
-		set_mode(GravityMode.NORMAL)
-	elif event.is_action_pressed(&"gravity_low"):
-		set_mode(GravityMode.LOW)
-	elif event.is_action_pressed(&"gravity_zero"):
-		set_mode(GravityMode.ZERO)
-
+## JP: 重力の切り替え(通常 / 低 / 無重力)は、キーを廃止し(2026-11-21)、✈ メニューの「室内」の項目(`menu_ui.gd`)から `set_mode` を呼ぶ。屋外では回転が重力を決める。
 
 ## 重力の供給元を切り替える。シーン遷移時に呼ぶ。
 func set_source(new_source: Source) -> void:
