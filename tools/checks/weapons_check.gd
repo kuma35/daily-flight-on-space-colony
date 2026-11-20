@@ -92,6 +92,28 @@ func _test_hit() -> void:
 	_expect("reset で標的も弾も戻る", [w.alive_count(), w.ammo], [2, Weapons.AMMO_MAX])
 
 
+## 三人称視点: 曳光弾は砲口(機体の中心からのずれ)から出て、約 MUZZLE_CONVERGE m 先で、中心から撃った弾の道筋と交わる(描画だけ。当たり判定は変えない)。
+func _test_muzzle_offset() -> void:
+	print("-- 砲口の位置(三人称) --")
+	var pl := _plane()
+	var off := Vector3(-0.7, 0.0, -2.5)
+	var c = Weapons.new()                                               # 中心から
+	var m = Weapons.new()                                               # 砲口から
+	m.muzzle_world = off
+	for _k in 6:                                                        # 1 発目の曳光弾が出るまで(5 発に 1 発)
+		c.step(DT, true, pl["pos"], pl["vel"], pl["nose"], physics, null, PackedFloat32Array())
+		m.step(DT, true, pl["pos"], pl["vel"], pl["nose"], physics, null, PackedFloat32Array())
+	_expect("曳光弾が出ている", c.bullet_pos.size() > 0 and m.bullet_pos.size() == c.bullet_pos.size(), true)
+	_expect("砲口から出る(始点 = 機体の位置 + ずれ)", (m.bullet_pos[0] as Vector3).is_equal_approx(pl["pos"] + off), true)
+	_expect("中心から撃った弾は、機体の位置から(既定は変わらない)", (c.bullet_pos[0] as Vector3).is_equal_approx(pl["pos"]), true)
+	var t0 := Weapons.MUZZLE_CONVERGE / Weapons.MUZZLE_SPEED
+	var steps := int(round(t0 / DT))
+	for _k in steps:
+		c.advance_bullets(DT, physics)
+		m.advance_bullets(DT, physics)
+	_expect("約 %d m 先で、中心から撃った弾の道筋と交わる(3 m 以内)" % int(Weapons.MUZZLE_CONVERGE), (m.bullet_pos[0] as Vector3).distance_to(c.bullet_pos[0]) < 3.0, true)
+
+
 func _test_tracers() -> void:
 	print("-- 曳光弾 --")
 	var w = Weapons.new()
@@ -108,6 +130,7 @@ func _test_tracers() -> void:
 	for k in 160:
 		w.advance_bullets(DT, physics)
 	_expect("離して寿命がたつと全部消える", w.bullet_pos.size(), 0)
+	_test_muzzle_offset()
 	# 上限
 	var w2 = Weapons.new()
 	w2.ammo = 100000

@@ -68,6 +68,17 @@ popup/item_2/id = 2
 popup/item_3/text = "対戦(敵機)"
 popup/item_3/id = 3
 
+[node name="AircraftRow" type="HBoxContainer" parent="Panel/Margin/Items"]
+
+[node name="AircraftLabel" type="Label" parent="Panel/Margin/Items/AircraftRow"]
+layout_mode = 2
+text = "自機の外観"
+
+[node name="AircraftOption" type="OptionButton" parent="Panel/Margin/Items/AircraftRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+tooltip_text = "追尾視点(V)で見える自機の外観。user://models/ の下のフォルダ(モデルと rig.json)から選ぶ。「自作」は、このプロジェクトの粗いジェット機。モデルはリポジトリに入れない。フォルダを消せば、自作に戻る"
+
 [node name="StickFeelRow" type="HBoxContainer" parent="Panel/Margin/Items"]
 
 [node name="StickFeelLabel" type="Label" parent="Panel/Margin/Items/StickFeelRow"]

@@ -244,16 +244,26 @@ func select_next(from: Vector3) -> void:
 	selected = _order[0]
 
 
-## 撃った弾のうち、曳光弾だけを飛ばす。位置は機体、速度は機体の速度 + 初速。上限を超えたぶんは出さない(当たり判定には影響しない)。
+## 曳光弾の出る位置の、機体の中心からのずれ(世界座標。m)。**描画だけ**(当たり判定は変わらない)。既定は 0(機体の中心 = 一人称のカメラ)。
+## JP: 三人称視点では、場面が毎ステップ、機体の砲口の位置(機体の向きで回したもの)を入れる(2026-11-20)。
+## 弾の向きは、機軸の先 MUZZLE_CONVERGE m で、中心から撃った弾の道筋と交わるようにする(実機のガンの調整と同じ。左右にずれて見えるだけで、狙いは変わらない)。
+var muzzle_world := Vector3.ZERO
+const MUZZLE_CONVERGE := 500.0
+
+
+## 撃った弾のうち、曳光弾だけを飛ばす。位置は機体(+ muzzle_world)、速度は機体の速度 + 初速。上限を超えたぶんは出さない(当たり判定には影響しない)。
 func _spawn_bullets(rounds: int, pos: Vector3, vel: Vector3, nose: Vector3) -> void:
 	var v := vel + nose.normalized() * MUZZLE_SPEED
+	var start := pos + muzzle_world
+	if muzzle_world != Vector3.ZERO:
+		v -= muzzle_world / (MUZZLE_CONVERGE / MUZZLE_SPEED)         # 先の収束点(中心から撃った弾の、約 MUZZLE_CONVERGE m 先)へ向ける
 	for i in rounds:
 		_round_count += 1
 		if _round_count % TRACER_EVERY != 0:
 			continue                     # 曳光弾でない弾は、個別に計算しない
 		if bullet_pos.size() >= BULLET_MAX:
 			return
-		bullet_pos.append(pos)
+		bullet_pos.append(start)
 		bullet_vel.append(v)
 		bullet_age.append(0.0)
 

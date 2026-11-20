@@ -47,6 +47,8 @@ const BINDINGS := {
 	&"look_left": [KEY_A],
 	&"look_right": [KEY_D],
 	&"toggle_view": [KEY_V],
+	# F-16 の場面: 視点を 一人称 ⇔ 追尾(三人称。機体の外観が見える)に切り替える = V(toggle_view。歩行・ビークルでは別の意味)、HUD の表示・非表示 = Y
+	&"toggle_hud": [KEY_Y],
 	&"center_view": [KEY_C],
 	# ビークルとシーン
 	&"toggle_flight_mode": [KEY_F],

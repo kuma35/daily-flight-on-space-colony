@@ -7,6 +7,8 @@ extends CanvasLayer
 ## 開いている間はマウスカーソルを出す。閉じたらまたキャプチャに戻す。
 ## その間ゲーム側の操作は UiState.accepts_input() で止まる。
 
+const AircraftVisual = preload("res://scripts/aircraft_visual.gd")
+
 @onready var hamburger: Button = $HamburgerButton
 @onready var panel: PanelContainer = $Panel
 @onready var help_check: CheckBox = $Panel/Margin/Items/HelpCheck
@@ -14,6 +16,8 @@ extends CanvasLayer
 @onready var lights_check: CheckBox = $Panel/Margin/Items/LightsCheck
 @onready var detail_check: CheckBox = $Panel/Margin/Items/DetailCheck
 @onready var game_mode_option: OptionButton = $Panel/Margin/Items/GameModeRow/GameModeOption
+@onready var aircraft_row: HBoxContainer = $Panel/Margin/Items/AircraftRow
+@onready var aircraft_option: OptionButton = $Panel/Margin/Items/AircraftRow/AircraftOption
 @onready var stick_feel_option: OptionButton = $Panel/Margin/Items/StickFeelRow/StickFeelOption
 @onready var hud_color_option: OptionButton = $Panel/Margin/Items/HudColorRow/HudColorOption
 @onready var hud_units_option: OptionButton = $Panel/Margin/Items/HudUnitsRow/HudUnitsOption
@@ -44,6 +48,7 @@ func _ready() -> void:
 	for name in UiState.STICK_FEEL_NAMES:
 		stick_feel_option.add_item(name)
 	stick_feel_option.item_selected.connect(UiState.set_stick_feel)
+	aircraft_option.item_selected.connect(_on_aircraft_selected)
 	hud_color_option.item_selected.connect(UiState.set_hud_color_preset)
 	hud_units_option.item_selected.connect(UiState.set_hud_units)
 	airbrake_spin.tooltip_text = "0 はガン、1 はミサイル、2 は標的の選択のボタン。0〜2 にすると、同時にエアブレーキも開く"
@@ -96,6 +101,10 @@ func _set_open(open: bool) -> void:
 		var has_home: bool = scene != null and scene.has_method("toggle_home_select")
 		home_select_button.visible = has_home
 		home_reset_button.visible = has_home
+		var has_view: bool = scene != null and scene.has_method("toggle_third_person")                # 自機の外観は、F-16 の場面だけ
+		aircraft_row.visible = has_view
+		if has_view:
+			_fill_aircraft_options()
 		var has_hide: bool = scene != null and scene.has_method("toggle_hide_select")
 		hide_select_button.visible = has_hide
 		hide_reset_button.visible = has_hide
@@ -104,6 +113,27 @@ func _set_open(open: bool) -> void:
 		course_clear_button.visible = has_course
 	UiState.set_menu_open(open)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if open else Input.MOUSE_MODE_CAPTURED
+
+
+## 自機の外観の選択肢を、いまの `user://models/` の中身で作り直す(開くたび。フォルダを足した・消したのが反映される)。
+## 先頭は「自作」(名前が空)。選んでいる名前のフォルダが無いときは、「自作」を選んだ状態で出す。
+func _fill_aircraft_options() -> void:
+	aircraft_option.clear()
+	aircraft_option.add_item("自作(粗いジェット機)")
+	aircraft_option.set_item_metadata(0, "")
+	var names := AircraftVisual.list_models()
+	for n in names:
+		aircraft_option.add_item(n)
+		aircraft_option.set_item_metadata(aircraft_option.item_count - 1, n)
+	var selected := 0
+	for i in aircraft_option.item_count:
+		if str(aircraft_option.get_item_metadata(i)) == UiState.aircraft_visual:
+			selected = i
+	aircraft_option.select(selected)
+
+
+func _on_aircraft_selected(index: int) -> void:
+	UiState.set_aircraft_visual(str(aircraft_option.get_item_metadata(index)))
 
 
 ## 表示設定を実際のノードに反映する。

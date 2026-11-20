@@ -18,7 +18,7 @@ theme_override_constants/margin_bottom = 10
 
 [node name="Label" type="Label" parent="Panel/Margin"]
 text = "[F-16 の操作]  I 操縦桿を押す(機首下げ)   K 引く(機首上げ)   J L 左右へロール   Z X ペダル(左右)
-　　　　　　PageUp PageDown スロットル(自動の速度保持は無い)   H 押している間エアブレーキ   Space ガン   Shift ミサイル(LOCK のときだけ。ボタン刻印2)   R 標的を選ぶ(ボタン刻印3)   A D S W 見回し(HAT も可)   操縦桿は離すと中立へ戻る(中立は、その場の経路を保つ)
+　　　　　　PageUp PageDown スロットル(自動の速度保持は無い)   H 押している間エアブレーキ   Space ガン   Shift ミサイル(LOCK のときだけ。ボタン刻印2)   R 標的を選ぶ(ボタン刻印3)   A D S W 見回し(HAT も可。追尾では機体のまわり)   V 一人称 ⇔ 追尾(機体の外観)   Y HUD の表示・非表示   操縦桿は離すと中立へ戻る(中立は、その場の経路を保つ)
 　　　　　　ジョイスティック(軸は input_actions.gd)   墜落すると 3 秒後に出発地点へ戻る   E 屋外へ戻る   Esc マウス解放
 　　　　　　P 一時停止/再開(ゲーム全体)   , . 時間の速さ   T 次の時間帯へ   ☰ 左上のメニュー"
 autowrap_mode = 3

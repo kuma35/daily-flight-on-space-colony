@@ -3,7 +3,8 @@ extends Node3D
 ##
 ## JP: 運動方程式 F16Flight と制御則 F16FCS を物理ステップ(1/60 s)で回し、その状態をカメラと HUD に反映する。
 ## 操縦桿・ペダルはキーなので、押している間だけ目標へ動かし(STICK_RATE)、離すと中立へ戻す(STICK_RETURN)。
-## 機体の外観モデルは作らない(SPEC.md)。カメラは機体の位置・姿勢そのもの。
+## 既定は一人称で、カメラは機体の位置・姿勢そのもの。V で追尾(三人称)に切り替えると、機体の外観(user://models/<名前>/ のモデル。
+## 無ければ自作のジェット機)が見え、舵面(水平尾翼・エルロン・ラダー)が操縦に合わせて動く。HUD は Y で表示・非表示(2026-11-20)。
 ## 場面の起動: `godot4 --path . res://scenes/f16.tscn`(scene_router への組み込みは、後で決める)。
 
 const Flight = preload("res://scripts/f16_flight.gd")
@@ -62,6 +63,9 @@ const BLACKOUT_TIME := 0.4
 ## 曳光弾の描画: 色、尾の長さ(弾の速度 × この秒数 = 約 35 m)。
 const TRACER_COLOR := Color(1.0, 0.85, 0.35)
 const TRACER_TAIL := 0.03
+## ガンの砲口の位置(機体の座標。機体の中心から。x = 右、y = 上、z = 後ろ。m)。F-16 の M61A1 は、左側の主翼の付け根の前(機首から約 5 m)。
+## 三人称視点のときだけ、曳光弾がここから出る(一人称では、カメラ = 機体の中心から)。外観モデルの大きさ(全長 15.06 m)に対する近似で、モデルごとには合わせない。
+const GUN_MUZZLE_BODY := Vector3(-0.7, 0.0, -2.5)
 ## ミサイルの描画: 軌跡(煙)の色。
 const MISSILE_TRAIL_COLOR := Color(0.92, 0.92, 0.92)
 ## ミサイルの絵(見た目だけ。当たり判定は変えない): 実物の寸法(m)。倍率は GameSettings の missile_scale(既定 8)。
@@ -74,6 +78,9 @@ const EXPLOSION_RADIUS := 30.0
 const SMOKE_WIDTH_HEAD := 0.5
 const SMOKE_WIDTH_TAIL := 1.6
 ## 敵機の当たり判定の半径(m。機体の全長の約半分)。被弾のフラッシュの強さ(1 回のダメージに比例。小さい連続の被弾でも赤くなる)。
+## 追尾視点(三人称)のカメラの位置(機体の後方・上。m)。見回し(A D S W)は、機体のまわりを回る。
+const CHASE_BACK := 26.0
+const CHASE_UP := 5.0
 const ENEMY_RADIUS := 8.0
 const ENEMY_FLASH_MIN := 0.15
 ## 敵機の物理は、このステップ数に 1 回(dt はその倍)進める。敵機 1 機が 1 ステップで約 1.5 ms かかり(計測)、60 Hz で 3 機を回すと重いため。
@@ -83,6 +90,7 @@ const ENEMY_STEP_EVERY := 2
 
 @onready var camera: Camera3D = $Camera
 @onready var hud = $HudLayer/HudF16
+@onready var hud_layer: CanvasLayer = $HudLayer
 @onready var lighting = $Lighting
 @onready var props = $ColonyProps
 @onready var shell = $ColonyShell
@@ -112,6 +120,10 @@ var _missile_held := false            # 発射のボタンを押し続けてい�
 var _missile_trail: MeshInstance3D
 var _smoke_texture: ImageTexture
 var _missile_body: MeshInstance3D
+var third_person := false             # 追尾視点(三人称)か。保存しない(起動のたびに一人称)
+var _own_visual: Node3D               # 自機の外観(追尾視点のときだけ見える)
+var _own_rig                          # AircraftRig(舵面を動かす。モデルに rig.json が無ければ null)
+var _own_visual_name := "\u0001"      # いま作ってある外観のフォルダ名(UiState.aircraft_visual と比べて、変わったら作り直す。最初は必ず作る)
 var enemy_model_path := Visual.DEFAULT_MODEL      # 敵機の外観のファイル(無ければ自作のジェット機)。差し替えるときは、ここか user://models/enemy.glb(AircraftVisual)
 var _enemies: Array = []                           # EnemyF16(対戦モードのとき)
 var _enemies_root: Node3D
@@ -165,6 +177,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if not SceneRouter.busy:
 			# JP: 初期位置へ戻さず、F-16 のいた位置(機首の向き)でビークルに乗り換える
 			SceneRouter.go_outdoor_at(flight.pos, flight.to_world(Vector3.RIGHT, flight.basis))
+	elif event.is_action_pressed(&"toggle_view"):
+		toggle_third_person()
+	elif event.is_action_pressed(&"toggle_hud"):
+		hud_layer.visible = not hud_layer.visible
 	elif event.is_action_pressed(&"target_next"):
 		weapons.select_next(flight.pos)
 	elif event.is_action_pressed(&"debug_hit_gun") and OS.is_debug_build():
@@ -326,6 +342,7 @@ func _physics_process(delta: float) -> void:
 			_refresh_rings()
 	if not flight.crashed:
 		var nose: Vector3 = flight.to_world(Vector3.RIGHT, flight.basis)
+		weapons.muzzle_world = flight.basis * GUN_MUZZLE_BODY if third_person else Vector3.ZERO      # 三人称のとき、曳光弾は砲口から(描画だけ)
 		var broke: int = weapons.step(delta, InputActions.pressed(&"fire_gun"), flight.pos, flight.vel, nose, ColonyPhysics, flight.terrain, flight.colliders)
 		if broke > 0:
 			_refresh_balloons()
@@ -399,6 +416,47 @@ func _rest_on_ground() -> void:
 		flight.pos = Vector3(flight.pos.x, r.y, r.z)
 
 
+## 追尾視点(三人称)と一人称を切り替える。切り替えると、自機の外観を出す・隠す。
+func toggle_third_person() -> void:
+	third_person = not third_person
+	if third_person:
+		_refresh_own_visual()            # 初めて追尾視点にしたときに、モデルを読む(一人称のままなら読まない)
+	if _own_visual != null:
+		_own_visual.visible = third_person
+
+
+## 自機の外観を、UiState.aircraft_visual に合わせて作り直す(追尾視点のときだけ。変わったときだけ。空 = 自作のジェット機)。
+## JP: 一人称では読まない(場面に入るたびに、重いモデルを読んで止まらないため)。追尾視点にしたときに読む。
+## JP: モデルはリポジトリに入れない(user://models/<名前>/)。消した・読めないときは、自作のジェット機へ戻る。
+func _refresh_own_visual() -> void:
+	if not third_person:
+		return
+	var name_now: String = UiState.aircraft_visual
+	if name_now == _own_visual_name and _own_visual != null:
+		return
+	_own_visual_name = name_now
+	if _own_visual != null:
+		_own_visual.queue_free()
+		_own_visual = null
+	_own_rig = null
+	var made: Dictionary = Visual.create_rigged(name_now)
+	_own_visual = made["node"]
+	_own_rig = made["rig"]
+	_own_visual.name = "OwnVisual"
+	_own_visual.visible = third_person
+	add_child(_own_visual)
+
+
+## 水平尾翼・エルロン・ラダー・前縁フラップ・スピードブレーキを、いまの舵角に合わせる(追尾視点のときだけ)。
+func _apply_own_rig(alpha_deg: float) -> void:
+	if _own_rig == null:
+		return
+	var s: Dictionary = flight.surfaces()
+	s["lef"] = flight.lef_deflection(alpha_deg)
+	s["airbrake"] = 1.0 if flight.airbrake else 0.0
+	_own_rig.apply(s)
+
+
 ## カメラと HUD を、機体の状態に合わせる。
 ## JP: カメラは、直前と現在の物理ステップの間を補う(150 m/s では 1 ステップで 2.5 m 進み、描画の周期と合わないと、ガクつく)。
 func _update_view() -> void:
@@ -406,8 +464,17 @@ func _update_view() -> void:
 	var q: Quaternion = _prev_quat.slerp(flight.basis.get_rotation_quaternion(), t)
 	# JP: 視線のずれは、機体の姿勢の上に重ねる(先に機体の上向きまわりに首を振り、次にその向きの右向きまわりに上下)
 	var look := Basis(Vector3.UP, deg_to_rad(look_yaw)) * Basis(Vector3.RIGHT, deg_to_rad(look_pitch))
-	camera.global_transform = Transform3D(Basis(q) * look, _prev_pos.lerp(flight.pos, t))
+	var pos := _prev_pos.lerp(flight.pos, t)
+	if third_person:
+		# JP: 追尾: 見回しの向きに合わせて、機体のまわりを回る(機体の局所で、後ろ = +z、上 = +y)。HUD は機体の向きの前方が画面中央の約束なので、見回さない間は合う
+		var cam_basis := Basis(q) * look
+		camera.global_transform = Transform3D(cam_basis, pos + cam_basis * Vector3(0.0, CHASE_UP, CHASE_BACK))
+		_own_visual.transform = Transform3D(Basis(q), pos)
+	else:
+		camera.global_transform = Transform3D(Basis(q) * look, pos)
 	var d: Dictionary = flight.flight_data()
+	if third_person:
+		_apply_own_rig(float(d["alpha"]))
 	var g: float = fcs.measured_load(flight, d)
 	max_g = maxf(max_g, g)
 	hud.airspeed = d["speed"]
@@ -498,6 +565,7 @@ func _throttle_for_thrust(thrust: float) -> float:
 
 ## メニューでモードが変わったら、最初からやり直す(モードの切り替えで、リングが出る・消える)。
 func _on_ui_changed() -> void:
+	_refresh_own_visual()
 	if UiState.game_mode != _applied_mode:
 		_applied_mode = UiState.game_mode
 		reset_to_start()
@@ -830,7 +898,8 @@ func _update_tracers() -> void:
 	im.surface_begin(Mesh.PRIMITIVE_LINES)
 	for i in weapons.bullet_pos.size():
 		var p: Vector3 = weapons.bullet_pos[i]
-		im.surface_add_vertex(p - weapons.bullet_vel[i] * TRACER_TAIL)
+		# JP: 尾の長さは、飛んだ時間までに収める(撃った直後は、砲口から。機体の中を通らない)
+		im.surface_add_vertex(p - weapons.bullet_vel[i] * minf(TRACER_TAIL, weapons.bullet_age[i]))
 		im.surface_add_vertex(p)
 	im.surface_end()
 

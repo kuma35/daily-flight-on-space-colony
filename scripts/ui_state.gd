@@ -5,6 +5,8 @@ extends Node
 ## ここに置く。gravity_state.gd / time_state.gd と同じく状態管理だけを担当し、
 ## 見た目の処理(実際にノードを隠す)は menu_ui.gd が受け持つ。
 
+const AircraftVisual = preload("res://scripts/aircraft_visual.gd")
+
 signal changed
 
 ## 操作説明UI(画面上部)を表示するか。
@@ -39,6 +41,11 @@ var target_button := 2
 ## F-16 の遊び方(GameMode の値)。メニューで選ぶ。保存しない(起動のたびに通常飛行)。
 enum GameMode { NORMAL, AIR_RACE, GUNNERY, VERSUS }
 var game_mode := GameMode.NORMAL
+## 自機の外観のフォルダ名(`user://models/<名前>/`。AircraftVisual.create_rigged)。空 = 自作のジェット機。user://ui.cfg に保存する。
+## JP: 既定は `k_f16`(ユーザー指示 2026-11-20。ui.cfg にこの項目が無いときだけ。メニューで「自作」を選ぶと、空が保存されて空のまま)。
+## モデルはリポジトリに入れない。**フォルダが無ければ(新しく clone した環境など)、名前が残っていても自作のジェット機に戻る**ので、既定を名前にしても安全。
+const DEFAULT_AIRCRAFT_VISUAL := "k_f16"
+var aircraft_visual := DEFAULT_AIRCRAFT_VISUAL
 ## 保存先。検査で差し替えられるよう変数にしてある。
 var cfg_path := "user://ui.cfg"
 
@@ -68,6 +75,8 @@ func _ready() -> void:
 		stick_feel = clampi(int(file.get_value("ui", "stick_feel", DEFAULT_STICK_FEEL)), 0, STICK_FEEL.size() - 1)
 		building_lights = bool(file.get_value("ui", "building_lights", true))
 		building_detail = bool(file.get_value("ui", "building_detail", true))
+		var av := str(file.get_value("ui", "aircraft_visual", DEFAULT_AIRCRAFT_VISUAL))
+		aircraft_visual = av if AircraftVisual.is_valid_name(av) else ""
 	InputActions.set_airbrake_button(airbrake_button)
 	InputActions.set_target_button(target_button)
 
@@ -85,6 +94,12 @@ func set_building_lights(value: bool) -> void:
 
 func set_building_detail(value: bool) -> void:
 	building_detail = value
+	_save()
+	changed.emit()
+
+
+func set_aircraft_visual(value: String) -> void:
+	aircraft_visual = value if AircraftVisual.is_valid_name(value) else ""
 	_save()
 	changed.emit()
 
@@ -139,6 +154,7 @@ func _save() -> void:
 	file.set_value("ui", "stick_feel", stick_feel)
 	file.set_value("ui", "building_lights", building_lights)
 	file.set_value("ui", "building_detail", building_detail)
+	file.set_value("ui", "aircraft_visual", aircraft_visual)
 	var err := file.save(cfg_path)
 	if err != OK:
 		push_warning("UI 設定を保存できない: %s (%d)" % [cfg_path, err])

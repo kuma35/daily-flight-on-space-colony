@@ -8,7 +8,8 @@ extends RefCounted
 ##   1. `user://models/enemy.glb` に、使いたいモデルの .glb を置く(あれば、それを読む。無ければ自作のモデル)。
 ##   2. 呼び出し側(敵機)の `model_path` を、別のファイルへ変える。
 ## どちらも、コードは変えない。読み込んだモデルは、**全長を TARGET_LENGTH に自動で合わせる**(大きさの違うモデルも、そのまま使える)。
-## 守ってほしい向き(glTF の標準): 機首が -Z、上が +Y、右が +X。原点は機体の中心付近。
+## 守ってほしい向き(ゲームの約束。Godot の前方): 機首が -Z、上が +Y、右が +X。原点は機体の中心付近。
+## (glTF の標準の前方は +Z なので、モデルによっては、自機の外観では rig.json の yaw_deg 180 が要る。)
 ## **他者のモデルを使うときは、出所とライセンスを確かめ、AIRCRAFT.md の「使用モデルの出典」と CREDITS.md に書く**。
 ## ゲームのファイルはリポジトリに入れない(user:// に置く)ので、実行時に GLTFDocument で読む(取り込み設定は要らない)。
 
@@ -16,6 +17,9 @@ extends RefCounted
 const TARGET_LENGTH := 15.06
 const DEFAULT_MODEL := "user://models/enemy.glb"
 const AircraftModel := preload("res://scripts/aircraft_model.gd")
+const AircraftRig := preload("res://scripts/aircraft_rig.gd")
+## 機体のフォルダを置く場所(リポジトリの外)。検査が、別の場所に差し替える。
+static var models_dir := "user://models"
 ## 自作のジェット機の脚を見分ける高さ(m。機体の座標)。上端がこれより下の部品は脚(インテークの上端は -0.48、主脚の支柱の上端は -0.75)。
 const GEAR_TOP_Y := -0.6
 
@@ -27,6 +31,68 @@ static func create(path := DEFAULT_MODEL) -> Dictionary:
 	if node != null:
 		return {"node": _fit(node), "loaded": true}
 	return {"node": builtin_jet(), "loaded": false}
+
+
+## 機体のフォルダ(`<models_dir>/<名前>/`)から、舵面つきの外観を作る。自機の外観用(2026-11-20)。
+## JP: フォルダの中身: モデル(`model.glb`、無ければ `model.gltf`・`scene.gltf`・最初に見つかった .glb / .gltf)と、
+## 舵面の対応表 `rig.json`(aircraft_rig.gd)。**フォルダが無い・名前が空・モデルを読めないときは、自作のジェット機**(動翼は動かない)。
+## 戻り値: {"node": Node3D, "loaded": bool, "rig": AircraftRig か null}。rig.json が無いモデルは、静止した外観(rig = null)。
+## ユーザーのモデルは、リポジトリに入れない。いつでも消去・差し替えできる(フォルダごと)。
+static func create_rigged(name: String) -> Dictionary:
+	var dir := model_dir(name)
+	if dir == "":
+		return {"node": builtin_jet(), "loaded": false, "rig": null}
+	var file := _model_file(dir)
+	var node := _load_glb(file) if file != "" else null
+	if node == null:
+		return {"node": builtin_jet(), "loaded": false, "rig": null}
+	var rig = null
+	var rig_path := dir.path_join("rig.json")
+	if FileAccess.file_exists(rig_path):
+		var json := JSON.new()        # parse_string はエラーを engine のエラーとして出すので、JSON を直接使う(警告だけにする)
+		if json.parse(FileAccess.get_file_as_string(rig_path)) == OK and typeof(json.data) == TYPE_DICTIONARY:
+			rig = AircraftRig.attach(node, json.data)
+		else:
+			push_warning("rig.json を読めない: %s" % rig_path)
+	return {"node": _fit(node), "loaded": true, "rig": rig}
+
+
+## 機体の名前のフォルダ(存在するときだけ。名前が空・不正・フォルダが無いときは "")。
+static func model_dir(name: String) -> String:
+	if not is_valid_name(name):
+		return ""
+	var dir := models_dir.path_join(name)
+	return dir if DirAccess.dir_exists_absolute(dir) else ""
+
+
+## 機体の名前として使えるか(空でなく、パスの区切り・「.」始まりを含まない。フォルダの外へ出ないため)。
+static func is_valid_name(name: String) -> bool:
+	return name != "" and not name.begins_with(".") and not name.contains("/") and not name.contains("\\") and not name.contains(":")
+
+
+## 選べる機体の名前の一覧(`models_dir` の下の、モデルのあるフォルダ)。並びは名前順。
+static func list_models() -> PackedStringArray:
+	var out := PackedStringArray()
+	if not DirAccess.dir_exists_absolute(models_dir):                # モデルの置き場が無い(既定の状態)ときは、空の一覧(エラーを出さない)
+		return out
+	for d in DirAccess.get_directories_at(models_dir):
+		if is_valid_name(d) and _model_file(models_dir.path_join(d)) != "":
+			out.append(d)
+	out.sort()
+	return out
+
+
+## フォルダの中のモデルのファイル(無ければ "")。
+static func _model_file(dir: String) -> String:
+	for n in ["model.glb", "model.gltf", "scene.gltf", "scene.glb"]:
+		if FileAccess.file_exists(dir.path_join(n)):
+			return dir.path_join(n)
+	var names := DirAccess.get_files_at(dir)
+	names.sort()
+	for f in names:
+		if f.ends_with(".glb") or f.ends_with(".gltf"):
+			return dir.path_join(f)
+	return ""
 
 
 ## 自作の粗いジェット機(aircraft_model.gd の JET。F-16 程度の大きさ)。脚を外し、全長を TARGET_LENGTH に合わせる。
