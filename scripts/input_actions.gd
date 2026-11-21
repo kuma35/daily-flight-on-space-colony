@@ -84,6 +84,11 @@ const BINDINGS := {
 	&"course_kind": [KEY_TAB],
 	&"course_pitch_up": [KEY_PAGEUP],
 	&"course_pitch_down": [KEY_PAGEDOWN],
+	# スクリーンショット(scripts/screenshot.gd): F12 = そのまま、Alt+F12 = 画面の表示を消して(物理キーのアクションは修飾キーを無視するので、Alt は押されたイベントで見る)
+	&"screenshot": [KEY_F12],
+	# F-16 の追尾視点のズーム(寄る / 引く)。マウスのホイール(MOUSE_BINDINGS)だけ。キーは無い
+	&"zoom_in": [],
+	&"zoom_out": [],
 	# 時間(, . はペダルに使うので、- ^ に移した。2026-11-21。物理キーで、^ は US 配列の = の位置(JIS 配列の ^ キー)。Shift を押さずに使える)
 	&"time_pause": [KEY_P],
 	&"time_slower": [KEY_MINUS],
@@ -94,6 +99,8 @@ const BINDINGS := {
 ## アクション名 -> 追加で割り当てるマウスのボタン(BINDINGS のキーに足す)。
 const MOUSE_BINDINGS := {
 	&"home_pick": [MOUSE_BUTTON_RIGHT],
+	&"zoom_in": [MOUSE_BUTTON_WHEEL_UP],
+	&"zoom_out": [MOUSE_BUTTON_WHEEL_DOWN],
 }
 
 ## ジョイスティックの軸(F-16 の操縦)。アクション名 -> [軸の番号, 向き(+1 / −1)]。

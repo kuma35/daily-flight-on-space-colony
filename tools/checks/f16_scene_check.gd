@@ -44,6 +44,7 @@ func _process(_delta: float) -> bool:
 	_test_menu()
 	_test_mouse_look()
 	_test_hold()
+	_test_zoom()
 	print("F16 場面チェック: %s" % ("OK" if _failed == 0 else "NG %d 件" % _failed))
 	quit(0 if _failed == 0 else 1)
 	return true
@@ -707,3 +708,66 @@ func _test_hold() -> void:
 	ts.set_hold(false)
 	_run(0.5)
 	_expect("解除すると、動き出す", _scene.flight.pos.distance_to(pos0) > 10.0, true)
+
+
+## 追尾視点のホイール・ズーム(2026-11-21)。初期より引けず、寄ると外接球の外で止まる。
+func _test_zoom() -> void:
+	print("\n[F-16 の追尾視点のズーム]")
+	_scene.reset_to_start()
+	if not _scene.third_person:
+		_scene.toggle_third_person()
+	_expect("初期は 1.0", _scene.chase_zoom == 1.0, true)
+	_scene.apply_zoom(-5)
+	_zoom_step()
+	_expect("引いても 1.0 を超えない", _scene.chase_zoom <= 1.0 + 0.0001, true)
+	var base := Vector2(_scene.CHASE_UP, _scene.CHASE_BACK).length()
+	var dist0: float = _scene.camera.global_position.distance_to(_scene._own_visual.global_position)
+	_expect("初期のカメラ距離は CHASE の長さ(%.1f m)" % dist0, absf(dist0 - base) < 0.5, true)
+	_scene.apply_zoom(1)
+	_zoom_step()
+	_expect("1 ノッチ寄ると 0.9 倍", absf(_scene.chase_zoom - 0.9) < 0.005, true)
+	_scene.apply_zoom(100)
+	_zoom_step()
+	var min_dist: float = _scene.zoom_min_distance()
+	var dist1: float = _scene.camera.global_position.distance_to(_scene._own_visual.global_position)
+	_expect("寄りきると、限界の距離で止まる(%.1f m、限界 %.1f m)" % [dist1, min_dist], absf(dist1 - min_dist) < 0.5, true)
+	var radius := float(_scene._own_visual.get_meta(&"radius", _scene.ZOOM_DEFAULT_RADIUS))
+	_expect("最小でも、外接球の外(半径 %.1f m)で、めり込まない" % radius, dist1 > radius, true)
+	_scene.apply_mouse_look(Vector2(300.0, 0.0))          # 見回しても、距離は同じ
+	_zoom_step()
+	var dist2: float = _scene.camera.global_position.distance_to(_scene._own_visual.global_position)
+	_expect("見回しても、カメラの距離は同じ", absf(dist2 - dist1) < 0.1, true)
+	_scene.toggle_third_person()
+	_scene.toggle_third_person()
+	_expect("V で切り替えても、距離は保たれる", _scene.chase_zoom < 0.9, true)
+	_scene.reset_to_start()
+	_expect("reset_to_start で 1.0 に戻る", _scene.chase_zoom == 1.0, true)
+	# 静止(P)中も効く。メニュー中・一人称では効かない
+	var ts = root.get_node("TimeState")
+	ts.set_hold(true)
+	_scene.apply_zoom(2)
+	ts.set_hold(false)
+	_expect("静止中も、ズームの目標は動く", _scene._zoom_target < 1.0, true)
+	var before: float = _scene._zoom_target
+	var ui = root.get_node("UiState")
+	ui.set_menu_open(true)
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	_scene._unhandled_input(wheel)
+	ui.set_menu_open(false)
+	_expect("メニュー中は、ホイールで変わらない", _scene._zoom_target == before, true)
+	_scene.toggle_third_person()                          # 一人称
+	_scene._unhandled_input(wheel)
+	_expect("一人称では、ホイールで変わらない", _scene._zoom_target == before, true)
+	_scene.toggle_third_person()
+	_scene._unhandled_input(wheel)
+	_expect("追尾視点では、ホイールで寄る(アクション経由)", _scene._zoom_target < before, true)
+	_scene.reset_to_start()
+
+
+## ズームの追従(`_update_zoom`。描画フレームごと)を十分に進めて、カメラを置き直す。
+func _zoom_step() -> void:
+	for i in 40:
+		_scene._update_zoom(0.05)
+	_scene._update_view()

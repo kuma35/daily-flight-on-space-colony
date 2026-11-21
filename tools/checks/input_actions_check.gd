@@ -16,6 +16,10 @@ var _failed := 0
 func _process(_delta: float) -> bool:
 	var actions = root.get_node("InputActions")
 
+	# JP: F12(スクリーンショット)を送っても、利用者の Pictures フォルダ・クリップボードに触らない(画面つきで回すと撮ってしまう)
+	var shot_node = root.get_node("Screenshot")
+	shot_node.dir_override = ProjectSettings.globalize_path("user://input_actions_check_shots")
+	shot_node.clipboard_enabled = false
 	var seen := {}
 	for action in actions.BINDINGS:
 		_expect("アクション %s が登録されている" % action, InputMap.has_action(action), true)
@@ -29,6 +33,8 @@ func _process(_delta: float) -> bool:
 	# JP: 表のキーを押したら、そのアクションが押された扱いになる(実機と同じ経路)。
 	var ui = root.get_node("UiState")
 	for action in actions.BINDINGS:
+		if actions.BINDINGS[action].is_empty():
+			continue                         # キーの無いアクション(マウスのホイール専用の zoom_in / zoom_out)
 		var keycode: Key = actions.BINDINGS[action][0]
 		_send(keycode, true)
 		_expect("%s: キーを押すと pressed()" % action, actions.pressed(action), true)
@@ -52,6 +58,12 @@ func _process(_delta: float) -> bool:
 	_expect("遊び(0.12)の内側は 0", actions.joy_axis(&"joy_push", &"joy_pull"), 0.0)
 	_send_axis(actions.JOY_AXIS_PITCH, 0.0)
 
+	# JP: マウスのホイールは、zoom_in / zoom_out(F-16 の追尾視点のズーム。2026-11-21)
+	for pair in [[MOUSE_BUTTON_WHEEL_UP, &"zoom_in"], [MOUSE_BUTTON_WHEEL_DOWN, &"zoom_out"]]:
+		var wheel := InputEventMouseButton.new()
+		wheel.button_index = pair[0]
+		wheel.pressed = true
+		_expect("ホイール %d で %s が押される" % [pair[0], pair[1]], wheel.is_action(pair[1]), true)
 	# JP: ロボット・ビークルのジョイスティック: 前後・旋回はアナログ(軸の倒し具合)、ボタンはアクションに届く
 	_send_axis(actions.JOY_AXIS_PITCH, -0.6)              # 前に倒す = 前進
 	_expect("スティックを前へ 0.6: forward_axis が約 0.55(遊びを除いた分)", absf(actions.forward_axis() - 0.545) < 0.05, true)

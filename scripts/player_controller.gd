@@ -94,7 +94,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		center_view()
 	elif UiState.accepts_input() and event.is_action_pressed(&"menu_escape"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif event is InputEventMouseButton and event.pressed and UiState.accepts_input() and not TimeState.hold:
+	elif event is InputEventMouseButton and event.pressed and UiState.accepts_input() and not TimeState.hold and event.button_index != MOUSE_BUTTON_WHEEL_UP and event.button_index != MOUSE_BUTTON_WHEEL_DOWN:
 		# JP: メニューを開いている間は再キャプチャしない。ボタンが押せなくなるため。
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 

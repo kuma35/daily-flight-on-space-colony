@@ -83,6 +83,12 @@ const SMOKE_WIDTH_TAIL := 1.6
 ## 追尾視点(三人称)のカメラの位置(機体の後方・上。m)。見回し(E X S D)は、機体のまわりを回る。
 const CHASE_BACK := 26.0
 const CHASE_UP := 5.0
+## 追尾視点のズーム(マウスのホイール。2026-11-21 ユーザー指示)。1 ノッチで距離が ZOOM_STEP 倍(寄る = 縮む)。1.0(初期の距離)より遠くへは引けない。
+## 寄る限界は、機体の外接球(AircraftVisual が控える radius)の外 + 余裕(ZOOM_MARGIN)、造形が粗いモデルは rig.json の chase_min_m 以上。目標値に、ZOOM_FOLLOW 秒の指数で追う。
+const ZOOM_STEP := 0.9
+const ZOOM_MARGIN := 1.15
+const ZOOM_FOLLOW := 0.15
+const ZOOM_DEFAULT_RADIUS := 8.5
 const ENEMY_RADIUS := 8.0
 const ENEMY_FLASH_MIN := 0.15
 ## 敵機の物理は、このステップ数に 1 回(dt はその倍)進める。敵機 1 機が 1 ステップで約 1.5 ms かかり(計測)、60 Hz で 3 機を回すと重いため。
@@ -108,6 +114,8 @@ var look_yaw := 0.0                   # 視線の向き(度)。+ = 左。機体�
 var look_pitch := 0.0                 # 視線の仰角(度)。+ = 上
 var _mouse_yaw := 0.0                 # マウスで向けた視線(度。yaw + = 左、pitch + = 上)。キー・HAT を使うと 0 に戻り、正面へ戻る
 var _mouse_pitch := 0.0
+var chase_zoom := 1.0                # 追尾視点のカメラ距離の倍率(1.0 = 初期)
+var _zoom_target := 1.0
 var _look_keys := false               # キー・HAT で見回している最中か(`_update_look` が更新)
 var _crash_time := 0.0
 var race                              # AirRace(エアレースのモードのとき)。通常飛行では null
@@ -173,6 +181,47 @@ func _ready() -> void:
 	lighting.follow(camera)
 
 
+## マウスのホイールか(クリックと違い、マウスを捕まえ直さない)。
+func _is_wheel(event: InputEventMouseButton) -> bool:
+	return event.button_index == MOUSE_BUTTON_WHEEL_UP or event.button_index == MOUSE_BUTTON_WHEEL_DOWN
+
+
+## ホイールのイベントの、ノッチ数(タッチパッドなど、細かく刻むものは、1 未満の factor を送る)。
+func _wheel_notches(event: InputEvent) -> float:
+	if event is InputEventMouseButton and event.factor > 0.0:
+		return event.factor
+	return 1.0
+
+
+## 追尾視点を寄る(notches > 0)・引く(< 0)。目標値だけ動かす(chase_zoom が追う)。範囲は _zoom_min() 〜 1.0。
+func apply_zoom(notches: float) -> void:
+	_zoom_target = clampf(_zoom_target * pow(ZOOM_STEP, notches), _zoom_min(), 1.0)
+
+
+## 寄れる限界の倍率。カメラの距離(初期は sqrt(CHASE_UP² + CHASE_BACK²))が、外接球の外(半径 × ZOOM_MARGIN + near)になる値。
+## rig.json の chase_min_m があれば、それをそのまま限界にする(造形が粗いモデルは大きく、外接球が余裕すぎるモデルは小さく)。
+func zoom_min_distance() -> float:
+	var radius := ZOOM_DEFAULT_RADIUS
+	if _own_visual != null:
+		if _own_visual.has_meta(&"chase_min_m"):
+			return float(_own_visual.get_meta(&"chase_min_m"))          # rig.json の指定が、そのまま限界(大きくも小さくもできる。ユーザーが決める)
+		radius = float(_own_visual.get_meta(&"radius", ZOOM_DEFAULT_RADIUS))
+	return radius * ZOOM_MARGIN + camera.near
+
+
+func _zoom_min() -> float:
+	return clampf(zoom_min_distance() / Vector2(CHASE_UP, CHASE_BACK).length(), 0.05, 1.0)
+
+
+## 倍率を、目標へ寄せる(描画フレームごと)。
+func _update_zoom(delta: float) -> void:
+	_zoom_target = clampf(_zoom_target, _zoom_min(), 1.0)                # 機体を替えて、限界が変わったとき
+	if absf(chase_zoom - _zoom_target) < 0.0005:
+		chase_zoom = _zoom_target
+	else:
+		chase_zoom = lerpf(chase_zoom, _zoom_target, 1.0 - exp(-delta / ZOOM_FOLLOW))
+
+
 ## マウスの動き(ピクセル)を、視線の目標に足す(追尾視点のとき。`_unhandled_input` から。検査も直接呼ぶ)。
 ## 左右は角度の制限なし(ビークルのマウスの見回しと同じ。回り続けられる。ユーザー指示 2026-11-21。値は ±180° に巻く)。上下は ±90°(真上・真下)まで。
 ## 向きは、遅れずに直接そろえる(キー・HAT のように LOOK_RATE で近づけると、巻いたときに逆回りする)。
@@ -194,6 +243,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if not UiState.accepts_input():
 		return
+	if third_person and event.is_action_pressed(&"zoom_in"):
+		apply_zoom(_wheel_notches(event))
+		return
+	if third_person and event.is_action_pressed(&"zoom_out"):
+		apply_zoom(-_wheel_notches(event))
+		return
 	if event.is_action_pressed(&"enter_exit"):
 		leave_to_outdoor(false)
 	elif event.is_action_pressed(&"toggle_view"):
@@ -208,7 +263,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		take_damage(_visual_scale("enemy_missile_damage"))
 	elif event.is_action_pressed(&"menu_escape"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif event is InputEventMouseButton and event.pressed and not TimeState.hold:
+	elif event is InputEventMouseButton and event.pressed and not TimeState.hold and not _is_wheel(event):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -325,6 +380,8 @@ func reset_to_start() -> void:
 	_mouse_yaw = 0.0
 	_mouse_pitch = 0.0
 	look_pitch = 0.0
+	chase_zoom = 1.0
+	_zoom_target = 1.0
 	# JP: レバーを使っていた(動かして、有効になっていた)なら、再スタート(墜落・撃墜・メニューの「初期位置に戻す」)の後も、
 	# レバーの今の位置をそのまま読む。レバーの位置は、もう分かっている(接続しただけで位置が分からない、という最初の場面とは違う)。
 	# 読まないと、レバーを高く押し込んだまま再開しても、開始のスロットルに戻って、レバーと食い違う(2026-11-14 ユーザーの報告)。
@@ -427,6 +484,7 @@ func _update_throttle(delta: float) -> void:
 func _process(delta: float) -> void:
 	_update_enemy_visuals()
 	_update_look(delta)
+	_update_zoom(delta)
 	_update_view()
 	_update_overlay(delta)
 	_update_tracers()
@@ -517,7 +575,7 @@ func _update_view() -> void:
 	if third_person:
 		# JP: 追尾: 見回しの向きに合わせて、機体のまわりを回る(機体の局所で、後ろ = +z、上 = +y)。HUD は機体の向きの前方が画面中央の約束なので、見回さない間は合う
 		var cam_basis := Basis(q) * look
-		camera.global_transform = Transform3D(cam_basis, pos + cam_basis * Vector3(0.0, CHASE_UP, CHASE_BACK))
+		camera.global_transform = Transform3D(cam_basis, pos + cam_basis * Vector3(0.0, CHASE_UP, CHASE_BACK) * chase_zoom)
 		_own_visual.transform = Transform3D(Basis(q), pos)
 	else:
 		camera.global_transform = Transform3D(Basis(q) * look, pos)

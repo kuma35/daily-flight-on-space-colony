@@ -47,14 +47,19 @@ static func create_rigged(name: String) -> Dictionary:
 	if node == null:
 		return {"node": builtin_jet(), "loaded": false, "rig": null}
 	var rig = null
+	var rig_data := {}
 	var rig_path := dir.path_join("rig.json")
 	if FileAccess.file_exists(rig_path):
 		var json := JSON.new()        # parse_string はエラーを engine のエラーとして出すので、JSON を直接使う(警告だけにする)
 		if json.parse(FileAccess.get_file_as_string(rig_path)) == OK and typeof(json.data) == TYPE_DICTIONARY:
+			rig_data = json.data
 			rig = AircraftRig.attach(node, json.data)
 		else:
 			push_warning("rig.json を読めない: %s" % rig_path)
-	return {"node": _fit(node), "loaded": true, "rig": rig}
+	var holder := _fit(node)
+	if rig_data.has("chase_min_m"):                # 追尾視点のズームで、寄れる最小のカメラ距離(m)。既定(外接球の外)を置き換える
+		holder.set_meta(&"chase_min_m", float(rig_data["chase_min_m"]))
+	return {"node": holder, "loaded": true, "rig": rig}
 
 
 ## 機体の名前のフォルダ(存在するときだけ。名前が空・不正・フォルダが無いときは "")。
@@ -137,6 +142,7 @@ static func _fit(model: Node3D) -> Node3D:
 	var s := TARGET_LENGTH / box.size.z
 	model.scale = Vector3.ONE * s
 	model.position = -box.get_center() * s
+	holder.set_meta(&"radius", (box.size * s).length() * 0.5)       # 外接球の半径(m)。追尾視点のズームの、寄る限界に使う
 	return holder
 
 
