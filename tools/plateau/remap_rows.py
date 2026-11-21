@@ -1,7 +1,7 @@
 """Remap building row numbers in the user's settings after the building table was rebuilt.
 
 JP: 建物の表(buildings.f32)を作り直すと、行番号がずれる。行番号を持つ個人の設定(`home.cfg` の `building`、`hidden_buildings.cfg` の
-`rows`・`offsets`)を、古い表の建物と同じ建物(位置・大きさが一致する新しい表の行)へ、付け替える。
+`rows`・`offsets`、`lod2_colliders.cfg` の行)を、古い表の建物と同じ建物(位置・大きさが一致する新しい表の行)へ、付け替える。
 
 使い方:
     python3 -I tools/plateau/remap_rows.py <地形の名前> <古い地形のフォルダ> [--new <新しい地形のフォルダ>] [--apply]
@@ -147,6 +147,46 @@ def remap_hidden(path, land, mapping, new_count, apply):
     return out
 
 
+def remap_lod2_colliders(path, land, mapping, new_count, apply):
+    """Remap lod2_colliders.cfg's rows (JP: LOD2 の衝突判定の分割の行を付け替える)。Return a status list.
+
+    JP: 行ごとに 4 つのキー `b<行>`(箱)・`i<行>`(寄せる量)・`p<行>`(細かさ)・`w<行>`(向き)がある。箱は建物の座標系の値なので、
+    対応した建物で LOD2 の形が変わっていれば合わなくなる(その建物は、ゲームで選び直す)。
+    """
+    if not os.path.exists(path):
+        return ["lod2_colliders.cfg が無い(飛ばす)"]
+    lines = open(path, encoding="utf-8").read().split("\n")
+    s, e = _section_lines(lines, land)
+    if s is None:
+        return ["lod2_colliders.cfg に [%s] が無い(飛ばす)" % land]
+    out = []
+    entries = {}
+    kept = []
+    for ln in lines[s:e]:
+        m = re.match(r"^([bipw])(\d+)\s*=", ln)
+        if m:
+            entries.setdefault(int(m.group(2)), []).append((m.group(1), ln.split("=", 1)[1]))
+        elif not re.match(r"^count\s*=", ln):
+            kept.append(ln)
+    new_lines = ["count=%d" % new_count]
+    taken = set()
+    for row in sorted(entries):
+        if row not in mapping:
+            out.append("警告: LOD2 の衝突判定の分割の行 %d は、新しい表に対応する建物が無い。落とす" % row)
+            continue
+        if mapping[row] in taken:                          # 2 つの古い行が、同じ新しい行に対応した: 先の 1 つだけ(キーが二重にならないように)
+            out.append("警告: LOD2 の衝突判定の分割の行 %d は、行 %d と同じ新しい行に対応する。落とす" % (row, mapping[row]))
+            continue
+        taken.add(mapping[row])
+        for key, value in sorted(entries[row]):
+            new_lines.append("%s%d=%s" % (key, mapping[row], value))
+        out.append("LOD2 の衝突判定の分割: 行 %d → %d" % (row, mapping[row]))
+    if apply:
+        lines[s:e] = new_lines + kept
+        _backup_and_write(path, lines)
+    return out
+
+
 def _backup_and_write(path, lines):
     bak = path + ".bak-remap"
     if os.path.exists(bak):
@@ -173,19 +213,27 @@ def main():
     old, new = load_table(old_dir), load_table(new_dir)
     user = paths.user_dir()
     hidden_path = os.path.join(user, "hidden_buildings.cfg")
+    lod2_path = os.path.join(user, "lod2_colliders.cfg")
+    if os.path.exists(lod2_path):                        # lod2_colliders.cfg も同じ(hidden_buildings.cfg に無い地形だけが、二重に付け替わらないように)
+        ll = open(lod2_path, encoding="utf-8").read().split("\n")
+        c = _get(ll, land, "count")
+        if c is not None and int(c) != len(old):
+            sys.exit("lod2_colliders.cfg の [%s] の count=%s が、古い表の棟数 %d と違う(適用済み、または別の表)。何も書かない" % (land, c, len(old)))
     if os.path.exists(hidden_path):                      # 二重の適用・別の古い表の指定を止める: 記録の count は、古い表の棟数のはず
         hl = open(hidden_path, encoding="utf-8").read().split("\n")
         c = _get(hl, land, "count")
         if c is not None and int(c) != len(old):
             sys.exit("hidden_buildings.cfg の [%s] の count=%s が、古い表の棟数 %d と違う(適用済み、または別の表)。何も書かない" % (land, c, len(old)))
     if apply:                                            # 控えは、書く前に全部確かめる(半端に書かない)
-        for f in ("home.cfg", "hidden_buildings.cfg"):
+        for f in ("home.cfg", "hidden_buildings.cfg", "lod2_colliders.cfg"):
             if os.path.exists(os.path.join(user, f + ".bak-remap")):
                 sys.exit("控え %s.bak-remap が既にある。確かめて消してから、やり直す。何も書かない" % f)
     mapping = match_rows(old, new)
     print("古い表 %d 棟、新しい表 %d 棟、対応 %d 棟" % (len(old), len(new), len(mapping)))
     print(remap_home(os.path.join(user, "home.cfg"), land, mapping, apply))
     for ln in remap_hidden(os.path.join(user, "hidden_buildings.cfg"), land, mapping, len(new), apply):
+        print(ln)
+    for ln in remap_lod2_colliders(os.path.join(user, "lod2_colliders.cfg"), land, mapping, len(new), apply):
         print(ln)
     print("書き換えた" if apply else "(対応表を出しただけ。書き換えるなら --apply)")
 

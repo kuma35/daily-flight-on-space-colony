@@ -89,6 +89,31 @@ func toggle_hide_select() -> void:
 	home_picker.toggle(HomePickerScript.Mode.HIDE)
 
 
+## メニューの「LOD2 の衝突判定を分割」: LOD2 の建物の衝突判定を、複数の箱に分ける選択モードを入れる・終える。
+func toggle_collider_select() -> void:
+	course_maker.set_active(false)
+	home_picker.toggle(HomePickerScript.Mode.COLLIDER)
+
+
+## メニューの「分割した衝突判定を全て元に戻す」(確認のため、5 秒以内に 2 回押す)。
+func reset_colliders() -> void:
+	var n: int = props.split_count()
+	if n == 0:
+		guide.show_line("衝突判定を分割した建物は無い。")
+		return
+	var now := Time.get_ticks_msec()
+	if now - _collider_clear_armed_at > 5000:
+		_collider_clear_armed_at = now
+		guide.show_line("衝突判定を分割した建物 %d 棟を、全て元の 1 つの箱に戻す。5 秒以内にもう一度押すと実行。" % n)
+		return
+	_collider_clear_armed_at = -100000
+	var done: int = props.reset_all_splits()
+	guide.show_line("衝突判定を、%d 棟分、元の 1 つの箱に戻した。" % done if done >= 0 else "記録(lod2_colliders.cfg)を書けなかったので、戻さなかった。")
+
+
+var _collider_clear_armed_at := -100000
+
+
 ## メニューの「コースを作る」: コース作成モードを入れる・終える(ほかの選択モードは終える)。
 func toggle_course_make() -> void:
 	home_picker.set_active(false)

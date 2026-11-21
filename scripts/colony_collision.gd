@@ -30,6 +30,20 @@ static func append_building(colliders: PackedFloat32Array, base: Vector3, up: Ve
 	]))
 
 
+## 箱 1 つを、水平の縮小(WIDTH_SCALE)を掛けずに積む(LOD2 の建物を複数の箱に分けたもの。`colony_props.gd`)。縮小は、分けるときに、外に面した壁だけ寄せる(`lod2_collider.gd`)。
+## 箱ごとに縮めると、隣り合う箱の間に隙間ができる。屋根の下げは、append_building と同じ規則(`roof_height`)。
+static func append_exact(colliders: PackedFloat32Array, base: Vector3, up: Vector3, right: Vector3, width: float, depth: float, height: float) -> void:
+	colliders.append_array(PackedFloat32Array([
+		base.x, base.y, base.z, up.x, up.y, up.z, right.x, right.y, right.z,
+		0.5 * width, 0.5 * depth, roof_height(height),
+	]))
+
+
+## 屋根までの高さ → 判定の高さ(屋根側に余裕を持たせる。割合 HEIGHT_SCALE、上限 ROOF_MARGIN_MAX)。
+static func roof_height(height: float) -> float:
+	return height - minf(height * (1.0 - HEIGHT_SCALE), ROOF_MARGIN_MAX)
+
+
 ## 建物 i の、水平方向の判定の外接円の半径(半幅と半奥行きの対角線)。
 static func reach_radius(colliders: PackedFloat32Array, i: int) -> float:
 	var o := i * STRIDE

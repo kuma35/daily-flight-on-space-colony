@@ -18,8 +18,9 @@ const HomeLocation = preload("res://scripts/home_location.gd")
 ## 照準の線の長さ(m)。
 const REACH := 3000.0
 
-## モード。HOME = ホームを選ぶ(選ぶと屋内で試す)、HIDE = 建物の表示/非表示を切り替える。
-enum Mode { HOME, HIDE }
+## モード。HOME = ホームを選ぶ(選ぶと屋内で試す)、HIDE = 建物の表示/非表示を切り替える、
+## COLLIDER = LOD2 の建物の衝突判定を、複数の箱に分ける(`ColonyProps.split_collider`。2026-11-21)。
+enum Mode { HOME, HIDE, COLLIDER }
 
 var active := false
 var mode := Mode.HOME
@@ -30,6 +31,8 @@ var _layer: CanvasLayer
 var _label: Label
 var _cross: Label
 var _box: MeshInstance3D
+## 分割した建物の、判定の箱を重ねて見せる(橙。COLLIDER モードで、狙っている建物)。必要な数だけ作る。
+var _extra_boxes: Array = []
 ## 狙っている建物(`colliders` の番号。無ければ -1)。
 var _hit := -1
 var _frame := 0
@@ -93,6 +96,9 @@ func set_active(on: bool, m := Mode.HOME) -> void:
 	mode = m
 	if _props != null and _props.has_method("hidden_markers_visible"):
 		_props.hidden_markers_visible(on and m == Mode.HIDE)
+	if _props != null and _props.has_method("collider_markers_visible"):
+		_props.collider_markers_visible(on and m == Mode.COLLIDER)       # 分割した建物の判定の箱を、緑で見せる
+	_set_extra_boxes([])
 	_layer.visible = on
 	_box.visible = false
 	_hit = -1
@@ -100,7 +106,9 @@ func set_active(on: bool, m := Mode.HOME) -> void:
 	if on:
 		_show_hit()                              # 最初の数フレームも、文字が空にならないように
 	if _guide != null and on:
-		if m == Mode.HIDE:
+		if m == Mode.COLLIDER:
+			_guide.show_line("LOD2 の衝突判定: 照準を LOD2 の建物に合わせて、右クリック(か Enter)で、複数の箱に分割(もう一度で元の 1 つの箱)。緑の箱 = 分割した建物。J = 細かさ(大雑把 → 粗い → 標準 → 細かい。最低単位 = 建物の短辺 × 係数)、M / N = 外周の寄せ(0.5 m)、K = 元に戻す。Q か O でやめる。")
+		elif m == Mode.HIDE:
 			_guide.show_line("建物の表示・非表示: 照準を建物に合わせて、右クリック(か Enter)で切り替え。青い箱 = 非表示の建物。底の高さ: J = 基準の切り替え、M / N = 上げる・下げる(Shift で 5 m)、K = 戻す。Q か O でやめる。")
 		else:
 			_guide.show_line("ホームを選ぶ: 照準を建物に合わせて、右クリック(か Enter)。Q か O でやめる。")
@@ -120,6 +128,8 @@ func _process(_delta: float) -> void:
 	var p1 := p0 + cam.project_ray_normal(center) * REACH
 	var r: Array = Collision.segment_hit_nearest(_boxes(), p0, p1)
 	_hit = int(r[0])
+	if _hit >= 0 and _props.has_method("primary_of"):
+		_hit = _props.primary_of(_hit)                   # 分割した建物の、判定の箱に当たったら、元の建物の番号に直す
 	_show_hit()
 
 
@@ -131,16 +141,17 @@ func _boxes() -> PackedFloat32Array:
 ## 狙っている建物の、枠と文字。表示・非表示のモードでは、どの状態でも、最後に「終了は E」を出す(ユーザー指示 2026-11-17)。
 func _show_hit() -> void:
 	_set_hit_text()
-	if mode == Mode.HIDE:
+	if mode == Mode.HIDE or mode == Mode.COLLIDER:
 		_label.text += "\n【終了は O】(Q でも可)"
 
 
 func _set_hit_text() -> void:
 	if _hit < 0:
 		_box.visible = false
-		_label.text = "建物の表示・非表示(狙っている建物は無い)" if mode == Mode.HIDE else "ホームを選ぶ(狙っている建物は無い)"
+		_set_extra_boxes([])
+		_label.text = "建物の表示・非表示(狙っている建物は無い)" if mode == Mode.HIDE else ("LOD2 の衝突判定(狙っている建物は無い)" if mode == Mode.COLLIDER else "ホームを選ぶ(狙っている建物は無い)")
 		return
-	var c: PackedFloat32Array = _boxes()
+	var c: PackedFloat32Array = _props.pick_colliders      # 枠は、原本で描く(分割した建物の元の箱は、いまの判定では遠くへ動かしてあることがある)
 	var o := _hit * Collision.STRIDE
 	var base := Vector3(c[o], c[o + 1], c[o + 2])
 	var up := Vector3(c[o + 3], c[o + 4], c[o + 5])
@@ -154,6 +165,10 @@ func _set_hit_text() -> void:
 	var row_info: Array = _props.collider_rows[_hit]
 	if int(row_info[1]) < 0:
 		_label.text = "この建物は選べない(地形の建物ではない)"
+		_set_extra_boxes([])
+		return
+	if mode == Mode.COLLIDER:
+		_set_collider_text(row_info, hw * 2.0, hd * 2.0, h)
 		return
 	if mode == Mode.HIDE:
 		var hid: bool = _props.is_hidden(_hit)
@@ -174,6 +189,42 @@ func _set_hit_text() -> void:
 		"部屋が入る" if fits else "部屋が入らない(はみ出す。選べる)"]
 
 
+## COLLIDER モードの文字と枠。分割した建物は、判定の箱を全部、橙で重ねる(元の 1 つの箱の枠は消す)。
+func _set_collider_text(row_info: Array, w: float, d: float, h: float) -> void:
+	if not _props.can_split(_hit):
+		_label.text = "%s の %d 番: LOD2 の建物ではないので、衝突判定は分けられない(約 %.0f x %.0f m、高さ約 %.0f m)" % [row_info[0], int(row_info[1]), w, d, h]
+		_set_extra_boxes([])
+		return
+	var info: Dictionary = _props.split_info(_hit)
+	if info.is_empty():
+		_set_extra_boxes([])
+		_label.text = "%s の %d 番  約 %.0f x %.0f m、高さ約 %.0f m  [衝突判定: 1 つの箱]\n右クリック(か Enter)で、複数の箱に分割 / Q か O でやめる  (分割した建物 %d 棟)" % [
+			row_info[0], int(row_info[1]), w, d, h, _props.split_count()]
+		return
+	var xfs: Array = _props.split_box_transforms(_hit)
+	_box.visible = xfs.is_empty()                       # 分割の箱を使っていない(非表示・詳細 OFF)ときは、元の 1 つの箱の枠
+	_set_extra_boxes(xfs)
+	_label.text = "%s の %d 番  [衝突判定: 分割 %d 個(細かさ %s、外周の寄せ %.1f m)]\n右クリック(か Enter)で元の 1 つの箱へ  J = 細かさ / M・N = 外周の寄せ ±0.5 m / K = 元に戻す  (分割した建物 %d 棟)" % [
+		row_info[0], int(row_info[1]), xfs.size() if not xfs.is_empty() else info.boxes.size(), _props.COLLIDER_PRESETS[int(info.preset)].name, float(info.inset), _props.split_count()]
+
+
+## 橙の箱を、transforms の数だけ出す(足りなければ作る。余りは隠す)。
+func _set_extra_boxes(transforms: Array) -> void:
+	while _extra_boxes.size() < transforms.size():
+		var mi := MeshInstance3D.new()
+		mi.mesh = _box.mesh
+		mi.material_override = _box.material_override
+		mi.top_level = true
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+		_extra_boxes.append(mi)
+	for i in _extra_boxes.size():
+		var mi: MeshInstance3D = _extra_boxes[i]
+		mi.visible = i < transforms.size()
+		if mi.visible:
+			mi.global_transform = transforms[i]
+
+
 func _input(event: InputEvent) -> void:
 	if not active or not UiState.accepts_input() or SceneRouter.busy:
 		return
@@ -189,6 +240,10 @@ func _input(event: InputEvent) -> void:
 			or event.is_action_pressed(&"bldg_raise", true) or event.is_action_pressed(&"bldg_lower", true)):
 		get_viewport().set_input_as_handled()
 		_adjust(event)
+	elif mode == Mode.COLLIDER and (event.is_action_pressed(&"bldg_align") or event.is_action_pressed(&"bldg_reset")
+			or event.is_action_pressed(&"bldg_raise") or event.is_action_pressed(&"bldg_lower")):
+		get_viewport().set_input_as_handled()
+		_adjust_collider(event)
 
 
 ## 狙っている建物の底の高さを調節する(J / M / N / K)。M / N は押し続けると繰り返す。
@@ -214,11 +269,40 @@ func _adjust(event: InputEvent) -> void:
 	_show_hit()
 
 
+## 狙っている建物の衝突判定の分割を調整する(J = 細かさ、M / N = 外周の寄せ ±0.5 m、K = 元に戻す)。分割していない建物は、何もしない。
+func _adjust_collider(event: InputEvent) -> void:
+	if _hit < 0 or not _props.can_split(_hit):
+		return
+	var info: Dictionary = _props.split_info(_hit)
+	if info.is_empty():
+		return
+	var ok := true
+	if event.is_action_pressed(&"bldg_align"):
+		ok = _props.split_collider(_hit, (int(info.preset) + 1) % _props.COLLIDER_PRESETS.size())
+	elif event.is_action_pressed(&"bldg_reset"):
+		ok = _props.reset_split(_hit)
+	elif event.is_action_pressed(&"bldg_raise"):
+		ok = _props.set_split_inset(_hit, float(info.inset) + 0.5)
+	else:
+		ok = _props.set_split_inset(_hit, float(info.inset) - 0.5)
+	if not ok and _guide != null:
+		_guide.show_line("衝突判定を変えられなかった(記録 lod2_colliders.cfg を書けない、または屋根が取れない)。")
+	_show_hit()
+
+
 func _pick() -> void:
 	if _hit < 0:
 		return
 	var row_info: Array = _props.collider_rows[_hit]
 	if int(row_info[1]) < 0:
+		return
+	if mode == Mode.COLLIDER:
+		if not _props.can_split(_hit):
+			return
+		var ok: bool = _props.reset_split(_hit) if _props.is_split(_hit) else _props.split_collider(_hit)
+		if not ok and _guide != null:
+			_guide.show_line("衝突判定を分けられなかった(屋根が取れない、または記録 lod2_colliders.cfg を書けない)。")
+		_show_hit()
 		return
 	if mode == Mode.HIDE:
 		var before: bool = _props.is_hidden(_hit)

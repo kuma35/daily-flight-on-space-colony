@@ -324,3 +324,12 @@ tooltip_text = "屋外で地面を狙って右クリックすると、エアレ�
 [node name="CourseClearButton" type="Button" parent="EditPanel/Margin/Items"]
 text = "コースを全て消す"
 tooltip_text = "いまいるセクタのコース(リング・バルーン)を全て消す。誤操作を防ぐため、5 秒以内に 2 回押す"
+
+
+[node name="ColliderSelectButton" type="Button" parent="EditPanel/Margin/Items"]
+text = "LOD2 の衝突判定を分割"
+tooltip_text = "屋外で LOD2 の建物を狙って右クリックすると、衝突判定を、複数の箱(基壇と塔など)に自動で分割する。緑の箱 = 分割した建物。J = 細かさ、M / N = 外周の寄せ、K = 元に戻す。もう一度押すと終える。詳細表示(LOD2)が ON のときに使われ、OFF のときは元の 1 つの箱"
+
+[node name="ColliderClearButton" type="Button" parent="EditPanel/Margin/Items"]
+text = "分割した衝突判定を全て元に戻す"
+tooltip_text = "分割した衝突判定を全て、元の 1 つの箱に戻す。誤操作を防ぐため、5 秒以内に 2 回押す"

@@ -53,6 +53,8 @@ const VEHICLE_F16 := 3
 @onready var hide_reset_button: Button = $EditPanel/Margin/Items/HideResetButton
 @onready var course_make_button: Button = $EditPanel/Margin/Items/CourseMakeButton
 @onready var course_clear_button: Button = $EditPanel/Margin/Items/CourseClearButton
+@onready var collider_select_button: Button = $EditPanel/Margin/Items/ColliderSelectButton
+@onready var collider_clear_button: Button = $EditPanel/Margin/Items/ColliderClearButton
 @onready var reset_button: Button = $Panel/Margin/Items/ResetButton
 @onready var quit_button: Button = $Panel/Margin/Items/QuitButton
 
@@ -91,6 +93,8 @@ func _ready() -> void:
 	hide_reset_button.pressed.connect(_on_hide_reset)
 	course_make_button.pressed.connect(_on_course_make)
 	course_clear_button.pressed.connect(_on_course_clear)
+	collider_select_button.pressed.connect(_on_collider_select)
+	collider_clear_button.pressed.connect(_on_collider_clear)
 	home_select_button.pressed.connect(_on_home_select)
 	home_reset_button.pressed.connect(_on_home_reset)
 	quit_button.pressed.connect(_on_quit)
@@ -261,7 +265,7 @@ func _refresh_edit_panel() -> void:
 
 func _edit_buttons() -> Array[Button]:
 	return [home_select_button, home_reset_button, hide_select_button, hide_reset_button,
-		course_make_button, course_clear_button]
+		course_make_button, course_clear_button, collider_select_button, collider_clear_button]
 
 
 ## エディットの項目を押したとき、使えない場面なら案内を出して false(何もしない)。
@@ -348,6 +352,25 @@ func _on_course_clear() -> void:
 	var scene := get_tree().current_scene
 	if scene != null and scene.has_method("reset_course"):
 		scene.reset_course()
+
+
+## LOD2 の衝突判定の分割の選択モードを入れる・終える(屋外の場面)。
+func _on_collider_select() -> void:
+	if not _edit_gate():
+		return
+	_set_open(false)
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("toggle_collider_select"):
+		scene.toggle_collider_select()
+
+
+## 分割した衝突判定を、全て元に戻す(確認のため、5 秒以内に 2 回押す。場面に任せる)。メニューは開いたままにして、2 回目を押せるようにする。
+func _on_collider_clear() -> void:
+	if not _edit_gate():
+		return
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("reset_colliders"):
+		scene.reset_colliders()
 
 
 ## 非表示の建物を、全て表示に戻す。

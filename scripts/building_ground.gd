@@ -28,12 +28,42 @@ func count() -> int:
 
 
 ## 建物 1 棟を足す。base = 底の中心(ワールド)、up = 上向き、right = 幅の向き(単位ベクトルで up に直交)、width / depth / height = 見える箱の大きさ(m)。
-func add(base: Vector3, up: Vector3, right: Vector3, width: float, depth: float, height: float) -> void:
+## 戻り値 = 箱の番号。
+func add(base: Vector3, up: Vector3, right: Vector3, width: float, depth: float, height: float) -> int:
 	var index := count()
 	boxes.append_array(PackedFloat32Array([
 		base.x, base.y, base.z, up.x, up.y, up.z, right.x, right.y, right.z,
 		0.5 * width, 0.5 * depth, height,
 	]))
+	_register(index, base, width, depth)
+	return index
+
+
+## 箱 index の中身を、新しい箱に置き換える(LOD2 の建物の分割をやり直すとき。`ColonyProps`)。無効にしている箱は、無効のまま(x は、元の値だけ新しくする)。
+## 格子には、新しい位置の格子を足す(古い格子は残る。候補に挙がっても、足跡の判定で外れる)。
+func update_box(index: int, base: Vector3, up: Vector3, right: Vector3, width: float, depth: float, height: float) -> void:
+	var o := index * Collision.STRIDE
+	var x := base.x
+	if _disabled.has(index):
+		_disabled[index] = base.x
+		x = 1.0e9
+	boxes[o] = x
+	boxes[o + 1] = base.y
+	boxes[o + 2] = base.z
+	boxes[o + 3] = up.x
+	boxes[o + 4] = up.y
+	boxes[o + 5] = up.z
+	boxes[o + 6] = right.x
+	boxes[o + 7] = right.y
+	boxes[o + 8] = right.z
+	boxes[o + 9] = 0.5 * width
+	boxes[o + 10] = 0.5 * depth
+	boxes[o + 11] = height
+	_register(index, base, width, depth)
+
+
+## 箱 index を、足跡の格子に登録する(すでにある格子は、重ねて足さない)。
+func _register(index: int, base: Vector3, width: float, depth: float) -> void:
 	var reach := 0.5 * Vector2(width, depth).length()
 	var c := _cell_xy(base)
 	var span := int(ceil(reach / CELL))
@@ -43,8 +73,9 @@ func add(base: Vector3, up: Vector3, right: Vector3, width: float, depth: float,
 			if not _grid.has(key):
 				_grid[key] = PackedInt32Array()
 			var list: PackedInt32Array = _grid[key]
-			list.append(index)
-			_grid[key] = list
+			if not list.has(index):
+				list.append(index)
+				_grid[key] = list
 
 
 ## 箱 index を、屋根の地面として使う・使わない(非表示にした建物。`ColonyProps.set_building_hidden`)。無効にした箱は、遠くへ動かして、足跡に入らないようにする

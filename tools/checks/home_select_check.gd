@@ -165,8 +165,8 @@ func _check_collider_rows(phys: Node, startup: Dictionary) -> void:
 	var tables := {}
 	for i in n:
 		var info: Array = props.collider_rows[i]
-		if int(info[1]) < 0:
-			continue
+		if int(info[1]) < 0 or props._extra_of.has(i):
+			continue                                     # 家・住宅地、LOD2 の衝突判定を分割した枠(末尾に足した別の箱。位置は、建物の底の中心でない)は、飛ばす
 		var land := str(info[0])
 		if not tables.has(land):
 			var t = BuildingsScript.new()

@@ -39,6 +39,22 @@ const TerrainBuildingsScript = preload("res://scripts/terrain_buildings.gd")
 const BuildingGroundScript = preload("res://scripts/building_ground.gd")
 const TerrainLod2Script = preload("res://scripts/terrain_lod2.gd")
 const HiddenScript = preload("res://scripts/hidden_buildings.gd")
+const Lod2ColliderScript = preload("res://scripts/lod2_collider.gd")
+const Lod2CollidersScript = preload("res://scripts/lod2_colliders.gd")
+
+## LOD2 の建物の衝突判定の分割の細かさ(J で順に切り替える)。`lod2_collider.gd` の DEFAULTS を上書きする。
+## unit_scale = **分割の最低単位 = LOD1 のフットプリントの短辺 × この係数**(m。それより細かい出っ張り・突起は、衝突判定にしない。ユーザー指示 2026-11-21)。
+## rects_per_tier = 各段に、長方形を最大いくつ取るか。fit = 1 は、つながった塊を囲む長方形(外接。内接でなくてよい。ユーザー指示)、0 は、領域に内接する最大の長方形。
+## どちらも、外に面した壁は、さらに寄せて小さめにする(`inset`)。rects_per_tier = 0 は、領域を隙間なく長方形に分ける(細かい)。
+## 最初の分割は「大雑把」(段 2 つ = 低層階の箱 1 つ + 高層階の箱 1 つ)から。箱ができなければ、次の細かさへ進む(`split_collider`)。
+const COLLIDER_PRESETS := [
+	{"name": "大雑把", "unit_scale": 0.5, "cell": 3.0, "max_tiers": 2, "min_area": 12.0, "max_boxes": 6, "smooth": 2, "rects_per_tier": 1, "fit": 1},
+	{"name": "粗い", "unit_scale": 0.3, "cell": 3.0, "max_tiers": 3, "min_area": 12.0, "max_boxes": 8, "smooth": 2, "rects_per_tier": 2, "fit": 1},
+	{"name": "標準", "unit_scale": 0.15, "max_tiers": 4, "rects_per_tier": 4, "max_boxes": 12},
+	{"name": "細かい", "unit_scale": 0.0, "cell": 1.5, "max_tiers": 8, "tier_penalty": 30.0, "min_area": 4.0, "max_boxes": 40, "smooth": 0, "rects_per_tier": 0},
+]
+const COLLIDER_INSET_DEFAULT := 1.5
+const COLLIDER_INSET_MAX := 6.0
 
 ## 底の高さの調節の基準(J で順に切り替える。0 = 元のデータ = フットプリントの中心の地形の高さ)。6 = M/N で動かした値。
 const REF_NAMES := ["中心(元のデータ)", "フットプリントの最低", "フットプリントの平均", "フットプリントの最高", "周囲の平均", "周囲の最高", "手動"]
@@ -91,6 +107,21 @@ var _offset := {}
 var _samples := {}
 ## LOD2 のホルダーの元の変換(ci → Transform3D。調節で動かす)。
 var _lod2_xf0 := {}
+## LOD2 の建物のメッシュの部品(ci → Array of {mesh, ...})。衝突判定の分割(`split_collider`)に使う。
+var _lod2_parts := {}
+## 衝突判定を複数の箱に分けた LOD2 の建物(ci → {boxes, inset, preset, yaw})。`boxes` = 寄せる前の箱(`lod2_collider.gd`)。
+## 箱の座標系 = LOD2 のホルダーの座標系を、`yaw`(ラジアン。y 軸まわり)だけ回したもの(建物の向き = LOD1 の箱の向き。軸にそろえると、斜めの建物が階段状になり、箱が何倍にも増える)。
+var _split := {}
+## 分割の箱の枠(ci → {c: 飛行の判定の枠の ci の配列, g: 屋根の地面の箱の番号の配列, nc: 今使っている数, ng, cgeo: [{base, ch}], ggeo: [{base}]})。
+## 枠は、やり直しても捨てず、再利用する(パック配列の途中を消さない。余った枠は、無効にしておく)。
+var _slots := {}
+## 読み込んだが、反映できなかった記録(地形 → {行 → 記録})。保存のとき、消さずに戻す。
+var _unapplied := {}
+## 分割の枠の ci → 元の建物の ci。
+var _extra_of := {}
+## 緑の目印(分割した建物の判定の箱。衝突判定を選ぶモードの間だけ)。
+var _collider_markers: MultiMeshInstance3D
+var _collider_markers_wanted := false
 ## 青い目印(非表示の建物の位置。非表示の選択モードの間だけ)。
 var _markers: MultiMeshInstance3D
 var _placed: Array = []      # 置いた建物の [底の中心, 平面の外接円の半径]。重なり避けに使う
@@ -117,6 +148,7 @@ func _ready() -> void:
 	LoadTimer.mark("ColonyProps: 道・橋・家")
 	_build_terrain_buildings()
 	pick_colliders = colliders.duplicate()        # 原本(Packed 配列は参照で渡るので、複製する)
+	_apply_saved_colliders()                      # 分割の箱は、非表示・調節より先(それらが、分割の箱にもかかる)
 	_apply_saved_hidden()
 	LoadTimer.mark("ColonyProps: 地形の建物(箱・LOD2)")
 	LoadTimer.progress("描画の準備中…", 0.94)
@@ -362,6 +394,7 @@ func _build_lod2_meshes(root: Node3D, field, table, lod2, center_deg: float) -> 
 		if hci >= 0:
 			_lod2_holder[hci] = holder
 			_lod2_xf0[hci] = holder.transform
+			_lod2_parts[hci] = b.parts
 		for part in b.parts:
 			var mat: StandardMaterial3D
 			if part.texture != null:
@@ -404,19 +437,16 @@ func set_building_hidden(ci: int, hidden: bool) -> void:
 	if not _box_ref.has(ci) or hidden == _hidden.has(ci):
 		return
 	var ref: Array = _box_ref[ci]
-	var o := ci * Collision.STRIDE
 	if hidden:
 		_hidden[ci] = true
 		(ref[0] as MultiMesh).set_instance_transform(ref[1], Transform3D(Basis.from_scale(Vector3.ZERO), (ref[2] as Transform3D).origin))
-		colliders[o] = 1.0e9                 # 遠くへ動かす(球の足切りで外れる。高さを負にすると、地面の下に薄い箱ができてしまう)
 	else:
 		_hidden.erase(ci)
 		(ref[0] as MultiMesh).set_instance_transform(ref[1], ref[2])
-		colliders[o] = pick_colliders[o]
+	_refresh_colliders(ci)                   # 判定・屋根の地面を、有効 / 無効にする(分割した建物は、その箱も)。無効 = x を遠くへ動かす(球の足切りで外れる。高さを負にすると、地面の下に薄い箱ができてしまう)
 	if _lod2_holder.has(ci):
 		(_lod2_holder[ci] as Node3D).visible = not hidden
-	if _ground != null and _ground_index.has(ci):
-		_ground.set_enabled(_ground_index[ci], not hidden)
+	_refresh_collider_markers()
 
 
 ## 建物 ci の、非表示・表示を切り替えて、保存する。切り替えたあとの状態(true = 非表示)。対象外・保存できなかったときは、変えずに今の状態を返す。
@@ -476,6 +506,389 @@ func _apply_saved_hidden() -> void:
 			set_building_hidden(_row_ci.get("%s:%d" % [land, row], -1), true)
 
 
+# --- LOD2 の建物の、衝突判定の分割(`lod2_collider.gd`。`home_picker.gd` の COLLIDER モード。`user://lod2_colliders.cfg`) ------------------
+# 低層階が広く一部だけ超高層の建物は、LOD1 の「1 つの箱」だと、低層階の上空まで衝突する。選んだ LOD2 の建物だけ、複数の箱に分ける。
+# **LOD1 の箱(元の ci)は、そのまま持つ**。分割の箱は、配列の末尾に足した枠(ci)で、メニューの「建物の詳細(LOD2)」に合わせて、どちらか一方だけを有効にする
+# (ON = 分割の箱、OFF = LOD1 の箱。見た目と判定が合う)。非表示・底の高さの調節は、両方にかかる。F-16 の判定(`colliders`)と、屋根の地面(`_ground`)の両方。
+
+## 分割の枠の ci → 元の建物の ci。元の ci(や、分割していない建物)は、そのまま返す。
+func primary_of(ci: int) -> int:
+	return int(_extra_of.get(ci, ci))
+
+
+## 建物 ci が、衝突判定を分けられるか(LOD2 の建物か)。
+func can_split(ci: int) -> bool:
+	ci = primary_of(ci)
+	return _lod2_parts.has(ci) and _geo.has(ci)
+
+
+func is_split(ci: int) -> bool:
+	return _split.has(primary_of(ci))
+
+
+## 分割の記録 {boxes, inset, preset}。無ければ空。
+func split_info(ci: int) -> Dictionary:
+	return _split.get(primary_of(ci), {})
+
+
+## 衝突判定を分けた建物の数。
+func split_count() -> int:
+	return _split.size()
+
+
+## 分割の箱を使う状態か(分けてあって、「建物の詳細(LOD2)」が ON)。
+func _use_split(ci: int) -> bool:
+	return _split.has(ci) and UiState.building_detail
+
+
+## 建物 ci(元)の判定・屋根の地面を、いまの状態(非表示・分割・LOD2 の ON / OFF)に合わせて、有効 / 無効にする。
+## 無効 = 判定の箱の x を遠くへ動かす(球の足切りで外れる)。有効に戻すとき、pick_colliders(原本)の x を使う。
+func _refresh_colliders(ci: int) -> void:
+	var hidden := _hidden.has(ci)
+	var use := _use_split(ci)
+	_set_collider_enabled(ci, not hidden and not use)
+	if _ground != null and _ground_index.has(ci):
+		_ground.set_enabled(_ground_index[ci], not hidden and not use)
+	if not _slots.has(ci):
+		return
+	var s: Dictionary = _slots[ci]
+	var cs: Array = s.c
+	for k in cs.size():
+		_set_collider_enabled(int(cs[k]), not hidden and use and k < int(s.nc))
+	var gs: Array = s.g
+	for k in gs.size():
+		_ground.set_enabled(int(gs[k]), not hidden and use and k < int(s.ng))
+
+
+func _set_collider_enabled(slot: int, on: bool) -> void:
+	var o := slot * Collision.STRIDE
+	colliders[o] = pick_colliders[o] if on else 1.0e9
+
+
+## 建物 ci(LOD2)のメッシュの三角形(メッシュの座標系 = ホルダーの座標系。LOD1 の箱とは、yaw の分だけ向きが違う)。
+func _lod2_triangles(ci: int) -> PackedVector3Array:
+	var tris := PackedVector3Array()
+	for part in _lod2_parts.get(ci, []):
+		tris.append_array(Lod2ColliderScript.triangles_of(part.mesh))
+	return tris
+
+
+## 建物 ci の向き(ラジアン): LOD2 のホルダーの x 軸から、LOD1 の箱の幅の向きまでの、y 軸まわりの角度。
+func _building_yaw(ci: int) -> float:
+	var xf: Transform3D = _lod2_xf0[ci]
+	var right: Vector3 = (_geo[ci] as Dictionary).right
+	return atan2(right.dot(xf.basis.z), right.dot(xf.basis.x))
+
+
+## 三角形を、y 軸まわりに −yaw だけ回す(建物の向きにそろえる。x' = 建物の幅の向き、z' = 奥行きの向き)。
+func _rotated(tris: PackedVector3Array, yaw: float) -> PackedVector3Array:
+	var c := cos(yaw)
+	var s := sin(yaw)
+	var out := PackedVector3Array()
+	out.resize(tris.size())
+	for i in tris.size():
+		var v := tris[i]
+		out[i] = Vector3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z)
+	return out
+
+
+## 分割の細かさの番号 → lod2_collider.gd へ渡す設定。分割の最低単位(min_unit)= 建物 ci の LOD1 のフットプリントの短辺 × unit_scale。
+func _preset_params(preset: int, ci: int) -> Dictionary:
+	var p: Dictionary = (COLLIDER_PRESETS[clampi(preset, 0, COLLIDER_PRESETS.size() - 1)] as Dictionary).duplicate()
+	p.erase("name")
+	var g: Dictionary = _geo[ci]
+	p["min_unit"] = minf(float(g.width), float(g.depth)) * float(p.get("unit_scale", 0.0))
+	p.erase("unit_scale")
+	return p
+
+
+## 建物 ci(元)を、衝突判定を複数の箱に分ける(`preset` = 細かさの番号、`inset` = 外に面した壁を寄せる量 m。省略 = 今の値、無ければ標準・既定)。保存まで行う。
+## 分けられない(LOD2 でない・屋根が取れない)・保存できなかったときは、false(元の状態のまま)。
+func split_collider(ci: int, preset := -1, inset := -1.0) -> bool:
+	ci = primary_of(ci)
+	if not can_split(ci):
+		return false
+	var old: Dictionary = _split.get(ci, {})
+	var pre: int = preset if preset >= 0 else int(old.get("preset", 0))
+	var ins: float = inset if inset >= 0.0 else float(old.get("inset", COLLIDER_INSET_DEFAULT))
+	var yaw := _building_yaw(ci)
+	var tris := _rotated(_lod2_triangles(ci), yaw)
+	var boxes: Array = []
+	while pre < COLLIDER_PRESETS.size():                 # 最低単位が大きすぎて、箱ができなければ、次の細かさへ進む
+		boxes = Lod2ColliderScript.split(tris, _preset_params(pre, ci))
+		if not boxes.is_empty():
+			break
+		pre += 1
+	if boxes.is_empty():
+		return false
+	return _set_split(ci, {"boxes": boxes, "inset": clampf(ins, 0.0, COLLIDER_INSET_MAX), "preset": pre, "yaw": yaw})
+
+
+## 外に面した壁を寄せる量だけを変える(箱は、そのまま)。保存まで行う。
+func set_split_inset(ci: int, inset: float) -> bool:
+	ci = primary_of(ci)
+	if not _split.has(ci):
+		return false
+	var e: Dictionary = (_split[ci] as Dictionary).duplicate()
+	e["inset"] = clampf(snappedf(inset, 0.01), 0.0, COLLIDER_INSET_MAX)
+	return _set_split(ci, e)
+
+
+## 分割の記録 e を、建物 ci に適用して保存する。保存できなければ、元へ戻して false。
+func _set_split(ci: int, e: Dictionary) -> bool:
+	var old = _split.get(ci)
+	_split[ci] = e
+	_materialize_split(ci)
+	if not _save_split(str(collider_rows[ci][0])):
+		if old != null:
+			_split[ci] = old
+			_materialize_split(ci)
+		else:
+			_split.erase(ci)
+			_retire_slots(ci)
+			_refresh_colliders(ci)
+		_refresh_collider_markers()
+		return false
+	_refresh_collider_markers()
+	return true
+
+
+## 建物 ci の分割を、やめて元の 1 つの箱に戻す。保存まで行う。保存できなければ、変えずに false。
+func reset_split(ci: int) -> bool:
+	ci = primary_of(ci)
+	if not _split.has(ci):
+		return true
+	var old: Dictionary = _split[ci]
+	_split.erase(ci)
+	if not _save_split(str(collider_rows[ci][0])):
+		_split[ci] = old                                   # 保存できなければ、変えない
+		return false
+	_retire_slots(ci)
+	_refresh_colliders(ci)
+	_refresh_collider_markers()
+	return true
+
+
+## 分割を全部やめる。戻した数を返す。記録を書けなかったときは -1(何も変えない)。
+func reset_all_splits() -> int:
+	var n := _split.size()
+	var lands := {}
+	for ci in _split:
+		lands[str(collider_rows[ci][0])] = true
+	var done: Array = []
+	for land in lands:
+		if not Lod2CollidersScript.save_land(land, _unapplied.get(land, {}), int(_land_counts.get(land, 0))):
+			for l2 in done:                                # 途中で失敗したら、先に空にした地形の記録を、元へ戻す(何も変えなかった、にする)
+				_save_split(str(l2))
+			return -1
+		done.append(land)
+	for ci in _split.keys():
+		_split.erase(ci)
+		_retire_slots(int(ci))
+		_refresh_colliders(int(ci))
+	_refresh_collider_markers()
+	return n
+
+
+## 地形 land の分割を保存する。反映できなかった記録(その建物が、いまは LOD2 でない、など)も、消さずに残す。
+func _save_split(land: String) -> bool:
+	var entries: Dictionary = (_unapplied.get(land, {}) as Dictionary).duplicate()
+	for ci in _split:
+		if str(collider_rows[ci][0]) == land:
+			entries[int(collider_rows[ci][1])] = _split[ci]
+	return Lod2CollidersScript.save_land(land, entries, int(_land_counts.get(land, 0)))
+
+
+## 建物を作り終えたあと、保存してある分割を反映する(非表示・底の高さの調節より先)。
+func _apply_saved_colliders() -> void:
+	for land in _land_counts:
+		var saved: Dictionary = Lod2CollidersScript.load_land(land, int(_land_counts[land]))
+		for row in saved:
+			var ci: int = _row_ci.get("%s:%d" % [land, row], -1)
+			if ci < 0 or not can_split(ci):
+				if not _unapplied.has(land):
+					_unapplied[land] = {}
+				_unapplied[land][row] = saved[row]          # 反映できないが、消さずに保存し続ける
+				continue
+			_split[ci] = saved[row]
+			_materialize_split(ci)
+
+
+## 建物 ci の分割の枠を、全部使わない状態にする(判定・照準の原本の x を遠くへ置き、屋根の地面も無効)。枠は捨てず、再利用する。
+func _retire_slots(ci: int) -> void:
+	if not _slots.has(ci):
+		return
+	var s: Dictionary = _slots[ci]
+	for slot in s.c:
+		pick_colliders[int(slot) * Collision.STRIDE] = 1.0e9          # 照準の原本からも外す(使わない枠が、別の建物の照準を遮らないように)
+		colliders[int(slot) * Collision.STRIDE] = 1.0e9
+	s.nc = 0
+	s.ng = 0
+	for g in s.g:
+		_ground.set_enabled(int(g), false)
+
+
+## 分割の記録(_split[ci])の箱を、判定の枠・屋根の地面の箱へ書く(足りない枠は、配列の末尾に足す。余った枠は、無効にしておく)。
+## 判定 = 外に面した壁を寄せた箱 + 裾の箱(`shrink_exposed`)、屋根の地面 = 寄せる前の箱(見える建物そのまま)。
+func _materialize_split(ci: int) -> void:
+	var sp: Dictionary = _split[ci]
+	# JP: 箱の座標系は、LOD2 のメッシュの座標系 = ホルダーの座標系(x = スピンワード、y = 上、z = −軸方向。**yaw 無し**)。
+	# LOD1 の箱(`_geo` の right・depth_dir)は、建物の向きに合わせて yaw があるので、使わない(使うと、箱が建物と違う向きになる)。原点 = 判定の底(sink を引いた位置)
+	var xf: Transform3D = _lod2_xf0[ci]
+	var yaw: float = float(sp.get("yaw", 0.0))
+	var up: Vector3 = xf.basis.y
+	var right: Vector3 = xf.basis * Vector3(cos(yaw), 0.0, sin(yaw))        # 建物の幅の向き(ホルダーの座標系を yaw だけ回した x')
+	var dd: Vector3 = xf.basis * Vector3(-sin(yaw), 0.0, cos(yaw))          # 奥行きの向き(z' = right × up)
+	var cb: Vector3 = xf.origin
+	var base_boxes: Array = sp.boxes
+	var flight: Array = Lod2ColliderScript.shrink_exposed(base_boxes, float(sp.inset))
+	var s: Dictionary = _slots.get(ci, {"c": [], "g": [], "nc": 0, "ng": 0, "cgeo": [], "ggeo": []})
+	for k in flight.size():
+		var b: Array = flight[k]
+		var w := float(b[1]) - float(b[0])
+		var d := float(b[3]) - float(b[2])
+		var bbase := cb + right * ((float(b[0]) + float(b[1])) * 0.5) + dd * ((float(b[2]) + float(b[3])) * 0.5)
+		var ch := Collision.roof_height(float(b[4]))
+		var slot: int
+		if k < (s.c as Array).size():
+			slot = int(s.c[k])
+			_write_box(colliders, slot, bbase, up, right, 0.5 * w, 0.5 * d, ch)
+		else:
+			slot = colliders.size() / Collision.STRIDE
+			Collision.append_exact(colliders, bbase, up, right, w, d, float(b[4]))
+			collider_rows.append(collider_rows[ci])
+			_extra_of[slot] = ci
+			(s.c as Array).append(slot)
+			(s.cgeo as Array).append({})
+			pick_colliders.resize(colliders.size())
+		_write_box(pick_colliders, slot, bbase, up, right, 0.5 * w, 0.5 * d, ch)
+		s.cgeo[k] = {"base": bbase, "ch": ch}
+	s.nc = flight.size()
+	for k in range(flight.size(), (s.c as Array).size()):             # 余った枠は、使わない(古い箱が、照準の原本に残らないように)
+		pick_colliders[int(s.c[k]) * Collision.STRIDE] = 1.0e9
+		colliders[int(s.c[k]) * Collision.STRIDE] = 1.0e9
+	for k in base_boxes.size():
+		var b: Array = base_boxes[k]
+		var w := float(b[1]) - float(b[0])
+		var d := float(b[3]) - float(b[2])
+		var bbase := cb + right * ((float(b[0]) + float(b[1])) * 0.5) + dd * ((float(b[2]) + float(b[3])) * 0.5)
+		if k < (s.g as Array).size():
+			_ground.update_box(int(s.g[k]), bbase, up, right, w, d, float(b[4]))
+			s.ggeo[k] = {"base": bbase}
+		else:
+			(s.g as Array).append(_ground.add(bbase, up, right, w, d, float(b[4])))
+			(s.ggeo as Array).append({"base": bbase})
+	s.ng = base_boxes.size()
+	for k in range(base_boxes.size(), (s.g as Array).size()):
+		_ground.set_enabled(int(s.g[k]), false)
+	_slots[ci] = s
+	_offset_split(ci, offset_of(ci))
+	_refresh_colliders(ci)
+
+
+## 配列 arr(colliders か pick_colliders)の枠 slot に、箱を書く(`Collision.STRIDE` の並び)。
+func _write_box(arr: PackedFloat32Array, slot: int, base: Vector3, up: Vector3, right: Vector3, hw: float, hd: float, h: float) -> void:
+	var o := slot * Collision.STRIDE
+	arr[o] = base.x
+	arr[o + 1] = base.y
+	arr[o + 2] = base.z
+	arr[o + 3] = up.x
+	arr[o + 4] = up.y
+	arr[o + 5] = up.z
+	arr[o + 6] = right.x
+	arr[o + 7] = right.y
+	arr[o + 8] = right.z
+	arr[o + 9] = hw
+	arr[o + 10] = hd
+	arr[o + 11] = h
+
+
+## 建物 ci の底の高さの調節 d(m)を、分割の箱にもかける(`set_building_offset` と同じ規則: 上げたときは底を元の位置のまま屋根を上げ、下げたときは底ごと下げる。屋根の地面は、底ごと動かす)。
+func _offset_split(ci: int, d: float) -> void:
+	if not _slots.has(ci):
+		return
+	var up: Vector3 = (_geo[ci] as Dictionary).up
+	var s: Dictionary = _slots[ci]
+	for k in int(s.nc):                                   # 使っている枠だけ(使わない枠の x を、書き戻さない)
+		var geo: Dictionary = s.cgeo[k]
+		var nb: Vector3 = (geo.base as Vector3) + up * minf(d, 0.0)
+		var o := int(s.c[k]) * Collision.STRIDE
+		var ch: float = float(geo.ch) + maxf(d, 0.0)
+		pick_colliders[o] = nb.x
+		pick_colliders[o + 1] = nb.y
+		pick_colliders[o + 2] = nb.z
+		pick_colliders[o + 11] = ch
+		if colliders[o] < 1.0e8:                      # 有効な枠だけ x を書く(無効は、遠くへ置いたまま)
+			colliders[o] = nb.x
+		colliders[o + 1] = nb.y
+		colliders[o + 2] = nb.z
+		colliders[o + 11] = ch
+	if _ground != null:
+		for k in int(s.ng):
+			_ground.set_base(int(s.g[k]), ((s.ggeo[k] as Dictionary).base as Vector3) + up * d)
+
+
+## 建物 ci の、いま有効な判定の箱(ワールド)の変換。箱は単位の立方体を、この変換で置く。分割していなければ空。
+func split_box_transforms(ci: int) -> Array:
+	var out: Array = []
+	ci = primary_of(ci)
+	if not _slots.has(ci) or not _split.has(ci) or _hidden.has(ci) or not _use_split(ci):
+		return out                              # 使っていない(非表示・「建物の詳細(LOD2)」が OFF)ときは、見せない
+	var s: Dictionary = _slots[ci]
+	for k in int(s.nc):
+		var o := int(s.c[k]) * Collision.STRIDE
+		var c := pick_colliders
+		var base := Vector3(c[o], c[o + 1], c[o + 2])
+		var up := Vector3(c[o + 3], c[o + 4], c[o + 5])
+		var ax := Vector3(c[o + 6], c[o + 7], c[o + 8])
+		var h := c[o + 11]
+		out.append(Transform3D(Basis(ax * (c[o + 9] * 2.0), up * h, ax.cross(up) * (c[o + 10] * 2.0)), base + up * (h * 0.5)))
+	return out
+
+
+## 建物 ci の、いま使っている判定の箱の数(裾の箱を含む)。使っていなければ 0。
+func split_box_count(ci: int) -> int:
+	return split_box_transforms(ci).size()
+
+
+## 緑の目印(分割した建物の、判定の箱。衝突判定を選ぶモードの間だけ)。
+func collider_markers_visible(on: bool) -> void:
+	_collider_markers_wanted = on
+	_refresh_collider_markers()
+
+
+func _refresh_collider_markers() -> void:
+	if _collider_markers != null:
+		_collider_markers.queue_free()
+		_collider_markers = null
+	if not _collider_markers_wanted or _split.is_empty():
+		return
+	var xfs: Array = []
+	for ci in _split:
+		xfs.append_array(split_box_transforms(int(ci)))
+	if xfs.is_empty():
+		return
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3.ONE
+	mm.mesh = mesh
+	mm.instance_count = xfs.size()
+	for i in xfs.size():
+		mm.set_instance_transform(i, xfs[i])
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.2, 0.9, 0.35, 0.35)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_collider_markers = MultiMeshInstance3D.new()
+	_collider_markers.name = "ColliderMarkers"
+	_collider_markers.multimesh = mm
+	_collider_markers.material_override = mat
+	_collider_markers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_collider_markers)
+
+
 # --- 建物の底の高さの調節(`home_picker.gd` の HIDE モード。丘・斜面の建物が、地面にめり込む・浮くのを直す) ------------------
 
 ## 建物 ci の底の調節量(m。> 0 で上げる)。無ければ 0。
@@ -516,8 +929,8 @@ func set_building_offset(ci: int, d: float, ref: int) -> void:
 	pick_colliders[o + 1] = nb.y
 	pick_colliders[o + 2] = nb.z
 	pick_colliders[o + 11] = float(g.ch) + maxf(d, 0.0)
-	if not _hidden.has(ci):
-		colliders[o] = nb.x                       # 非表示の建物は、x を遠くへ置いたまま(表示に戻すとき pick_colliders から戻す)
+	if not _hidden.has(ci) and not _use_split(ci):
+		colliders[o] = nb.x                       # 非表示の建物・分割の箱を使っている建物は、x を遠くへ置いたまま(戻すとき pick_colliders から戻す)
 	colliders[o + 1] = nb.y
 	colliders[o + 2] = nb.z
 	colliders[o + 11] = pick_colliders[o + 11]
@@ -526,6 +939,7 @@ func set_building_offset(ci: int, d: float, ref: int) -> void:
 	if _lod2_holder.has(ci):
 		var xf0: Transform3D = _lod2_xf0[ci]
 		(_lod2_holder[ci] as Node3D).transform = Transform3D(xf0.basis, xf0.origin + up * d)
+	_offset_split(ci, d)
 
 
 ## 調節の変更を、保存まで行う。保存できなければ元へ戻して false。非表示の建物・地形の建物でないものは変えない(false)。
@@ -720,6 +1134,9 @@ func _apply_building_detail() -> void:
 		n.visible = on
 	for n in _lod2_box_nodes:
 		n.visible = not on
+	for ci in _split:                  # 分割した建物の判定も、LOD2 の ON = 分割の箱、OFF = 元の 1 つの箱 に合わせる
+		_refresh_colliders(int(ci))
+	_refresh_collider_markers()
 
 
 ## LOD2 の進捗の割り当て(進捗バーの 0.35〜0.93 を、地形ごとの lod2.json の大きさで按分)。返す: Vector2(この地形の始め, 終わり)。
