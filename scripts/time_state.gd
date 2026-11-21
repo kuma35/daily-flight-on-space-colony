@@ -35,7 +35,6 @@ var hold: bool = false
 var time_scale: float = 1.0
 
 var _scale_index: int = 0
-var _mouse_was_captured := true      # 静止にする前に、マウスを捕まえていたか
 var _last_minute: int = -1
 var _phase: Phase = Phase.NIGHT
 
@@ -68,27 +67,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 ## その場に静止する / 解除する(P キー)。
-## 静止中は、マウスカーソルを出す(ユーザー指示 2026-11-21。マウスによる見回しは効かなくなる。キー E X S D・HAT は効く)。解除したら、メニューを開いていなければ、キャプチャに戻す。
+## マウスは触らない(ユーザー指示 2026-11-21: 静止中も、メニューを開いていなければ、見回しを続ける。カーソルが要るのはメニューを開いている間だけで、メニュー側が出し入れする)。
 func set_hold(value: bool) -> void:
 	if value == hold:
 		return
 	hold = value
-	if value:
-		_mouse_was_captured = Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif _mouse_was_captured:                 # 静止の前に Esc で解放していたなら、解除でも勝手に取らない
-		_recapture_mouse()
-
-
-## 解除したあと、マウスをキャプチャに戻す。1 フレーム空けて、いったん解放 → キャプチャの順にする
-## (キーボードの P だけで戻すと、見回しが効かないままになることがあった。ユーザー報告 2026-11-21。原因は未確認で、メニューを閉じる経路と同じ手順に寄せた)。
-func _recapture_mouse() -> void:
-	if UiState.menu_open:
-		return
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	await get_tree().process_frame
-	if not hold and not UiState.menu_open:
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
 ## 指定したゲーム内秒数だけ時間を進める。日付の繰り上がりもここで処理する。

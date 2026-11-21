@@ -188,12 +188,6 @@ func _physics_node() -> Node:
 	return _phys
 
 
-## P の静止中か(`TimeState.hold`。自動で読み込まれるので、ノードとして引く)。静止中は、マウスを放していても右クリックを受ける。
-func _is_hold() -> bool:
-	var ts := _auto("TimeState")
-	return ts != null and bool(ts.get("hold"))
-
-
 func _auto(node_name: String) -> Node:
 	return get_node_or_null("/root/" + node_name)
 
@@ -724,7 +718,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if router != null and router.busy:
 		return
-	if event is InputEventMouseButton and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not _is_hold():
+	if event is InputEventMouseButton and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return                                   # マウスを放しているときの右クリックは、捕まえ直しに流す
 	if event.is_action_pressed(&"home_cancel") or event.is_action_pressed(&"enter_exit"):
 		set_active(false)

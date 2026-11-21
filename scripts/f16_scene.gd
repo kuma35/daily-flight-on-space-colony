@@ -263,7 +263,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		take_damage(_visual_scale("enemy_missile_damage"))
 	elif event.is_action_pressed(&"menu_escape"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif event is InputEventMouseButton and event.pressed and not TimeState.hold and not _is_wheel(event):
+	elif event is InputEventMouseButton and event.pressed and not _is_wheel(event):
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 

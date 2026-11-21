@@ -169,7 +169,7 @@ func _show_panel(index: int) -> void:
 	elif index == PANEL_EDIT:
 		_refresh_edit_panel()
 	UiState.set_menu_open(index >= 0)
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if index >= 0 or TimeState.hold else Input.MOUSE_MODE_CAPTURED
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if index >= 0 else Input.MOUSE_MODE_CAPTURED       # P の静止中も、メニューが無ければキャプチャ(見回しを続ける。ユーザー指示 2026-11-21)
 
 
 ## いまの場面の機体の番号(VEHICLE_*)。屋内 = 0、屋外 = ロボット 1 / ビークル 2、F-16 = 3。
