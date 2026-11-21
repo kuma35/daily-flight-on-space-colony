@@ -177,7 +177,7 @@ func _set_hit_text() -> void:
 func _input(event: InputEvent) -> void:
 	if not active or not UiState.accepts_input() or SceneRouter.busy:
 		return
-	if event is InputEventMouseButton and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+	if event is InputEventMouseButton and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and not TimeState.hold:
 		return                                   # マウスを放しているときの右クリックは、捕まえ直しに流す
 	if event.is_action_pressed(&"home_cancel") or event.is_action_pressed(&"enter_exit"):       # Q か O でやめる(O は、ふだんの「部屋へ戻る」より先に受ける。屋内の試行の取消と同じ)
 		set_active(false)

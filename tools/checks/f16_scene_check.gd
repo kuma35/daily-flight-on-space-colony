@@ -42,6 +42,8 @@ func _process(_delta: float) -> bool:
 	_test_look()
 	_test_joystick()
 	_test_menu()
+	_test_mouse_look()
+	_test_hold()
 	print("F16 場面チェック: %s" % ("OK" if _failed == 0 else "NG %d 件" % _failed))
 	quit(0 if _failed == 0 else 1)
 	return true
@@ -656,3 +658,52 @@ func _test_look() -> void:
 	_expect("再開で視線が正面に戻る", _scene.look_yaw == 0.0 and _scene.look_pitch == 0.0, true)
 	_joy_button(JOY_BUTTON_DPAD_LEFT, false)
 	frames.call(60)
+
+
+## 追尾視点のとき、マウスで見回せる(2026-11-21)。向きの計算は `apply_mouse_look` を直接呼んで確かめる
+## (headless はマウスのキャプチャを持たないので、イベント経路は実機で)。キーを使うとマウスの向きは捨てる。
+func _test_mouse_look() -> void:
+	print("\n[F-16 のマウスの見回し(追尾視点)]")
+	_scene.reset_to_start()
+	if not _scene.third_person:
+		_scene.toggle_third_person()
+	_scene.apply_mouse_look(Vector2(100.0, -50.0))
+	_look(0.5)
+	_expect("マウスを右へ動かすと右を向く(yaw が負)", _scene.look_yaw < -10.0, true)
+	_expect("マウスを上へ動かすと上を向く(pitch が正)", _scene.look_pitch > 5.0, true)
+	_scene.apply_mouse_look(Vector2(-100000.0, 100000.0))
+	_look(1.0)
+	_expect("上下は 90° までで止まる", absf(_scene.look_pitch) <= 90.0 + 0.001, true)
+	_expect("左右は制限なし(±180° に巻く)", absf(_scene.look_yaw) <= 180.0 + 0.001, true)
+	_scene.toggle_third_person()
+	_scene.toggle_third_person()                          # 視点を切り替えると、見回しは正面
+	_expect("視点の切り替えで、見回しは正面に戻る", _scene.look_yaw == 0.0 and _scene.look_pitch == 0.0, true)
+	_scene.apply_mouse_look(Vector2(-700.0, 0.0))         # 左へ約 120°。制限が 90° なら、ここで止まる
+	_expect("左右は 90° を超えて回れる(%.0f°)" % _scene.look_yaw, _scene.look_yaw > 100.0, true)
+	_scene.toggle_third_person()
+	_look(1.0)
+	_expect("正面へ戻る", absf(_scene.look_yaw) < 0.5 and absf(_scene.look_pitch) < 0.5, true)
+	_scene.toggle_third_person()
+
+
+## 見回しの更新(`_update_look`。描画フレームごと)を、秒数ぶん進める(`_run` は物理だけ)。
+func _look(seconds: float) -> void:
+	for i in int(seconds / 0.05):
+		_scene._update_look(0.05)
+
+
+## P でその場に静止(2026-11-21)。機体が動かず、速度が保たれ、解除で動き出す。静止中は敵機を止める。
+func _test_hold() -> void:
+	print("\n[F-16 の静止(P)]")
+	_scene.reset_to_start()
+	var ts = root.get_node("TimeState")
+	_run(0.3)
+	var pos0: Vector3 = _scene.flight.pos
+	var vel0: Vector3 = _scene.flight.vel
+	ts.set_hold(true)
+	_run(1.0)
+	_expect("静止中は、機体が動かない", _scene.flight.pos.distance_to(pos0) < 0.001, true)
+	_expect("静止中は、速度が保たれる", _scene.flight.vel.distance_to(vel0) < 0.001, true)
+	ts.set_hold(false)
+	_run(0.5)
+	_expect("解除すると、動き出す", _scene.flight.pos.distance_to(pos0) > 10.0, true)

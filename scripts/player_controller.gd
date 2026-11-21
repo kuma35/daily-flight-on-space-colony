@@ -94,7 +94,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		center_view()
 	elif UiState.accepts_input() and event.is_action_pressed(&"menu_escape"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif event is InputEventMouseButton and event.pressed and UiState.accepts_input():
+	elif event is InputEventMouseButton and event.pressed and UiState.accepts_input() and not TimeState.hold:
 		# JP: メニューを開いている間は再キャプチャしない。ボタンが押せなくなるため。
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
@@ -123,6 +123,8 @@ func _physics_process(delta: float) -> void:
 	up_direction = up
 	ColonyPhysics.align_to_up(self, up)
 	_process_look(delta)
+	if TimeState.hold:
+		return                                   # P でその場に静止(速度・重力を無視。見回しは効く。速度は保持したまま)
 	_process_turn(delta)
 
 	var weightless := GravityState.is_weightless_at(global_position)

@@ -84,7 +84,7 @@ user://models/<機体名>/
 - `scripts/menu_ui.gd`: ☰「自機の外観」(F-16 の場面だけ。開くたびに一覧を作り直す)。
 - `scripts/f16_scene.gd`: `toggle_third_person()`、`_refresh_own_visual()`、
   `_apply_own_rig()`。カメラは、機体の後方 26 m・上 5 m(`CHASE_BACK`・
-  `CHASE_UP`)。見回し(A D S W)は、機体のまわりを回る。外観の位置・
+  `CHASE_UP`)。見回し(E X S D。2026-11-21 から、マウスも)は、機体のまわりを回る。外観の位置・
   姿勢は、カメラと同じ補間。
 - `scripts/input_actions.gd`: `toggle_view`(V。歩行・ビークルでは別の意味)、
   `toggle_hud`(Y)。

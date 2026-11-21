@@ -18,7 +18,7 @@ const CREDITS_PATH := "res://CREDITS.md"
 
 
 func _ready() -> void:
-	# JP: ゲーム全体の一時停止中も操作できる(メニューと同じ)。
+	# JP: (以前の、ゲーム全体の一時停止の名残。そのまま)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	credits_button.pressed.connect(show_credits)
 	godot_button.pressed.connect(show_godot_license)

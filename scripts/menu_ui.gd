@@ -60,7 +60,7 @@ var credits     # クレジット画面 credits_ui.gd(最初に開くときに�
 
 
 func _ready() -> void:
-	# JP: ゲーム全体の一時停止(P)中も、メニューは操作できる(初期位置に戻す・終了)。
+	# JP: (以前の、ゲーム全体の一時停止(P)中も、メニューが操作できるように。いまの P は静止だが、念のため残す)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	hamburger.pressed.connect(_toggle)
 	help_check.toggled.connect(UiState.set_help_visible)
@@ -165,7 +165,7 @@ func _show_panel(index: int) -> void:
 	elif index == PANEL_EDIT:
 		_refresh_edit_panel()
 	UiState.set_menu_open(index >= 0)
-	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if index >= 0 else Input.MOUSE_MODE_CAPTURED
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if index >= 0 or TimeState.hold else Input.MOUSE_MODE_CAPTURED
 
 
 ## いまの場面の機体の番号(VEHICLE_*)。屋内 = 0、屋外 = ロボット 1 / ビークル 2、F-16 = 3。
@@ -190,8 +190,7 @@ func _refresh_aircraft_panel() -> void:
 ## 機体のトグルを押した: いまの機体と違えば、その機体へ切り替える(場面の読み込みが入ることがある)。
 func _on_vehicle_toggle(index: int) -> void:
 	var current := _current_vehicle()
-	# JP: 一時停止中(P)は切り替えない(新しい場面が一時停止のまま始まるため。O・B も一時停止中は効かない)
-	if index == current or SceneRouter.busy or get_tree().paused:
+	if index == current or SceneRouter.busy:
 		_select_vehicle(current)
 		return
 	_show_panel(-1)

@@ -38,7 +38,7 @@ const STICK_FEEL_NAMES := ["標準", "やや低", "低", "最低"]
 var airbrake_button := 4
 ## 標的の選択(F-16。TD ボックスの対象を次へ送る)のジョイスティックのボタン番号(0〜6)。user://ui.cfg に保存する。
 var target_button := 2
-## F-16 の遊び方(GameMode の値)。メニューで選ぶ。user://ui.cfg に保存する(ユーザー指示 2026-11-21。ファイルを消せば通常飛行)。
+## F-16 の遊び方(GameMode の値)。メニューで選ぶ。保存しない(起動のたびに通常飛行。ユーザー指示 2026-11-21。同日に一度保存にしたが、取りやめた)。
 enum GameMode { NORMAL, AIR_RACE, GUNNERY, VERSUS }
 var game_mode := GameMode.NORMAL
 ## 自機の外観のフォルダ名(`user://models/<名前>/`。AircraftVisual.create_rigged)。空 = 自作のジェット機。user://ui.cfg に保存する。
@@ -72,7 +72,6 @@ func _ready() -> void:
 	if file.load(cfg_path) == OK:
 		help_visible = bool(file.get_value("ui", "help_visible", true))
 		messages_visible = bool(file.get_value("ui", "messages_visible", true))
-		game_mode = clampi(int(file.get_value("ui", "game_mode", GameMode.NORMAL)), 0, GameMode.size() - 1) as GameMode
 		hud_color_preset = clampi(int(file.get_value("ui", "hud_color_preset", 0)), 0, 2)
 		hud_units = clampi(int(file.get_value("ui", "hud_units", 0)), 0, 1)
 		airbrake_button = clampi(int(file.get_value("ui", "airbrake_button", 4)), 0, 6)
@@ -88,7 +87,6 @@ func _ready() -> void:
 
 func set_game_mode(value: int) -> void:
 	game_mode = clampi(value, 0, GameMode.size() - 1) as GameMode
-	_save()
 	changed.emit()
 
 
@@ -155,7 +153,6 @@ func _save() -> void:
 	var file := ConfigFile.new()
 	file.set_value("ui", "help_visible", help_visible)
 	file.set_value("ui", "messages_visible", messages_visible)
-	file.set_value("ui", "game_mode", game_mode)
 	file.set_value("ui", "hud_color_preset", hud_color_preset)
 	file.set_value("ui", "hud_units", hud_units)
 	file.set_value("ui", "airbrake_button", airbrake_button)

@@ -32,6 +32,8 @@ const LEVER_MOVED := 0.05
 ## 見回しの最大の角度(度)と、視線が動く速さ(度/秒)。HAT は -1 / 0 / +1 の 3 値なので、速さで滑らかにつなぐ。
 const LOOK_YAW_MAX := 90.0
 const LOOK_PITCH_MAX := 90.0
+## マウスの見回し(追尾視点のときだけ。2026-11-21 ユーザー指示)。1 ピクセルあたりの角度(度)。屋外のロボット・ビークルと同じ感度(0.003 rad)
+const MOUSE_LOOK_DEG := 0.003 * 180.0 / PI
 const LOOK_RATE := 400.0
 ## 墜落してから最初の状態に戻すまでの秒数。
 const RESTART_DELAY := 3.0
@@ -104,6 +106,9 @@ var throttle := 0.0
 var max_g := 1.0
 var look_yaw := 0.0                   # 視線の向き(度)。+ = 左。機体は動かさない(カメラだけ)
 var look_pitch := 0.0                 # 視線の仰角(度)。+ = 上
+var _mouse_yaw := 0.0                 # マウスで向けた視線(度。yaw + = 左、pitch + = 上)。キー・HAT を使うと 0 に戻り、正面へ戻る
+var _mouse_pitch := 0.0
+var _look_keys := false               # キー・HAT で見回している最中か(`_update_look` が更新)
 var _crash_time := 0.0
 var race                              # AirRace(エアレースのモードのとき)。通常飛行では null
 var _race_nodes: Array[MeshInstance3D] = []
@@ -168,9 +173,25 @@ func _ready() -> void:
 	lighting.follow(camera)
 
 
+## マウスの動き(ピクセル)を、視線の目標に足す(追尾視点のとき。`_unhandled_input` から。検査も直接呼ぶ)。
+## 左右は角度の制限なし(ビークルのマウスの見回しと同じ。回り続けられる。ユーザー指示 2026-11-21。値は ±180° に巻く)。上下は ±90°(真上・真下)まで。
+## 向きは、遅れずに直接そろえる(キー・HAT のように LOOK_RATE で近づけると、巻いたときに逆回りする)。
+func apply_mouse_look(relative: Vector2) -> void:
+	if _look_keys:
+		return                                   # キー・HAT で見回している間は、マウスを受けない(ガタつかない)
+	_mouse_yaw = wrapf(look_yaw - relative.x * MOUSE_LOOK_DEG, -180.0, 180.0)       # いまの向きから足す(正面へ戻る途中でも、跳ばない)
+	_mouse_pitch = clampf(look_pitch - relative.y * MOUSE_LOOK_DEG, -LOOK_PITCH_MAX, LOOK_PITCH_MAX)
+	look_yaw = _mouse_yaw
+	look_pitch = _mouse_pitch
+
+
 ## Esc でマウスを解放し、クリックで取り直す(メニューのボタンを押すため)。メニューが開いている間は取り直さない。
 ## JP: 部屋・屋外では、これをプレイヤー・ビークルのコントローラが持つ。飛行の場面には無いので、ここで受ける。
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and third_person and UiState.accepts_input():
+		# JP: 追尾視点のとき、マウスで機体のまわりを見回す(右へ動かすと右、上へ動かすと上)。キー・HAT が優先で、離すと正面へ戻る(マウスの向きも)
+		apply_mouse_look(event.relative)
+		return
 	if not UiState.accepts_input():
 		return
 	if event.is_action_pressed(&"enter_exit"):
@@ -187,7 +208,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		take_damage(_visual_scale("enemy_missile_damage"))
 	elif event.is_action_pressed(&"menu_escape"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	elif event is InputEventMouseButton and event.pressed:
+	elif event is InputEventMouseButton and event.pressed and not TimeState.hold:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
@@ -301,6 +322,8 @@ func reset_to_start() -> void:
 	max_g = 1.0
 	_crash_time = 0.0
 	look_yaw = 0.0
+	_mouse_yaw = 0.0
+	_mouse_pitch = 0.0
 	look_pitch = 0.0
 	# JP: レバーを使っていた(動かして、有効になっていた)なら、再スタート(墜落・撃墜・メニューの「初期位置に戻す」)の後も、
 	# レバーの今の位置をそのまま読む。レバーの位置は、もう分かっている(接続しただけで位置が分からない、という最初の場面とは違う)。
@@ -323,6 +346,13 @@ func _physics_process(delta: float) -> void:
 		return
 	_prev_pos = flight.pos
 	_prev_quat = flight.basis.get_rotation_quaternion()
+	if TimeState.hold:
+		# JP: P でその場に静止: 機体は動かさない(速度・重力・操作を無視。速度は保持)。弾・ミサイルは進める。
+		# 敵機は止める(動けない自機が撃たれて、静止のまま被弾・再スタートしないように。止めておくと、狙う練習にもなる)
+		weapons.advance_bullets(delta, ColonyPhysics)
+		if missile.step(delta, weapons.targets, ColonyPhysics, flight.terrain, flight.colliders) > 0:
+			_refresh_balloons()
+		return
 	if flight.crashed:
 		_crash_time += delta
 		missile.drop_seeker()
@@ -411,8 +441,14 @@ func _update_look(delta: float) -> void:
 		return
 	var x := clampf(InputActions.joy_axis(&"joy_look_left", &"joy_look_right") + _axis(&"look_left", &"look_right"), -1.0, 1.0)
 	var y := clampf(InputActions.joy_axis(&"joy_look_down", &"joy_look_up") + _axis(&"look_down", &"look_up"), -1.0, 1.0)
-	look_yaw = move_toward(look_yaw, -x * LOOK_YAW_MAX, LOOK_RATE * delta)
-	look_pitch = move_toward(look_pitch, y * LOOK_PITCH_MAX, LOOK_RATE * delta)
+	_look_keys = x != 0.0 or y != 0.0
+	if _look_keys:
+		_mouse_yaw = 0.0                         # キー・HAT を使ったら、マウスの向きは捨てる(離すと正面へ戻る)
+		_mouse_pitch = 0.0
+	var target_yaw := -x * LOOK_YAW_MAX if x != 0.0 else _mouse_yaw
+	var target_pitch := y * LOOK_PITCH_MAX if y != 0.0 else _mouse_pitch
+	look_yaw = move_toward(look_yaw, target_yaw, LOOK_RATE * delta)
+	look_pitch = move_toward(look_pitch, target_pitch, LOOK_RATE * delta)
 
 
 ## 墜落した位置を、地面の少し上へ戻す(そのままだと、地面の下から見ることになる)。
@@ -428,6 +464,10 @@ func _rest_on_ground() -> void:
 ## 追尾視点(三人称)と一人称を切り替える。切り替えると、自機の外観を出す・隠す。
 func toggle_third_person() -> void:
 	third_person = not third_person
+	_mouse_yaw = 0.0                     # 視点を切り替えたら、見回しは正面にする(一人称で、後ろ向きの視線が残らないように)
+	_mouse_pitch = 0.0
+	look_yaw = 0.0
+	look_pitch = 0.0
 	if third_person:
 		_refresh_own_visual()            # 初めて追尾視点にしたときに、モデルを読む(一人称のままなら読まない)
 	if _own_visual != null:

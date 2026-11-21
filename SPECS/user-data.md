@@ -12,7 +12,6 @@
 
 help_visible=true
 messages_visible=true
-game_mode=0
 hud_color_preset=2
 hud_units=0
 airbrake_button=4
@@ -26,7 +25,6 @@ aircraft_visual="k_f16"
 |---|---|---|---|---|
 | `help_visible` | bool | true / false | true | 操作説明を表示するか(2026-11-21 から保存。メニュー ☰「操作説明を表示」) |
 | `messages_visible` | bool | true / false | true | 案内役のメッセージを表示するか(同上。☰「メッセージを表示」) |
-| `game_mode` | int | 0〜3 | 0 | F-16 のモード(2026-11-21 から保存。0 通常飛行 / 1 エアレース / 2 射撃練習 / 3 対戦)。メニュー ✈ の F-16 の項目 |
 | `target_button` | int | 0〜6 | 2 | 標的選択(R)のジョイスティックのボタン番号(`InputActions.set_target_button`。保存は 2026-11 以前から。表への記載漏れを 2026-11-21 に補った) |
 | `hud_color_preset` | int | 0〜2 | 0 | F-16 の HUD の色。0 = 緑、1 = アンバー、2 = 赤(`HudF16.ColorPreset` の GREEN / AMBER / RED。CUSTOM(3)は保存しない) |
 | `hud_units` | int | 0〜1 | 0 | F-16 の HUD の速度・高度の単位(2026-11-03)。0 = ノット(kt)・フィート(ft)(実機と同じ)、1 = km/h・メートル(m)(`HudF16.Units` の IMPERIAL / METRIC)。メニュー(☰)「HUD の単位」で切り替え。速度・高度テープの下に、主単位と括弧の中に別の単位の値を出す(`kt(432km/h)` `ft(300m)` / `km/h(233kt)` `m(984ft)`) |
@@ -47,8 +45,8 @@ aircraft_visual="k_f16"
   `ui.cfg` を触らない。
 - 項目を足すときは `UiState` の変数・`set_*`・`_save()`・読み込
   み(`_ready`)に足し、この表にも書く。
-- 操作説明・メッセージ・F-16 のモードは、2026-11-21(ユーザー指示)
-  から保存する(終了しても覚える)。`ui.cfg` を消せば、全項目が既定値に戻る。
+- 操作説明・メッセージの表示は、2026-11-21(ユーザー指示)
+  から保存する(終了しても覚える)。F-16 のモード(`game_mode`)は保存しない(毎回、通常飛行から始まる)。`ui.cfg` を消せば、全項目が既定値に戻る。
 
 # ユーザーデータ `user://hidden_buildings.cfg`(2026-11-17)
 

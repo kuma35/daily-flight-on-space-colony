@@ -9,7 +9,7 @@ extends CanvasLayer
 
 
 func _ready() -> void:
-	# JP: ゲーム全体の一時停止中も、「一時停止」の表示を更新する。
+	# JP: (以前の、ゲーム全体の一時停止の名残。そのまま)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 
 
@@ -22,8 +22,10 @@ func _process(_delta: float) -> void:
 func _format() -> String:
 	var line := "%d日目  %02d:%02d" % [TimeState.day, TimeState.hour(), TimeState.minute()]
 	var mark := ""
-	if TimeState.game_paused or TimeState.paused:
+	if TimeState.paused:
 		mark = "一時停止"
+	elif TimeState.hold:
+		mark = "静止中(P で解除)"
 	elif TimeState.time_scale > 1.0:
 		mark = "x%d" % int(TimeState.time_scale)
 	if mark != "":

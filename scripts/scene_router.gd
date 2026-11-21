@@ -411,6 +411,7 @@ func _travel(path: String, on_ready: Callable) -> void:
 	if busy:
 		return
 	busy = true
+	TimeState.hold = false           # P の静止は、場面を移ったら解く(新しい場面が静止のまま始まらないように。マウスは、新しい場面が取る)
 	await _fade_to(1.0)
 
 	# JP: 暗転したら、読み込み中の表示を出し、1 フレーム描いてから、場面を差し替える(差し替えは同期で、数秒かかることがある。その間、画面は更新できない
