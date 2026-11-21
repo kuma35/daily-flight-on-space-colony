@@ -1,4 +1,5 @@
 extends SceneTree
+const Collision = preload("res://scripts/colony_collision.gd")
 ## JP: 建物の屋根がロボット・ビークルの地面になることの検査(headless)。
 ##
 ##   godot4 --headless --path . --script res://tools/checks/building_ground_check.gd
@@ -58,10 +59,16 @@ func _test_real_data() -> void:
 	if _physics.buildings == null:
 		return
 	var g = _physics.buildings
-	_expect("棟数が判定の箱(F-16)の数と同じ", g.count(), props.colliders.size() / load("res://scripts/colony_collision.gd").STRIDE)
+	# LOD2 の衝突判定を分割した建物は、判定の枠(裾の箱を含む)と屋根の地面の箱の数が違う。元の建物の数(分割の枠を除いた数)は、同じ
+	var flight_extra := 0
+	var ground_extra := 0
+	for ci in props._slots:
+		flight_extra += (props._slots[ci].c as Array).size()
+		ground_extra += (props._slots[ci].g as Array).size()
+	_expect("棟数(分割の枠を除く)が判定の箱(F-16)の数と同じ", g.count() - ground_extra, props.colliders.size() / Collision.STRIDE - flight_extra)
 	var bad := 0
 	for i in range(0, g.count(), 7):
-		var o: int = i * 12
+		var o: int = i * Collision.STRIDE
 		var up := Vector3(g.boxes[o + 3], g.boxes[o + 4], g.boxes[o + 5])
 		var mid := Vector3(g.boxes[o], g.boxes[o + 1], g.boxes[o + 2]) + up * 0.5
 		if g.roof_altitude_at(mid) < g.boxes[o + 11] - 0.1 and g.roof_altitude_at(mid) < _physics.ground_height_at(mid) - 0.1:

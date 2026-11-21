@@ -232,6 +232,8 @@ func _check_scene() -> void:
 	_expect("全部元に戻す(1 棟)", props3.reset_all_splits(), 1)
 	scene3.queue_free()
 	await process_frame
+	await _check_footprint(ci)
+	await _check_outline(ci)
 	await _check_picker(ci)
 
 
@@ -264,6 +266,16 @@ func _check_picker(ci: int) -> void:
 	picker._adjust_collider(_action(&"bldg_lower"))
 	picker._adjust_collider(_action(&"bldg_lower"))
 	_expect("N で、0.5 m ずつ減る(下限 0 m)", float(props.split_info(ci).inset) >= 0.0 and is_equal_approx(float(props.split_info(ci).inset), maxf(ins0 - 0.5, 0.0)), true)
+	picker._adjust_collider(_action(&"home_yaw_right"))
+	_expect("U / I で、方式がフットプリントへ(向きつきの箱)", int(props.split_info(ci).method) == 1 and (props.split_info(ci).boxes[0] as Array).size() == 6, true)
+	picker._adjust_collider(_action(&"bldg_align"))
+	_expect("フットプリントの J は、箱の数の細かさ(1 箱 → 2 箱 → 4 箱 → 1 箱)で巡る", int(props.split_info(ci).preset) >= 0 and int(props.split_info(ci).preset) < props.FOOTPRINT_PRESETS.size(), true)
+	picker._adjust_collider(_action(&"home_yaw_right"))
+	_expect("もう一度 U / I で、輪郭(凸多角柱)へ", int(props.split_info(ci).method), 2)
+	picker._adjust_collider(_action(&"bldg_align"))
+	_expect("輪郭の J は、許容の細かさで巡る", int(props.split_info(ci).preset) < props.OUTLINE_PRESETS.size(), true)
+	picker._adjust_collider(_action(&"home_yaw_right"))
+	_expect("もう一度 U / I で、段で分割へ戻る", int(props.split_info(ci).method), 0)
 	picker._adjust_collider(_action(&"bldg_reset"))
 	_expect("K で、元に戻る", props.is_split(ci), false)
 	picker._pick()
@@ -278,4 +290,103 @@ func _check_picker(ci: int) -> void:
 	scene.toggle_collider_select()
 	_expect("もう一度で、モードを終える", picker.active, false)
 	scene.queue_free()
+	await process_frame
+
+
+## フットプリント方式(方式 1。向きつきの箱)。
+func _check_footprint(ci: int) -> void:
+	print("\n[6] フットプリント方式(向きつきの箱)")
+	var Footprint = load("res://scripts/lod2_footprint.gd")
+	var scene: Node = await _new_scene()
+	var props: Node = scene.get_node("ColonyProps")
+	var phys: Node = root.get_node("ColonyPhysics")
+	var n0: int = props.colliders.size() / Collision.STRIDE
+	_expect("方式 1(フットプリント)で分割できる", props.split_collider(ci, 0, -1.0, 1), true)
+	var info: Dictionary = props.split_info(ci)
+	_expect("記録の方式は 1、箱は向きつき(6 値)", int(info.method) == 1 and info.boxes.size() >= 1 and (info.boxes[0] as Array).size() == 6, true)
+	_expect("被覆率が出る(0〜1)", info.has("coverage") and float(info.coverage) > 0.0 and float(info.coverage) <= 1.0, true)
+	var xf: Transform3D = props._lod2_xf0[ci]
+	var b0: Array = info.boxes[0]
+	var hh := float(b0[5])
+	var center := Vector3(float(b0[0]), 0.0, float(b0[1]))
+	_expect("箱の中心の真上から、箱の中へ(高さの半分)は、当たる", _hit(props, xf * (center + Vector3(0, hh * 0.5 + 3.0, 0)), xf * (center + Vector3(0, hh * 0.5 - 1.0, 0))), ci)
+	_expect("LOD1 の箱は、無効(分割の箱が有効)", not _active(props, ci) and _active(props, n0), true)
+	var roof: float = phys.buildings.roof_altitude_at(xf * (center + Vector3(0, 1.0, 0)))
+	_expect("屋根の地面は、箱の高さ(約 %.1f m。sink の分の差は許す)" % hh, absf(roof - hh) < 4.0, true)
+	# LOD1 の箱の隅のうち、どの箱にも入らない点は、通れる(空の隅が、衝突しない)
+	var g: Dictionary = props._geo[ci]
+	var free_tested := 0
+	var free_hit := 0
+	for sx in [-0.95, 0.95]:
+		for sz in [-0.95, 0.95]:
+			var corner: Vector3 = (g.col_base as Vector3) + (g.right as Vector3) * (float(g.width) * 0.5 * sx) + (g.depth_dir as Vector3) * (float(g.depth) * 0.5 * sz)
+			var local := xf.affine_inverse() * corner
+			var inside := false
+			for b in info.boxes:
+				if Footprint.contains(b, local.x, local.z):
+					inside = true
+			if not inside:
+				free_tested += 1
+				if _hit(props, corner + (g.up as Vector3) * 4.0, corner + (g.up as Vector3) * 1.0) == ci:          # 隣の建物の判定は、数えない(密集地)
+					free_hit += 1
+	_expect("LOD1 の箱の、空の隅(%d 点を調べた)は、衝突しない" % free_tested, free_hit, 0)
+	# 保存して、場面を作り直しても、同じ
+	var boxes_saved: Array = info.boxes
+	scene.queue_free()
+	await process_frame
+	var scene2: Node = await _new_scene()
+	var props2: Node = scene2.get_node("ColonyProps")
+	var info2: Dictionary = props2.split_info(ci)
+	_expect("場面を作り直しても、方式 1・同じ箱", int(info2.get("method", -1)) == 1 and info2.boxes.size() == boxes_saved.size() and absf(float(info2.boxes[0][4]) - float(boxes_saved[0][4])) < 0.01 and absf(float(info2.boxes[0][2]) - float(boxes_saved[0][2])) < 0.01, true)
+	_expect("方式を替えられる(U / I。段で分割へ)", props2.split_collider(ci, -1, -1.0, 0) and int(props2.split_info(ci).method) == 0, true)
+	_expect("(方式 1 の枠を、再利用する。余った枠は無効)", props2.colliders.size() / Collision.STRIDE >= n0, true)
+	_expect("もう一度、フットプリントへ", props2.split_collider(ci, -1, -1.0, 1) and int(props2.split_info(ci).method) == 1, true)
+	_expect("元に戻せる", props2.reset_all_splits() >= 1 and not props2.is_split(ci), true)
+	scene2.queue_free()
+	await process_frame
+
+
+## 輪郭方式(方式 2。底面の外周そのままの凸多角柱)。
+func _check_outline(ci: int) -> void:
+	print("\n[7] 輪郭方式(凸多角柱)")
+	var scene: Node = await _new_scene()
+	var props: Node = scene.get_node("ColonyProps")
+	var phys: Node = root.get_node("ColonyPhysics")
+	var n0: int = props.colliders.size() / Collision.STRIDE
+	_expect("方式 2(輪郭)で分割できる", props.split_collider(ci, 0, -1.0, 2), true)
+	var info: Dictionary = props.split_info(ci)
+	_expect("記録の方式は 2、部品に頂点と高さがある", int(info.method) == 2 and info.boxes.size() >= 1 and (info.boxes[0] as Dictionary).has("verts") and float(info.boxes[0].h) > 0.0, true)
+	_expect("被覆率が出る", info.has("coverage") and float(info.coverage) > 0.5, true)
+	var xf: Transform3D = props._lod2_xf0[ci]
+	var pc: Dictionary = info.boxes[0]
+	var cen := Vector2.ZERO
+	for v: Vector2 in pc.verts:
+		cen += v / float((pc.verts as Array).size())
+	var hh := float(pc.h)
+	var mid := Vector3(cen.x, 0.0, cen.y)
+	_expect("部品の中心の真上から、中へ貫くと当たる", _hit(props, xf * (mid + Vector3(0, hh * 0.5 + 3.0, 0)), xf * (mid + Vector3(0, hh * 0.5 - 1.0, 0))), ci)
+	var k_planes := 0
+	for slot in props._slots[ci].c:
+		k_planes = maxi(k_planes, int(props.colliders[int(slot) * Collision.STRIDE + 12]))
+	_expect("判定の枠に、半平面が書かれている(k = %d)" % k_planes, k_planes >= 3, true)
+	_expect("LOD1 の箱は無効、分割の箱が有効", not _active(props, ci) and _active(props, n0), true)
+	var roof: float = phys.buildings.roof_altitude_at(xf * (mid + Vector3(0, 1.0, 0)))
+	_expect("屋根の地面は、部品の高さ(約 %.1f m)" % hh, absf(roof - hh) < 4.0, true)
+	var saved_n: int = info.boxes.size()
+	var verts0: Array = pc.verts
+	scene.queue_free()
+	await process_frame
+	var scene2: Node = await _new_scene()
+	var props2: Node = scene2.get_node("ColonyProps")
+	var info2: Dictionary = props2.split_info(ci)
+	_expect("場面を作り直しても、方式 2・同じ部品の数・頂点", int(info2.get("method", -1)) == 2 and info2.boxes.size() == saved_n and (info2.boxes[0].verts as Array).size() == verts0.size() and (info2.boxes[0].verts[0] as Vector2).distance_to(verts0[0]) < 0.02, true)
+	_expect("方式 0 へ替えて、半平面は残らない(箱に戻る)", props2.split_collider(ci, -1, -1.0, 0), true)
+	var stale := 0
+	for slot in props2._slots[ci].c:
+		if int(props2.colliders[int(slot) * Collision.STRIDE + 12]) != 0 and props2.colliders[int(slot) * Collision.STRIDE] < 1.0e8:
+			stale += 1
+	_expect("方式 0 の有効な枠に、前の半平面が残らない(%d 件)" % stale, stale, 0)
+	_expect("もう一度、輪郭へ", props2.split_collider(ci, -1, -1.0, 2) and int(props2.split_info(ci).method) == 2, true)
+	_expect("元に戻せる", props2.reset_all_splits() >= 1 and not props2.is_split(ci), true)
+	scene2.queue_free()
 	await process_frame

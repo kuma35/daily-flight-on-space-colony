@@ -5,7 +5,9 @@ extends RefCounted
 ## 形式: 地形のフォルダ名ごとの節。`count` = その地形の建物の数(buildings.f32 の行数。合わないと、その地形の記録は無視する)。
 ## 行ごとに 3 つのキー: `b<行>` = 箱(建物の箱の座標系。「x0,x1,z0,z1,h」を「;」でつなぐ。格子にそろえた、寄せる前の箱)、
 ## `i<行>` = 外に面した壁を内側へ寄せる量(m)、`p<行>` = 分割の細かさの番号(0 大雑把・1 粗い・2 標準・3 細かい。J で切り替えた値を覚える)、
-## `w<行>` = 箱の座標系の向き(度。LOD2 のホルダーの座標系を、y 軸まわりにこれだけ回す。建物の向き)。
+## `w<行>` = 箱の座標系の向き(度。LOD2 のホルダーの座標系を、y 軸まわりにこれだけ回す。建物の向き)、
+## `m<行>` = 分け方(0 = 屋根の高さの段で分割、1 = 内接長方形、2 = 輪郭の凸多角柱。無ければ、箱のキーから決まる)。方式 2 の部品は `q<行>` に書く: 「高さ:x,z,外周;…」を「|」でつなぐ(頂点は反時計回り、外周 1 = その頂点から次の頂点への辺が底面の外周)。方式 1 の箱は、`b<行>` の代わりに `o<行>`(向きつき)に書く:
+## 「cx,cz,hw,hd,θ度,h」を「;」でつなぐ(メッシュの座標系。中心の x・z、半幅、半奥行き、幅の向き = (cos θ, 0, sin θ)、高さ)。
 ##
 ##   [hamamatsu]
 ##   count=1800
@@ -32,15 +34,21 @@ static func load_land(land: String, count: int) -> Dictionary:
 		push_warning("LOD2 の衝突判定の記録(%s。建物 %d 棟のとき)は、今の地形(%d 棟)と合わないので、使わない" % [land, saved, count])
 		return out
 	for key: String in cfg.get_section_keys(land):
-		if not key.begins_with("b") or not key.substr(1).is_valid_int():
+		if (not key.begins_with("b") and not key.begins_with("o") and not key.begins_with("q")) or not key.substr(1).is_valid_int():
 			continue
 		var row := int(key.substr(1))
 		if row < 0 or row >= count:
 			continue
-		var boxes := parse_boxes(str(cfg.get_value(land, key, "")))
+		var default_method := 2 if key.begins_with("q") else (1 if key.begins_with("o") else 0)
+		var method := clampi(int(cfg.get_value(land, "m%d" % row, default_method)), 0, 2)
+		if method != default_method:
+			continue                                      # 方式と、箱のキー(b / o / q)が合わない記録は、飛ばす
+		var text := str(cfg.get_value(land, key, ""))
+		var boxes: Array = parse_pieces(text) if method == 2 else (parse_oriented(text) if method == 1 else parse_boxes(text))
 		if boxes.is_empty():
 			continue
 		out[row] = {
+			"method": method,
 			"boxes": boxes,
 			"inset": clampf(float(cfg.get_value(land, "i%d" % row, 1.5)), 0.0, 6.0),       # 上限は ColonyProps.COLLIDER_INSET_MAX
 			"preset": clampi(int(cfg.get_value(land, "p%d" % row, 0)), 0, 3),
@@ -71,11 +79,93 @@ static func save_land(land: String, entries: Dictionary, count: int) -> bool:
 		rows.sort()
 		for row in rows:
 			var e: Dictionary = entries[row]
-			cfg.set_value(land, "b%d" % int(row), format_boxes(e["boxes"]))
+			var method := int(e.get("method", 0))
+			if method == 2:
+				cfg.set_value(land, "q%d" % int(row), format_pieces(e["boxes"]))
+				cfg.set_value(land, "m%d" % int(row), 2)
+			elif method == 1:
+				cfg.set_value(land, "o%d" % int(row), format_oriented(e["boxes"]))
+				cfg.set_value(land, "m%d" % int(row), 1)
+			else:
+				cfg.set_value(land, "b%d" % int(row), format_boxes(e["boxes"]))
 			cfg.set_value(land, "i%d" % int(row), snappedf(float(e.get("inset", 1.5)), 0.01))
 			cfg.set_value(land, "p%d" % int(row), int(e.get("preset", 0)))
 			cfg.set_value(land, "w%d" % int(row), snappedf(rad_to_deg(float(e.get("yaw", 0.0))), 0.01))
 	return cfg.save(path) == OK
+
+
+## 輪郭方式(方式 2)の部品 [{verts: Array(Vector2), outer: Array(bool), h: float}] → 文字列。部品は「|」、頂点は「;」、頂点は「x,z,外周(1 / 0)」。部品の先頭は「高さ:」。
+static func format_pieces(pieces: Array) -> String:
+	var out: PackedStringArray = []
+	for pc: Dictionary in pieces:
+		var vs: PackedStringArray = []
+		for i in (pc["verts"] as Array).size():
+			var v: Vector2 = pc["verts"][i]
+			vs.append("%s,%s,%d" % [_num(v.x), _num(v.y), 1 if bool(pc["outer"][i]) else 0])
+		out.append("%s:%s" % [_num(float(pc.get("h", 0.0))), ";".join(vs)])
+	return "|".join(out)
+
+
+## 文字列 → 部品の配列。壊れた部品(数でない・頂点が 3 つ未満・高さが 0 以下)は飛ばす。頂点は反時計回りを前提にする(時計回りなら、逆にする)。
+static func parse_pieces(text: String) -> Array:
+	var out: Array = []
+	for token in text.split("|", false):
+		var head := token.split(":")
+		if head.size() != 2 or not head[0].strip_edges().is_valid_float():
+			continue
+		var h := float(head[0])
+		var verts: Array = []
+		var outer: Array = []
+		var ok := h > 0.0
+		for vt in head[1].split(";", false):
+			var f := vt.split(",")
+			if f.size() != 3 or not f[0].strip_edges().is_valid_float() or not f[1].strip_edges().is_valid_float() or not f[2].strip_edges().is_valid_int():
+				ok = false
+				break
+			verts.append(Vector2(float(f[0]), float(f[1])))
+			outer.append(int(f[2]) != 0)
+		if not ok or verts.size() < 3 or verts.size() > 8:
+			continue
+		var area := 0.0
+		for i in verts.size():
+			var a: Vector2 = verts[i]
+			var b: Vector2 = verts[(i + 1) % verts.size()]
+			area += a.x * b.y - b.x * a.y
+		if absf(area) < 0.1:
+			continue
+		if area < 0.0:                                    # 時計回りは、反時計回りにする(辺の外周の印は、辺 i = 頂点 i → i + 1 なので、並べ替えに合わせる)
+			verts.reverse()
+			outer.reverse()
+			outer.push_back(outer.pop_front())
+		out.append({"verts": verts, "outer": outer, "h": h})
+	return out
+
+
+## 向きつきの箱 [cx, cz, hw, hd, θ(ラジアン), h] の配列 → 文字列(θ は度)。
+static func format_oriented(boxes: Array) -> String:
+	var parts: PackedStringArray = []
+	for b: Array in boxes:
+		parts.append("%s,%s,%s,%s,%s,%s" % [_num(b[0]), _num(b[1]), _num(b[2]), _num(b[3]), _num(rad_to_deg(float(b[4]))), _num(b[5])])
+	return ";".join(parts)
+
+
+## 文字列 → 向きつきの箱の配列。壊れた箱(数でない・半幅・半奥行き・高さが 0 以下)は飛ばす。
+static func parse_oriented(text: String) -> Array:
+	var out: Array = []
+	for token in text.split(";", false):
+		var f := token.split(",")
+		if f.size() != 6:
+			continue
+		var ok := true
+		for v in f:
+			if not v.strip_edges().is_valid_float():
+				ok = false
+		if not ok:
+			continue
+		var b := [float(f[0]), float(f[1]), float(f[2]), float(f[3]), deg_to_rad(float(f[4])), float(f[5])]
+		if b[2] > 0.0 and b[3] > 0.0 and b[5] > 0.0:
+			out.append(b)
+	return out
 
 
 ## 箱の配列 → 文字列。

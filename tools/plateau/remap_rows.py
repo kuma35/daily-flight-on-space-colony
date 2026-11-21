@@ -150,7 +150,7 @@ def remap_hidden(path, land, mapping, new_count, apply):
 def remap_lod2_colliders(path, land, mapping, new_count, apply):
     """Remap lod2_colliders.cfg's rows (JP: LOD2 の衝突判定の分割の行を付け替える)。Return a status list.
 
-    JP: 行ごとに 4 つのキー `b<行>`(箱)・`i<行>`(寄せる量)・`p<行>`(細かさ)・`w<行>`(向き)がある。箱は建物の座標系の値なので、
+    JP: 行ごとに、次のキー `b<行>`(箱)・`i<行>`(寄せる量)・`p<行>`(細かさ)・`w<行>`(向き)・`m<行>`(方式)・`o<行>`(向きつきの箱。方式 1)・`q<行>`(凸多角柱の部品。方式 2)がある。箱は建物の座標系の値なので、
     対応した建物で LOD2 の形が変わっていれば合わなくなる(その建物は、ゲームで選び直す)。
     """
     if not os.path.exists(path):
@@ -163,7 +163,7 @@ def remap_lod2_colliders(path, land, mapping, new_count, apply):
     entries = {}
     kept = []
     for ln in lines[s:e]:
-        m = re.match(r"^([bipw])(\d+)\s*=", ln)
+        m = re.match(r"^([bipwomq])(\d+)\s*=", ln)
         if m:
             entries.setdefault(int(m.group(2)), []).append((m.group(1), ln.split("=", 1)[1]))
         elif not re.match(r"^count\s*=", ln):

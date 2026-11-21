@@ -41,6 +41,7 @@ const TerrainLod2Script = preload("res://scripts/terrain_lod2.gd")
 const HiddenScript = preload("res://scripts/hidden_buildings.gd")
 const Lod2ColliderScript = preload("res://scripts/lod2_collider.gd")
 const Lod2CollidersScript = preload("res://scripts/lod2_colliders.gd")
+const Lod2FootprintScript = preload("res://scripts/lod2_footprint.gd")
 
 ## LOD2 の建物の衝突判定の分割の細かさ(J で順に切り替える)。`lod2_collider.gd` の DEFAULTS を上書きする。
 ## unit_scale = **分割の最低単位 = LOD1 のフットプリントの短辺 × この係数**(m。それより細かい出っ張り・突起は、衝突判定にしない。ユーザー指示 2026-11-21)。
@@ -53,6 +54,21 @@ const COLLIDER_PRESETS := [
 	{"name": "標準", "unit_scale": 0.15, "max_tiers": 4, "rects_per_tier": 4, "max_boxes": 12},
 	{"name": "細かい", "unit_scale": 0.0, "cell": 1.5, "max_tiers": 8, "tier_penalty": 30.0, "min_area": 4.0, "max_boxes": 40, "smooth": 0, "rects_per_tier": 0},
 ]
+## フットプリント方式(`lod2_footprint.gd`。方式 1)の細かさ: 底面に内接する、向きが自由な長方形を、いくつ取るか。
+const FOOTPRINT_PRESETS := [
+	{"name": "1 箱", "k": 1},
+	{"name": "2 箱", "k": 2},
+	{"name": "4 箱", "k": 4},
+]
+## 輪郭方式(`lod2_footprint.gd` の `outline`。方式 2)の細かさ: 外周の簡略化の許容(m)。
+const OUTLINE_PRESETS := [
+	{"name": "標準 1 m", "tolerance": 1.0},
+	{"name": "粗い 2 m", "tolerance": 2.0},
+	{"name": "細かい 0.5 m", "tolerance": 0.5},
+]
+## 衝突判定の分け方: 0 = 屋根の高さの段で分割(`COLLIDER_PRESETS`)、1 = 内接長方形(底面に内接する向きつきの箱。`FOOTPRINT_PRESETS`)、
+## 2 = 輪郭(底面の外周そのままの凸多角柱 = 三角柱を含む。`OUTLINE_PRESETS`。2026-11-21)。
+const METHOD_NAMES := ["段で分割", "内接長方形", "輪郭(凸多角柱)"]
 const COLLIDER_INSET_DEFAULT := 1.5
 const COLLIDER_INSET_MAX := 6.0
 
@@ -604,13 +620,31 @@ func _preset_params(preset: int, ci: int) -> Dictionary:
 
 ## 建物 ci(元)を、衝突判定を複数の箱に分ける(`preset` = 細かさの番号、`inset` = 外に面した壁を寄せる量 m。省略 = 今の値、無ければ標準・既定)。保存まで行う。
 ## 分けられない(LOD2 でない・屋根が取れない)・保存できなかったときは、false(元の状態のまま)。
-func split_collider(ci: int, preset := -1, inset := -1.0) -> bool:
+func split_collider(ci: int, preset := -1, inset := -1.0, method := -1) -> bool:
 	ci = primary_of(ci)
 	if not can_split(ci):
 		return false
 	var old: Dictionary = _split.get(ci, {})
-	var pre: int = preset if preset >= 0 else int(old.get("preset", 0))
+	var m: int = method if method >= 0 else int(old.get("method", 0))
+	var pre: int = preset if preset >= 0 else (int(old.get("preset", 0)) if m == int(old.get("method", 0)) else 0)       # 方式を替えたら、その方式の最初の細かさから
 	var ins: float = inset if inset >= 0.0 else float(old.get("inset", COLLIDER_INSET_DEFAULT))
+	ins = clampf(ins, 0.0, COLLIDER_INSET_MAX)
+	if m == 2:
+		var mesh2 := _lod2_triangles(ci)
+		while pre < OUTLINE_PRESETS.size():
+			var res2: Dictionary = Lod2FootprintScript.outline(mesh2, {"tolerance": float((OUTLINE_PRESETS[pre] as Dictionary).tolerance)})
+			if not res2.is_empty():
+				return _set_split(ci, {"method": 2, "boxes": res2.pieces, "inset": ins, "preset": pre, "yaw": 0.0, "coverage": float(res2.coverage)})
+			pre += 1
+		return false
+	if m == 1:
+		var mesh := _lod2_triangles(ci)
+		while pre < FOOTPRINT_PRESETS.size():             # 箱が取れなければ、次の細かさ(箱の数を増やす)へ進む
+			var res: Dictionary = Lod2FootprintScript.fit(mesh, {"k": int((FOOTPRINT_PRESETS[pre] as Dictionary).k)})
+			if not res.is_empty():
+				return _set_split(ci, {"method": 1, "boxes": res.boxes, "inset": ins, "preset": pre, "yaw": 0.0, "coverage": float(res.coverage)})
+			pre += 1
+		return false
 	var yaw := _building_yaw(ci)
 	var tris := _rotated(_lod2_triangles(ci), yaw)
 	var boxes: Array = []
@@ -621,7 +655,18 @@ func split_collider(ci: int, preset := -1, inset := -1.0) -> bool:
 		pre += 1
 	if boxes.is_empty():
 		return false
-	return _set_split(ci, {"boxes": boxes, "inset": clampf(ins, 0.0, COLLIDER_INSET_MAX), "preset": pre, "yaw": yaw})
+	return _set_split(ci, {"method": 0, "boxes": boxes, "inset": ins, "preset": pre, "yaw": yaw})
+
+
+## 方式 m の細かさの数。
+func preset_count(m: int) -> int:
+	return OUTLINE_PRESETS.size() if m == 2 else (FOOTPRINT_PRESETS.size() if m == 1 else COLLIDER_PRESETS.size())
+
+
+## 方式 m・細かさ pre の名前。
+func preset_name(m: int, pre: int) -> String:
+	var list: Array = OUTLINE_PRESETS if m == 2 else (FOOTPRINT_PRESETS if m == 1 else COLLIDER_PRESETS)
+	return str((list[clampi(pre, 0, list.size() - 1)] as Dictionary).name)
 
 
 ## 外に面した壁を寄せる量だけを変える(箱は、そのまま)。保存まで行う。
@@ -735,55 +780,95 @@ func _materialize_split(ci: int) -> void:
 	# JP: 箱の座標系は、LOD2 のメッシュの座標系 = ホルダーの座標系(x = スピンワード、y = 上、z = −軸方向。**yaw 無し**)。
 	# LOD1 の箱(`_geo` の right・depth_dir)は、建物の向きに合わせて yaw があるので、使わない(使うと、箱が建物と違う向きになる)。原点 = 判定の底(sink を引いた位置)
 	var xf: Transform3D = _lod2_xf0[ci]
-	var yaw: float = float(sp.get("yaw", 0.0))
 	var up: Vector3 = xf.basis.y
-	var right: Vector3 = xf.basis * Vector3(cos(yaw), 0.0, sin(yaw))        # 建物の幅の向き(ホルダーの座標系を yaw だけ回した x')
-	var dd: Vector3 = xf.basis * Vector3(-sin(yaw), 0.0, cos(yaw))          # 奥行きの向き(z' = right × up)
-	var cb: Vector3 = xf.origin
-	var base_boxes: Array = sp.boxes
-	var flight: Array = Lod2ColliderScript.shrink_exposed(base_boxes, float(sp.inset))
+	var lists := _oriented_lists(sp)
+	var flight: Array = lists.flight                 # 判定(外に面した壁を寄せた箱)。向きつき [cx, cz, hw, hd, θ, h](メッシュの座標系)
+	var ground: Array = lists.ground                 # 屋根の地面(寄せる前の、見える建物そのままの箱)
 	var s: Dictionary = _slots.get(ci, {"c": [], "g": [], "nc": 0, "ng": 0, "cgeo": [], "ggeo": []})
 	for k in flight.size():
 		var b: Array = flight[k]
-		var w := float(b[1]) - float(b[0])
-		var d := float(b[3]) - float(b[2])
-		var bbase := cb + right * ((float(b[0]) + float(b[1])) * 0.5) + dd * ((float(b[2]) + float(b[3])) * 0.5)
-		var ch := Collision.roof_height(float(b[4]))
+		var right: Vector3 = xf.basis * Vector3(cos(float(b[4])), 0.0, sin(float(b[4])))
+		var bbase: Vector3 = xf * Vector3(float(b[0]), 0.0, float(b[1]))
+		var w := float(b[2]) * 2.0
+		var d := float(b[3]) * 2.0
+		var ch := Collision.roof_height(float(b[5]))
 		var slot: int
 		if k < (s.c as Array).size():
 			slot = int(s.c[k])
 			_write_box(colliders, slot, bbase, up, right, 0.5 * w, 0.5 * d, ch)
 		else:
 			slot = colliders.size() / Collision.STRIDE
-			Collision.append_exact(colliders, bbase, up, right, w, d, float(b[4]))
+			Collision.append_exact(colliders, bbase, up, right, w, d, float(b[5]))
 			collider_rows.append(collider_rows[ci])
 			_extra_of[slot] = ci
 			(s.c as Array).append(slot)
 			(s.cgeo as Array).append({})
 			pick_colliders.resize(colliders.size())
 		_write_box(pick_colliders, slot, bbase, up, right, 0.5 * w, 0.5 * d, ch)
+		var fplanes: Array = b[6] if b.size() > 6 else []
+		_write_planes(colliders, slot, fplanes)
+		_write_planes(pick_colliders, slot, fplanes)
 		s.cgeo[k] = {"base": bbase, "ch": ch}
 	s.nc = flight.size()
 	for k in range(flight.size(), (s.c as Array).size()):             # 余った枠は、使わない(古い箱が、照準の原本に残らないように)
 		pick_colliders[int(s.c[k]) * Collision.STRIDE] = 1.0e9
 		colliders[int(s.c[k]) * Collision.STRIDE] = 1.0e9
-	for k in base_boxes.size():
-		var b: Array = base_boxes[k]
-		var w := float(b[1]) - float(b[0])
-		var d := float(b[3]) - float(b[2])
-		var bbase := cb + right * ((float(b[0]) + float(b[1])) * 0.5) + dd * ((float(b[2]) + float(b[3])) * 0.5)
+	for k in ground.size():
+		var b: Array = ground[k]
+		var right: Vector3 = xf.basis * Vector3(cos(float(b[4])), 0.0, sin(float(b[4])))
+		var bbase: Vector3 = xf * Vector3(float(b[0]), 0.0, float(b[1]))
+		var w := float(b[2]) * 2.0
+		var d := float(b[3]) * 2.0
+		var gplanes: Array = b[6] if b.size() > 6 else []
 		if k < (s.g as Array).size():
-			_ground.update_box(int(s.g[k]), bbase, up, right, w, d, float(b[4]))
+			_ground.update_prism(int(s.g[k]), bbase, up, right, 0.5 * w, 0.5 * d, float(b[5]), gplanes)
 			s.ggeo[k] = {"base": bbase}
 		else:
-			(s.g as Array).append(_ground.add(bbase, up, right, w, d, float(b[4])))
+			(s.g as Array).append(_ground.add_prism(bbase, up, right, 0.5 * w, 0.5 * d, float(b[5]), gplanes))
 			(s.ggeo as Array).append({"base": bbase})
-	s.ng = base_boxes.size()
-	for k in range(base_boxes.size(), (s.g as Array).size()):
+	s.ng = ground.size()
+	for k in range(ground.size(), (s.g as Array).size()):
 		_ground.set_enabled(int(s.g[k]), false)
 	_slots[ci] = s
 	_offset_split(ci, offset_of(ci))
 	_refresh_colliders(ci)
+
+
+## 分割の記録 sp の箱を、向きつきの箱 [cx, cz, hw, hd, θ, h](メッシュの座標系)の 2 つの並びにする。
+## flight = 判定用(外に面した壁だけ、inset 寄せる)、ground = 屋根の地面用(寄せる前)。
+## 方式 0(段で分割)は、共通の向き yaw の軸にそろった箱 [x0, x1, z0, z1, h](回した座標系)から。方式 1(フットプリント)は、最初から向きつき。
+func _oriented_lists(sp: Dictionary) -> Dictionary:
+	var inset := float(sp.inset)
+	if int(sp.get("method", 0)) == 2:                # 輪郭: 部品ごとの凸多角柱。[cx, cz, hw, hd, 0, h, planes]
+		var fl: Array = []
+		var gr: Array = []
+		for pc: Dictionary in sp.boxes:
+			var pf := Lod2FootprintScript.piece_prism(pc, inset)
+			var pg := Lod2FootprintScript.piece_prism(pc, 0.0)
+			if not pf.is_empty():
+				fl.append([pf.cx, pf.cz, pf.hw, pf.hd, 0.0, float(pc.h), pf.planes])
+			if not pg.is_empty():
+				gr.append([pg.cx, pg.cz, pg.hw, pg.hd, 0.0, float(pc.h), pg.planes])
+		return {"flight": fl, "ground": gr}
+	if int(sp.get("method", 0)) == 1:
+		return {"flight": Lod2FootprintScript.shrink_oriented(sp.boxes, inset), "ground": sp.boxes}
+	var yaw: float = float(sp.get("yaw", 0.0))
+	var flight: Array = []
+	for b in Lod2ColliderScript.shrink_exposed(sp.boxes, inset):
+		flight.append(_aligned_to_oriented(b, yaw))
+	var ground: Array = []
+	for b in sp.boxes:
+		ground.append(_aligned_to_oriented(b, yaw))
+	return {"flight": flight, "ground": ground}
+
+
+## 回した座標系(x' = x cos yaw + z sin yaw、z' = −x sin yaw + z cos yaw)の、軸にそろった箱 [x0, x1, z0, z1, h] → 向きつきの箱。
+func _aligned_to_oriented(b: Array, yaw: float) -> Array:
+	var cx := (float(b[0]) + float(b[1])) * 0.5
+	var cz := (float(b[2]) + float(b[3])) * 0.5
+	var c := cos(yaw)
+	var s := sin(yaw)
+	return [c * cx - s * cz, s * cx + c * cz, (float(b[1]) - float(b[0])) * 0.5, (float(b[3]) - float(b[2])) * 0.5, yaw, float(b[4])]
 
 
 ## 配列 arr(colliders か pick_colliders)の枠 slot に、箱を書く(`Collision.STRIDE` の並び)。
@@ -801,6 +886,18 @@ func _write_box(arr: PackedFloat32Array, slot: int, base: Vector3, up: Vector3, 
 	arr[o + 9] = hw
 	arr[o + 10] = hd
 	arr[o + 11] = h
+	arr[o + 12] = 0.0                       # ただの箱(凸多角柱の半平面は、`_write_prism` が書く)
+
+
+## 配列 arr の枠 slot に、凸多角柱の半平面 [a, b, c] を書く(planes が空 = ただの箱)。
+func _write_planes(arr: PackedFloat32Array, slot: int, planes: Array) -> void:
+	var o := slot * Collision.STRIDE
+	arr[o + 12] = float(mini(planes.size(), Collision.PRISM_MAX))
+	for j in Collision.PRISM_MAX:
+		var has := j < planes.size()
+		arr[o + Collision.PLANE0 + j * 3] = float(planes[j][0]) if has else 0.0
+		arr[o + Collision.PLANE0 + j * 3 + 1] = float(planes[j][1]) if has else 0.0
+		arr[o + Collision.PLANE0 + j * 3 + 2] = float(planes[j][2]) if has else 0.0
 
 
 ## 建物 ci の底の高さの調節 d(m)を、分割の箱にもかける(`set_building_offset` と同じ規則: 上げたときは底を元の位置のまま屋根を上げ、下げたときは底ごと下げる。屋根の地面は、底ごと動かす)。
@@ -842,13 +939,62 @@ func split_box_transforms(ci: int) -> Array:
 		var up := Vector3(c[o + 3], c[o + 4], c[o + 5])
 		var ax := Vector3(c[o + 6], c[o + 7], c[o + 8])
 		var h := c[o + 11]
+		if c[o + 12] > 0.0:
+			continue                                    # 凸多角柱は、箱でなく、`split_prism_mesh` で描く
 		out.append(Transform3D(Basis(ax * (c[o + 9] * 2.0), up * h, ax.cross(up) * (c[o + 10] * 2.0)), base + up * (h * 0.5)))
 	return out
 
 
+## 建物 ci の、いま有効な凸多角柱(判定の箱のうち、半平面を持つもの)を、押し出した形のメッシュ(ワールドの座標。両面)にして返す。無ければ null。
+func split_prism_mesh(ci: int) -> ArrayMesh:
+	ci = primary_of(ci)
+	if not _slots.has(ci) or not _split.has(ci) or _hidden.has(ci) or not _use_split(ci):
+		return null
+	var s: Dictionary = _slots[ci]
+	var verts := PackedVector3Array()
+	var c := pick_colliders
+	for k in int(s.nc):
+		var slot := int(s.c[k])
+		var o := slot * Collision.STRIDE
+		if c[o + 12] <= 0.0:
+			continue
+		var base := Vector3(c[o], c[o + 1], c[o + 2])
+		var up := Vector3(c[o + 3], c[o + 4], c[o + 5])
+		var ax := Vector3(c[o + 6], c[o + 7], c[o + 8])
+		var az := ax.cross(up)
+		var h := c[o + 11]
+		var poly := Collision.prism_polygon(c, slot)
+		var n := poly.size()
+		if n < 3:
+			continue
+		var lo: Array = []
+		var hi: Array = []
+		for p in poly:
+			var q := base + ax * p.x + az * p.y
+			lo.append(q)
+			hi.append(q + up * h)
+		for i in n:                                         # 側面(両面)
+			var j := (i + 1) % n
+			for tri in [[lo[i], lo[j], hi[j]], [lo[i], hi[j], hi[i]]]:
+				verts.append_array(PackedVector3Array([tri[0], tri[1], tri[2], tri[2], tri[1], tri[0]]))
+		for i in range(1, n - 1):                           # 上面(両面)
+			verts.append_array(PackedVector3Array([hi[0], hi[i], hi[i + 1], hi[i + 1], hi[i], hi[0]]))
+	if verts.is_empty():
+		return null
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
+
+
 ## 建物 ci の、いま使っている判定の箱の数(裾の箱を含む)。使っていなければ 0。
 func split_box_count(ci: int) -> int:
-	return split_box_transforms(ci).size()
+	ci = primary_of(ci)
+	if not _slots.has(ci) or not _split.has(ci) or _hidden.has(ci) or not _use_split(ci):
+		return 0
+	return int((_slots[ci] as Dictionary).nc)
 
 
 ## 緑の目印(分割した建物の、判定の箱。衝突判定を選ぶモードの間だけ)。
@@ -864,9 +1010,13 @@ func _refresh_collider_markers() -> void:
 	if not _collider_markers_wanted or _split.is_empty():
 		return
 	var xfs: Array = []
+	var prism_meshes: Array = []
 	for ci in _split:
 		xfs.append_array(split_box_transforms(int(ci)))
-	if xfs.is_empty():
+		var pm := split_prism_mesh(int(ci))
+		if pm != null:
+			prism_meshes.append(pm)
+	if xfs.is_empty() and prism_meshes.is_empty():
 		return
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
@@ -887,6 +1037,13 @@ func _refresh_collider_markers() -> void:
 	_collider_markers.material_override = mat
 	_collider_markers.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(_collider_markers)
+	for pm: ArrayMesh in prism_meshes:                  # 凸多角柱は、箱でなく押し出した形で(ワールドの座標なので、ここでは top_level)
+		var mi := MeshInstance3D.new()
+		mi.mesh = pm
+		mi.material_override = mat
+		mi.top_level = true
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_collider_markers.add_child(mi)
 
 
 # --- 建物の底の高さの調節(`home_picker.gd` の HIDE モード。丘・斜面の建物が、地面にめり込む・浮くのを直す) ------------------

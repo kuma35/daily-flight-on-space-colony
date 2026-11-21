@@ -33,6 +33,7 @@ var _cross: Label
 var _box: MeshInstance3D
 ## 分割した建物の、判定の箱を重ねて見せる(橙。COLLIDER モードで、狙っている建物)。必要な数だけ作る。
 var _extra_boxes: Array = []
+var _prism_node: MeshInstance3D                 # 橙の凸多角柱(輪郭方式)
 ## 狙っている建物(`colliders` の番号。無ければ -1)。
 var _hit := -1
 var _frame := 0
@@ -107,7 +108,7 @@ func set_active(on: bool, m := Mode.HOME) -> void:
 		_show_hit()                              # 最初の数フレームも、文字が空にならないように
 	if _guide != null and on:
 		if m == Mode.COLLIDER:
-			_guide.show_line("LOD2 の衝突判定: 照準を LOD2 の建物に合わせて、右クリック(か Enter)で、複数の箱に分割(もう一度で元の 1 つの箱)。緑の箱 = 分割した建物。J = 細かさ(大雑把 → 粗い → 標準 → 細かい。最低単位 = 建物の短辺 × 係数)、M / N = 外周の寄せ(0.5 m)、K = 元に戻す。Q か O でやめる。")
+			_guide.show_line("LOD2 の衝突判定: 照準を LOD2 の建物に合わせて、右クリック(か Enter)で、複数の箱に分割(もう一度で元の 1 つの箱)。緑の箱 = 分割した建物。U / I = 方式(段で分割 → 内接長方形 → 輪郭の凸多角柱)、J = 細かさ、M / N = 外周の寄せ(0.5 m)、K = 元に戻す。Q か O でやめる。")
 		elif m == Mode.HIDE:
 			_guide.show_line("建物の表示・非表示: 照準を建物に合わせて、右クリック(か Enter)で切り替え。青い箱 = 非表示の建物。底の高さ: J = 基準の切り替え、M / N = 上げる・下げる(Shift で 5 m)、K = 戻す。Q か O でやめる。")
 		else:
@@ -202,14 +203,32 @@ func _set_collider_text(row_info: Array, w: float, d: float, h: float) -> void:
 			row_info[0], int(row_info[1]), w, d, h, _props.split_count()]
 		return
 	var xfs: Array = _props.split_box_transforms(_hit)
-	_box.visible = xfs.is_empty()                       # 分割の箱を使っていない(非表示・詳細 OFF)ときは、元の 1 つの箱の枠
+	var nbox: int = _props.split_box_count(_hit)
+	_box.visible = nbox == 0                            # 分割の箱を使っていない(非表示・詳細 OFF)ときは、元の 1 つの箱の枠
 	_set_extra_boxes(xfs)
-	_label.text = "%s の %d 番  [衝突判定: 分割 %d 個(細かさ %s、外周の寄せ %.1f m)]\n右クリック(か Enter)で元の 1 つの箱へ  J = 細かさ / M・N = 外周の寄せ ±0.5 m / K = 元に戻す  (分割した建物 %d 棟)" % [
-		row_info[0], int(row_info[1]), xfs.size() if not xfs.is_empty() else info.boxes.size(), _props.COLLIDER_PRESETS[int(info.preset)].name, float(info.inset), _props.split_count()]
+	_set_prism_mesh(_props.split_prism_mesh(_hit))
+	var method := int(info.get("method", 0))
+	var cover := "、底面の被覆率 %.0f %%" % (float(info.coverage) * 100.0) if info.has("coverage") else ""
+	_label.text = "%s の %d 番  [衝突判定: %s %d 個(細かさ %s、外周の寄せ %.1f m%s)]\n右クリック(か Enter)で元の 1 つの箱へ  U・I = 方式(段で分割 → 内接長方形 → 輪郭の凸多角柱) / J = 細かさ / M・N = 外周の寄せ ±0.5 m / K = 元に戻す  (分割した建物 %d 棟)" % [
+		row_info[0], int(row_info[1]), _props.METHOD_NAMES[method], nbox if nbox > 0 else info.boxes.size(), _props.preset_name(method, int(info.preset)), float(info.inset), cover, _props.split_count()]
+
+
+## 橙の凸多角柱(押し出した形)を出す。null なら隠す。
+func _set_prism_mesh(mesh: ArrayMesh) -> void:
+	if _prism_node == null:
+		_prism_node = MeshInstance3D.new()
+		_prism_node.material_override = _box.material_override
+		_prism_node.top_level = true
+		_prism_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(_prism_node)
+	_prism_node.visible = mesh != null
+	_prism_node.mesh = mesh
 
 
 ## 橙の箱を、transforms の数だけ出す(足りなければ作る。余りは隠す)。
 func _set_extra_boxes(transforms: Array) -> void:
+	if transforms.is_empty() and _prism_node != null:
+		_prism_node.visible = false                    # 箱を出さない(消す)ときは、凸多角柱も隠す(出すときは、呼ぶ側が後で出す)
 	while _extra_boxes.size() < transforms.size():
 		var mi := MeshInstance3D.new()
 		mi.mesh = _box.mesh
@@ -241,7 +260,8 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		_adjust(event)
 	elif mode == Mode.COLLIDER and (event.is_action_pressed(&"bldg_align") or event.is_action_pressed(&"bldg_reset")
-			or event.is_action_pressed(&"bldg_raise") or event.is_action_pressed(&"bldg_lower")):
+			or event.is_action_pressed(&"bldg_raise") or event.is_action_pressed(&"bldg_lower")
+			or event.is_action_pressed(&"home_yaw_left") or event.is_action_pressed(&"home_yaw_right")):
 		get_viewport().set_input_as_handled()
 		_adjust_collider(event)
 
@@ -277,8 +297,17 @@ func _adjust_collider(event: InputEvent) -> void:
 	if info.is_empty():
 		return
 	var ok := true
+	var method := int(info.get("method", 0))
 	if event.is_action_pressed(&"bldg_align"):
-		ok = _props.split_collider(_hit, (int(info.preset) + 1) % _props.COLLIDER_PRESETS.size())
+		ok = _props.split_collider(_hit, (int(info.preset) + 1) % _props.preset_count(method))
+		if not ok:
+			ok = _props.split_collider(_hit, 0)                      # 次の細かさが取れなければ、最初の細かさへ戻る
+	elif event.is_action_pressed(&"home_yaw_left") or event.is_action_pressed(&"home_yaw_right"):
+		ok = false                                                  # 方式を替える(その方式の最初の細かさから、分け直す)。取れない方式は飛ばして、次の方式へ
+		for step in range(1, _props.METHOD_NAMES.size()):
+			ok = _props.split_collider(_hit, -1, -1.0, (method + step) % _props.METHOD_NAMES.size())
+			if ok:
+				break
 	elif event.is_action_pressed(&"bldg_reset"):
 		ok = _props.reset_split(_hit)
 	elif event.is_action_pressed(&"bldg_raise"):
