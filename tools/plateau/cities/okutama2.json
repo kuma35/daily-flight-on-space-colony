@@ -1,0 +1,30 @@
+{
+ "name": "okutama2",
+ "display": "奥多摩町",
+ "note": "okutama と同じ処理(valley)で作り直す版。計画は okutama_initial_plan.json(bearing 69.5°)と同じ",
+ "datasets": [
+  {
+   "name": "okutama2",
+   "romaji": "okutama-machi",
+   "display": "奥多摩町",
+   "code": "13308",
+   "fiscal_year": 2025,
+   "zip_url": "https://assets.cms.plateau.reearth.io/assets/65/89f045-4321-4880-a8ef-c5cc301f24c9/13308_okutama-machi_pref_2025_citygml_1_op.zip",
+   "dem": "std",
+   "bldg": true,
+   "lod2": false
+  }
+ ],
+ "plan": "okutama2_cut_plan.json",
+ "params": {
+  "dem_cell": 10.0,
+  "photo": {
+   "cell": 2,
+   "zoom": 16
+  },
+  "lod2": {
+   "max_texture": 1024
+  },
+  "valley": true
+ }
+}
