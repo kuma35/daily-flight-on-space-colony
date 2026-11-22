@@ -30,10 +30,8 @@ const SECTOR_DEGREES := 360.0 / SECTOR_COUNT
 ## 陸地セクタのインデックス。0 が部屋のある陸地A。
 const LAND_SECTORS := [0, 2, 4]
 
-## 橋を架ける軸方向の位置(m)。各採光窓セクタに1本ずつ。見た目(`colony_props.gd`)だけに使う(物理の制限は廃止、2026-11-22)。
+## 円周方向の道(RingRoad)の軸方向の位置(m)。河の橋は 2026-11-22 に撤去した(名前は BRIDGE_AXIAL のまま)。
 const BRIDGE_AXIAL := 0.0
-## 橋の半幅(m)。幅8mの半分。
-const BRIDGE_HALF_WIDTH := 4.0
 
 
 ## 歩行・走行の地面に使う地形(`terrain_set.gd`。無ければ null = 平らな床)。`ColonyShell` が、地形を読んだら登録する(屋外の場面)。
@@ -154,7 +152,7 @@ func align_to_up(node: Node3D, up: Vector3) -> void:
 ## 内壁を突き抜けないよう押し戻す。接地していれば true を返す。
 ##
 ## JP: 内壁は 18.8km x 30km ある。この全面に ConcavePolygonShape3D を持たせるのは無駄なので、
-## 地面との当たり判定だけは数式で解く(元プロジェクトの SPEC.md 8.7)。建物・橋などは通常のコライダを持つ。
+## 地面との当たり判定だけは数式で解く(元プロジェクトの SPEC.md 8.7)。建物などは通常のコライダを持つ。
 ## ground_offset は「原点から足元までの距離」。ロボットは原点が足元なので 0。
 func constrain_to_shell(body: CharacterBody3D, ground_offset := 0.0) -> bool:
 	_constrain_axial(body)
@@ -202,7 +200,7 @@ func is_land(angle_deg: float) -> bool:
 
 
 # 河(採光窓セクタ)の上も、陸地と同じように歩ける・走れる(2026-11-22 ユーザー指示)。
-# 岸・橋の上へ押し戻す処理(constrain_to_land)は廃止した。落下して河に着地しても、その場に立つ。
+# 岸へ押し戻す処理(constrain_to_land)は廃止した。落下して河に着地しても、その場に立つ。
 
 
 ## 軸方向を内壁部の範囲に留める。

@@ -1,10 +1,10 @@
 extends Node3D
-## Buildings, roads and bridges on the land sector.
+## Buildings and roads on the land sector.
 ##
-## JP: 陸地セクタA(部屋のある区画)の郊外の居住区と、採光窓セクタに架かる橋を生成する
+## JP: 陸地セクタA(部屋のある区画)の郊外の居住区を生成する(河の橋は 2026-11-22 に撤去)
 ## (元プロジェクトの SPEC.md 8.8 / 8.9)。内壁と同じくスクリプト生成で、シーンには手置きしない。
 ##
-## 内壁の地面そのものは当たり判定を持たない(数式で解く)が、ここで作る建物と橋は
+## 内壁の地面そのものは当たり判定を持たない(数式で解く)が、ここで作る建物は
 ## 通常の StaticBody3D を持つ。数が知れているので普通にコライダを置いてよい。
 
 ## 部屋に対応する家の位置。陸地セクタAの中央。
@@ -27,11 +27,6 @@ const RING_ROAD_SEGMENTS := 120
 const AXIAL_ROAD_ANGLES := [-6.0, 0.0, 6.0]
 const AXIAL_ROAD_REACH := 1200.0
 
-## 橋。幅は ColonyPhysics.BRIDGE_HALF_WIDTH の2倍(見た目)。
-const BRIDGE_LIFT := 0.15
-const BRIDGE_SEGMENTS := 90
-const RAILING_HEIGHT := 1.2
-const RAILING_THICKNESS := 0.35
 
 const Collision = preload("res://scripts/colony_collision.gd")
 const LoadTimer = preload("res://scripts/load_timer.gd")
@@ -147,8 +142,6 @@ var _roof_material: StandardMaterial3D
 var _home_material: StandardMaterial3D
 var _home_roof_material: StandardMaterial3D
 var _road_material: StandardMaterial3D
-var _deck_material: StandardMaterial3D
-var _railing_material: StandardMaterial3D
 var _ground = null                      # 建物の屋根(building_ground.gd)。地形の建物を作ったときだけ
 
 
@@ -157,11 +150,10 @@ func _ready() -> void:
 	LoadTimer.progress("建物・道を作成中…", 0.34)
 	_make_materials()
 	_build_roads()
-	_build_bridges()
 	if not _is_terrain_sector(0):         # JP: 部屋のあるセクタ 0 が地形(倉敷)のときは、家・住宅地を作らない(地形の建物に置き換わる)
 		_build_home()
 		_build_district()
-	LoadTimer.mark("ColonyProps: 道・橋・家")
+	LoadTimer.mark("ColonyProps: 道・家")
 	_build_terrain_buildings()
 	pick_colliders = colliders.duplicate()        # 原本(Packed 配列は参照で渡るので、複製する)
 	_apply_saved_colliders()                      # 分割の箱は、非表示・調節より先(それらが、分割の箱にもかかる)
@@ -181,8 +173,6 @@ func _make_materials() -> void:
 	_home_material = _flat(Color(0.80, 0.78, 0.72), 0.85)
 	_home_roof_material = _flat(Color(0.86, 0.42, 0.22), 0.8)
 	_road_material = _flat(Color(0.30, 0.30, 0.32), 0.95)
-	_deck_material = _flat(Color(0.55, 0.55, 0.58), 0.8)
-	_railing_material = _flat(Color(0.75, 0.55, 0.32), 0.7)
 
 
 func _flat(color: Color, roughness: float) -> StandardMaterial3D:
@@ -1348,7 +1338,7 @@ func _is_terrain_sector(index: int) -> bool:
 
 
 func _build_roads() -> void:
-	# JP: 円周方向の道。橋とつながるよう陸地セクタを端から端まで通す。
+	# JP: 円周方向の道。陸地セクタを端から端まで通す(河の橋は、2026-11-22 に撤去した)。
 	var half: float = ColonyPhysics.SECTOR_DEGREES * 0.5
 	for sector: int in ColonyPhysics.LAND_SECTORS:
 		if _is_terrain_sector(sector):      # JP: 地形のセクタには、道を引かない(地面が平らでないため)
@@ -1369,60 +1359,9 @@ func _build_roads() -> void:
 		)
 
 
-# --- 橋 -------------------------------------------------------------------
-
-## 各採光窓セクタに1本ずつ架ける。
-## JP: 内壁に沿った円弧なので長さは弧長ぶん(60度で 3142m)ある。
-## 河(採光窓セクタ)は、橋を使わなくても歩ける・走れる(2026-11-22)。橋は見た目と、河の上の通路。
-func _build_bridges() -> void:
-	var half: float = ColonyPhysics.SECTOR_DEGREES * 0.5
-	var width: float = ColonyPhysics.BRIDGE_HALF_WIDTH * 2.0
-	for sector in [1, 3, 5]:
-		var center: float = sector * ColonyPhysics.SECTOR_DEGREES
-		var from_deg := center - half
-		var to_deg := center + half
-		_add_arc_strip(
-			"BridgeDeck%d" % sector, from_deg, to_deg, ColonyPhysics.BRIDGE_AXIAL,
-			width, BRIDGE_LIFT, BRIDGE_SEGMENTS, _deck_material, true
-		)
-		for side in [-1.0, 1.0]:
-			_add_arc_railing(
-				"BridgeRail%d_%d" % [sector, int(side)], from_deg, to_deg,
-				ColonyPhysics.BRIDGE_AXIAL + side * ColonyPhysics.BRIDGE_HALF_WIDTH, side
-			)
-
-
-## 橋の手すり。橋桁の縁に立てる垂直な板。
-## JP: 落ちないための当たり判定も兼ねる。法線は橋の内側を向かせる。
-func _add_arc_railing(
-	node_name: String, from_deg: float, to_deg: float, axial: float, side: float
-) -> void:
-	var vertices := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var indices := PackedInt32Array()
-
-	for i in BRIDGE_SEGMENTS + 1:
-		var deg := lerpf(from_deg, to_deg, float(i) / BRIDGE_SEGMENTS)
-		vertices.append(ColonyPhysics.surface_position(deg, axial, BRIDGE_LIFT))
-		vertices.append(ColonyPhysics.surface_position(deg, axial, BRIDGE_LIFT + RAILING_HEIGHT))
-		# JP: 板の面は軸方向を向く。手すりの内側(橋の中央側)へ。
-		var inward := Vector3(-side, 0.0, 0.0)
-		normals.append(inward)
-		normals.append(inward)
-
-	for i in BRIDGE_SEGMENTS:
-		var v0 := i * 2
-		if side < 0.0:
-			indices.append_array([v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2])
-		else:
-			indices.append_array([v0, v0 + 2, v0 + 1, v0 + 1, v0 + 2, v0 + 3])
-
-	_add_strip_node(node_name, vertices, normals, indices, _railing_material, true)
-
-
 # --- 帯メッシュ -----------------------------------------------------------
 
-## 内壁に沿った円弧状の帯を張る。道と橋の両方に使う。
+## 内壁に沿った円弧状の帯を張る。道に使う(今後、陸の橋を架けるときにも使う)。
 ## JP: 幅は軸方向(X)に取る。円筒は X 方向にはまっすぐなので、帯は平らでよい。
 func _add_arc_strip(
 	node_name: String,
@@ -1508,7 +1447,7 @@ func _add_strip_node(
 		add_child(mesh_instance)
 		return
 
-	# JP: 橋は歩いて渡るので当たり判定が要る。板からそのまま三角形コライダを作る。
+	# JP: solid = true(橋など歩いて渡るもの)は当たり判定が要る。板からそのまま三角形コライダを作る。
 	var body := StaticBody3D.new()
 	body.name = node_name
 	var shape := CollisionShape3D.new()
