@@ -17,7 +17,8 @@ PLATEAU の地形(TIN)には水面が無い(湖は三角形の無い穴)ので�
   (扇形に分けると、凹んだ形で、陸まで塗る)は、数を警告する(奥多摩 2025 年度の水部は、すべて三角形で、内側の環は 0)。
 
 使い方:
-    python3 -I tools/plateau/wtr_to_grid.py <CityGML ZIP の URL> <格子のフォルダ(meta.json がある所)> [--force]
+    python3 -I tools/plateau/wtr_to_grid.py <CityGML ZIP の URL> [<URL> ...] <格子のフォルダ(meta.json がある所)> [--force]
+      URL は複数でよい(`dem_mosaic_multi.py` の格子。複数の市の水部を、1 つの格子へ足す。URL は、格子の meta の `sources` のどれかであること)
     python3 -I tools/plateau/wtr_to_grid.py --self-test
 
 出力は、同じフォルダに足す(`water_class.npy` `water_surface_m.npy`、`meta.json` の `water_bodies` に記録)。
@@ -221,7 +222,8 @@ def main():
         sys.exit(1 if self_test() else 0)
     if len(args) < 2:
         sys.exit(__doc__)
-    url, grid_dir = args[0], os.path.expanduser(args[1])
+    urls, grid_dir = args[:-1], os.path.expanduser(args[-1])
+    url = urls[0] if len(urls) == 1 else ",".join(urls)
     check_outside_git(grid_dir)
     meta_path = os.path.join(grid_dir, "meta.json")
     if not os.path.exists(meta_path):
@@ -230,22 +232,31 @@ def main():
         sys.exit("water_class.npy がすでにある(上書きするなら --force)")
     with open(meta_path, encoding="utf-8") as f:
         meta = json.load(f)
-    if meta.get("source_zip") and meta["source_zip"] != url:
+    if meta.get("source_zip") and (len(urls) != 1 or meta["source_zip"] != urls[0]):
         sys.exit("格子の元の ZIP と、渡された ZIP が違う(別の都市の格子に、水部を載せない):\n  格子: %s\n  渡された: %s" % (meta["source_zip"], url))
-    zf = open_zip(url)
-    files = sorted(n for n in zf.namelist() if "/wtr/" in n and n.endswith(".gml"))
-    if not files:
-        sys.exit("udx/wtr/ に水部のファイルが無い")
+    if not meta.get("source_zip"):                  # 複数の市の格子(dem_mosaic_multi.py): URL は、格子の sources にあるもの
+        known = {v.get("url") for v in (meta.get("sources") or {}).values()}
+        bad = [u for u in urls if u not in known]
+        if bad:
+            sys.exit("格子の元の ZIP(meta の sources)に無い URL(別の都市の格子に、水部を載せない): %s" % bad)
     rings = []
     per_file = []
     total = {"interior": 0, "big": 0}
-    for name in files:
-        rs, st = parse_water_gml(zf.open(name).read().decode("utf-8", "replace"))
-        per_file.append({"file": name, "rings": len(rs), "interior_rings": st["interior"], "big_rings": st["big"]})
-        total["interior"] += st["interior"]
-        total["big"] += st["big"]
-        rings.extend(rs)
-        print("  %s: リング %d(内側の環 %d、点が 5 つ以上 %d)" % (name, len(rs), st["interior"], st["big"]), flush=True)
+    for url_i in urls:
+        zf = open_zip(url_i)
+        files = sorted(n for n in zf.namelist() if "/wtr/" in n and n.endswith(".gml"))
+        if not files:
+            print("注意: udx/wtr/ に水部のファイルが無い: %s" % url_i)
+            continue
+        for name in files:
+            rs, st = parse_water_gml(zf.open(name).read().decode("utf-8", "replace"))
+            per_file.append({"file": name, "rings": len(rs), "interior_rings": st["interior"], "big_rings": st["big"]})
+            total["interior"] += st["interior"]
+            total["big"] += st["big"]
+            rings.extend(rs)
+            print("  %s: リング %d(内側の環 %d、点が 5 つ以上 %d)" % (name, len(rs), st["interior"], st["big"]), flush=True)
+    if not per_file:
+        sys.exit("udx/wtr/ に水部のファイルが無い")
     if total["interior"]:
         sys.exit("内側の環(gml:interior。島など)が %d 個ある。未対応(水として塗ってしまう)ので、止める" % total["interior"])
     if total["big"]:

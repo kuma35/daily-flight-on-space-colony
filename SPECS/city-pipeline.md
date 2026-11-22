@@ -251,6 +251,9 @@ python3 tools/city.py <名前> coverage → terrain …   # 足した分が「�
 | `plan` | 計画の JSON(`tools/plateau/plans/` の下。既定 `<名前>_cut_plan.json`) |
 | `params.mapping` | 地形の貼り付け方(`plane` / `cylinder`。場所ごとに決める。`terrain-design.md`) |
 | `params.zero` | 高度 0。`auto:60`(帯の範囲の標高の 60% 点)または標高(m) |
+| `params.valley` | true = 渓谷の型(奥多摩と同じ処理。下の「渓谷の型」)。`mapping = plane`・`zero = auto`・`water = true`・`lake_level` 既定・建物の足切りを厳しめ(2・6・6・切り抜きなし)にする。個別に上書きできる |
+| `params.water` | true = 水部モデルを使う(`wtr_to_grid.py`。湖・川を flags に立て、高さを水面にする)。PLATEAU の地形の都市だけ |
+| `params.lake_level` | 水面の補正(`lake_level.py`)。`extend_max`(600 m)・`min_cells`(5000)・`edge_wall`(40 m)・`edge_band`(18)・`edge_margin`(30)・`edge_taper`(60)・`edge_seed`(1)。`false` で補正だけ外す。`water = true` かつ `mapping = plane` が必要 |
 | `params.bldg` | 足切り `max_spread`・`min_side`・`min_height`・`allow_cut` |
 | `params.photo` | `cell`(m/画素。2)・`zoom`(16) |
 | `params.lod2.max_texture` | LOD2 のテクスチャの長辺の上限(px) |
@@ -271,6 +274,31 @@ python3 tools/city.py <名前> coverage → terrain …   # 足した分が「�
 | photo | `photo_fetch.py` + `photo_bake.py` | `strip/photo.webp`(2 m で 約 73 秒) | 数百タイルの取得を含む |
 | lod2 | `lod2_to_strip.py` | `lod2/` | 選定の数による |
 | install | (コピー) | `user://terrain_library/<名前>/` | 数秒 |
+
+## 渓谷の型(`params.valley`。奥多摩と同じ処理。2026-11-22)
+
+急峻な渓谷(奥多摩など)は、地形(起伏)を**平面**に貼り(崖を保つ)、湖の水面**だけ**を円筒に沿わせる(平面の水面は、中心から離れると床より下へ傾くため)。通常の都市(`valley` なし)は、これまでどおり(`mapping = cylinder`、水部なし)。
+
+設定(`tools/plateau/cities/<名前>.json`):
+```json
+"params": {"valley": true}
+"params": {"valley": true, "lake_level": {"extend_max": 300}, "zero": "auto:30"}   // 個別の上書き
+"params": {"valley": true, "lake_level": false}                                     // 水面の補正だけ外す
+```
+通常との違い(段階ごと):
+
+| 段階 | 通常 | 渓谷の型 |
+|---|---|---|
+| terrain | `dem_mosaic_multi.py` | 同じ + `wtr_to_grid.py`(水部モデルを、同じ格子へ。複数の市の ZIP も可) |
+| strip | `strip_segments.py --mapping cylinder` | `strip_segments.py --mapping plane --water --zero auto`(高度 0 = 川の水面の 1% 点。湖・川の flags)→ `lake_level.py`(`strip_raw/` → `strip/`。大きい湖が無ければ、そのまま写す) |
+| bldg | 足切り 15・10・12 m | 足切り 2・6・6 m(`bldg_to_strip.py` が、湖・川・尾根の斜面を除く) |
+
+- 検証: 奥多摩の地域格子で、`strip_segments.py --water` + `lake_level.py` が、現行の `okutama_strip_lake` と**高さ・flags とも一致**(最大差 9e-5 m、flags の違い 0)。
+- 奥多摩そのもの(`okutama.json`)は `legacy_pipeline`(軸の始め側へずらし済み。建物の選定も旧い)のままで、再生成しない。新しい渓谷は、`valley` の設定で作る。
+- 水が地形の格子に 1 つも無い(水部の GML が無い・水の升が 0)と、terrain 段階が止まる(`wtr_to_grid.py`)。`lake_level` は `true`(既定値)/ `false` / 辞書。`wtr_to_grid.py` は ZIP の水部を全部読む(範囲で絞らず、キャッシュも無い。terrain を作り直すたびに取り直す)。
+- 水部モデルが無い(`udx/wtr/` が無い)ZIP だけの都市では、`wtr_to_grid.py` が止まる(`valley` は使えない)。川が無いと `zero = auto` が使えない(`auto:<パーセント>` か標高 m)。
+- 建物(`bldg_to_strip.py`)は、補正後の帯を使う(奥多摩の旧い経路の `lake_level.py --buildings` は使わない)。旧い経路は、湖(8 近傍へ広げた範囲)と尾根にかかる棟を、`lake_level.py --buildings` で省いていた。新しい経路は、`bldg_to_strip.py` の湖・川・斜面の足切りだけ。**実測(奥多摩・同じ足切り): 旧 357 棟 / 新 360 棟(新しい方が 3 棟多い。湖の岸・尾根の際の棟)**。気になるなら `hidden_buildings.cfg` で消す。
+- 未確認: `city.py` を通した実データの通し実行(取得に ZIP 約 500 MB が要る)。部品ごとの検査と、設定の読み込みの検査までは済み。
 
 ## 選択方式(ライブラリと枠)
 

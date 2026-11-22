@@ -26,7 +26,7 @@ JP: 帯(`strip_cut.py` の出力)の湖の水面を、コロニーの円周に�
 
 使い方:
     python3 -I tools/plateau/lake_level.py <帯のフォルダ> <出力フォルダ> [--buildings <建物のフォルダ> <建物の出力フォルダ>]
-                                           [--extend-max 600] [--min-cells 5000] [--edge-wall 40] [--edge-band 18] [--edge-margin 30] [--edge-taper 60] [--edge-seed 1] [--force]
+                                           [--extend-max 600] [--min-cells 5000] [--edge-wall 40] [--edge-band 18] [--edge-margin 30] [--edge-taper 60] [--edge-seed 1] [--allow-none] [--force]
     python3 -I tools/plateau/lake_level.py --self-test
 
 出力フォルダ: 帯のフォルダと同じ形(height.npy / flags.npy / height.f32 / flags.u8 / preview.png / meta.json、photo.* はコピー)。
@@ -245,7 +245,8 @@ def main():
     if argv and argv[0] == "--self-test":
         sys.exit(1 if self_test() else 0)
     force = "--force" in argv
-    argv = [a for a in argv if a != "--force"]
+    allow_none = "--allow-none" in argv
+    argv = [a for a in argv if a not in ("--force", "--allow-none")]
     opts = {"--extend-max": "600", "--min-cells": "5000", "--edge-wall": "40", "--edge-band": "18", "--edge-margin": "30", "--edge-taper": "60", "--edge-seed": "1"}
     bdirs = None
     pos = []
@@ -288,6 +289,22 @@ def main():
     sector_deg = float(meta["sector_degrees"])
     thetas = np.radians(-sector_deg / 2 + (np.arange(nt) + 0.5) * sector_deg / nt)
     h2, f2, info, wall = level_lakes(height, flags, thetas, radius, cell_m, extend_max, min_cells, edge_wall, edge_band, edge_margin, edge_taper, edge_seed)
+    if not info and allow_none:                                       # 湖が無い帯(渓谷の型で、川だけの所など): 何も補正せず、そのまま出力へ(city.py が使う)
+        print("大きい湖(%d セル以上)が無い。補正せず、そのまま写す" % min_cells)
+        if bdirs:
+            sys.exit("--allow-none と --buildings は同時に使えない")
+        tmp = out + ".tmp"
+        shutil.rmtree(tmp, ignore_errors=True)
+        shutil.copytree(src, tmp)
+        meta["lake_level"] = {"lakes": [], "note": "大きい湖が無いので補正しなかった", "min_cells": min_cells, "tool": "tools/plateau/lake_level.py"}
+        with open(os.path.join(tmp, "meta.json"), "w", encoding="utf-8") as fh:
+            json.dump(meta, fh, ensure_ascii=False, indent=1, allow_nan=False)
+            fh.write("\n")
+        if os.path.exists(out):
+            shutil.rmtree(out)
+        os.replace(tmp, out)
+        print("保存:", out)
+        return
     if not info:
         sys.exit("大きい湖(%d セル以上)が見つからない" % min_cells)
     for zw, n_cells, added in info:

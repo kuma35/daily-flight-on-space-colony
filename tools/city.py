@@ -67,6 +67,7 @@ NAME_RE = re.compile(r"^(?=.{1,32}$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")      # 識�
 RESERVED_NAMES = {"init", "catalog", "list", "slots", "assign", "unassign", "help"}      # 都市の名前に使えない(`city.py <コマンド>` と紛れる)
 BUILD_SECTOR = 0          # セクタ未割り当てで作るときの、仮のセクタ(データはセクタに依存しない。割り当ては city.py assign)
 STAGES = ["coverage", "plan", "terrain", "strip", "bldg", "photo", "lod2", "install"]
+WATER_VERSION = 1                                           # 水部モデル・水面の補正(wtr_to_grid.py・strip_segments.py --water・lake_level.py)の版。算法を変えたら上げる
 GSI_READER_VERSION = 1                                      # 標高タイルの読み方・格子化(dem_fetch.py・dem_to_region.py)の版。算法を変えたら上げる
 GSI_ZERO = "auto:5"                                         # 標高タイルの陸(建物なし)の高度 0 の既定。帯の標高の下位 5 % 点 ≒ 海抜 0 付近。auto:60 だと、低い丘(標高 69 m 以下など)が、床に切り抜かれて消える
 GSI_LAYERS = ("dem5a", "dem5b", "dem5c", "dem10b")          # 標高タイルの層の優先順(tools/gsi/dem_fetch.py の LAYERS)
@@ -74,7 +75,16 @@ DEFAULT_PARAMS = {
     "mapping": "cylinder", "zero": "auto:60", "dem_cell": 10.0,
     "bldg": {"max_spread": 15.0, "min_side": 10.0, "min_height": 12.0, "allow_cut": True},
     "photo": {"cell": 2, "zoom": 16}, "lod2": {"max_texture": 1024},
+    "water": False, "lake_level": None, "valley": False,
 }
+# 渓谷の型(params.valley = true。奥多摩と同じ処理。2026-11-22): 地形は平面に貼り(mapping = plane)、水部モデルの湖・川を使い(water)、
+# 高度 0 = 帯の中の最も下流の川の水面(zero = auto)、湖の水面だけを円筒に沿わせる(lake_level.py)。建物は、斜面が急なので厳しめ。
+# 型の既定値は、設定の params で個別に上書きできる(lake_level = false で、水面の補正だけを外す)。通常の都市は valley を書かない(= 従来どおり)。
+VALLEY_PARAMS = {
+    "mapping": "plane", "zero": "auto", "water": True,
+    "bldg": {"max_spread": 2.0, "min_side": 6.0, "min_height": 6.0, "allow_cut": False},
+}
+LAKE_LEVEL_DEFAULTS = {"extend_max": 600.0, "min_cells": 5000, "edge_wall": 40.0, "edge_band": 18, "edge_margin": 30, "edge_taper": 60, "edge_seed": 1}
 
 
 # --- 設定 ---------------------------------------------------------------
@@ -139,6 +149,29 @@ def load_config(name):
             params[k].update(v)
         else:
             params[k] = v
+    user = cfg.get("params") or {}
+    if params.get("lake_level") is True:                           # true = 既定の値
+        params["lake_level"] = user["lake_level"] = {}
+    if params.get("lake_level") not in (None, False) and not isinstance(params["lake_level"], dict):
+        raise CityError("params.lake_level は、true / false / 値の辞書: %r" % (params["lake_level"],))
+    if params.get("lake_level") is False:
+        params["lake_level"] = None
+    if params.get("valley"):
+        for k, v in VALLEY_PARAMS.items():
+            if isinstance(v, dict):
+                params[k] = dict(v, **(user.get(k) or {}))
+            elif k not in user:
+                params[k] = v
+        if params.get("lake_level") is not None or "lake_level" not in user:                   # false(上で None にした)= 水面の補正だけを外す
+            params["lake_level"] = dict(LAKE_LEVEL_DEFAULTS, **(user.get("lake_level") or {}))
+        else:
+            params["lake_level"] = None
+    elif isinstance(params.get("lake_level"), dict):               # valley なしで lake_level だけ指定してもよい(water = true が要る)
+        params["lake_level"] = dict(LAKE_LEVEL_DEFAULTS, **params["lake_level"])
+    if params.get("lake_level") and not (params.get("water") and params["mapping"] == "plane"):
+        raise CityError("params.lake_level は、water = true かつ mapping = plane のときだけ使える(円筒の写像では、水面が元から床に沿う)")
+    if (params.get("water") or params.get("valley")) and cfg["terrain_source"] == "gsi":
+        raise CityError("params.water / valley は、PLATEAU の地形の都市だけ(標高タイルの都市には、水部モデルが無い)")
     if cfg["terrain_source"] == "gsi":
         g = {"layers": list(GSI_LAYERS), "pad_m": 700.0, "sleep": 0.25}
         g.update(params.get("gsi_dem") or {})
@@ -161,6 +194,7 @@ class City:
         self.planner = os.path.join(self.work, "planner.html")
         self.region = os.path.join(self.work, "region")
         self.strip = os.path.join(self.work, "strip")
+        self.strip_raw = os.path.join(self.work, "strip_raw")                  # 水面の補正(lake_level)の前の帯(補正をするときだけ)
         self.bldg_raw = os.path.join(self.work, "bldg_raw_" + self.raw_key())     # ZIP の URL・計画ごと(年度の更新・計画の変更で、古い GML を使い回さない)
         self.bldg_strip = os.path.join(self.work, "bldg_strip")
         self.gml_cache = os.path.join(self.work, "gml_cache")                  # 建物の GML の共有キャッシュ(LOD2 を調べる処理と bldg 段階が共有)
@@ -222,8 +256,9 @@ class City:
             "coverage": {"datasets": [d["zip_url"] for d in c["datasets"]]},
             "plan": {"coverage": up("coverage")},
             "terrain": ({"plan": plan, "source": "gsi", "cell": p["dem_cell"], "gsi_dem": {k: v for k, v in p["gsi_dem"].items() if k != "sleep"}, "reader": GSI_READER_VERSION} if self.gsi
-                        else {"plan": plan, "datasets": ds_dem, "cell": p["dem_cell"], "reader": READER_VERSION}),
-            "strip": {"terrain": up("terrain"), "plan": plan, "mapping": p["mapping"], "zero": p["zero"], "sector": c.get("sector")},
+                        else dict({"plan": plan, "datasets": ds_dem, "cell": p["dem_cell"], "reader": READER_VERSION}, **({"water": WATER_VERSION} if p.get("water") else {}))),
+            "strip": dict({"terrain": up("terrain"), "plan": plan, "mapping": p["mapping"], "zero": p["zero"], "sector": c.get("sector")},
+                          **({"water": WATER_VERSION, "lake_level": p["lake_level"]} if p.get("water") else {})),
             "bldg": {"strip": up("strip"), "plan": plan, "datasets": ds_bldg, "bldg": p["bldg"], "picks": file_hash(self.picks)},
             "photo": {"strip": up("strip"), "photo": p["photo"]},
             "lod2": {"bldg": up("bldg"), "picks": file_hash(self.picks), "adjust": file_hash(self.adjust), "lod2": p["lod2"], "zips": ds_lod2},
@@ -422,6 +457,16 @@ def do_terrain(c, args):
             if d["dem"] != "none":
                 cmd += ["--kind", "%s=%s" % (d["name"], d["dem"])]
         run(cmd)
+        if c.cfg["params"].get("water"):                          # 渓谷の型: 水部モデル(湖・川)を、同じ格子へ足す(dem_mosaic の再実行は水部を消すので、必ずこの順)
+            with open(os.path.join(c.region, "meta.json"), encoding="utf-8") as f:
+                known = {v.get("url") for v in (json.load(f).get("sources") or {}).values()}
+            urls = [d["zip_url"] for d in c.cfg["datasets"] if d["dem"] != "none" and d["zip_url"] in known]
+            lost = [d["name"] for d in c.cfg["datasets"] if d["dem"] != "none" and d["zip_url"] not in known]
+            if lost:
+                print("注意: 地形の格子に出所が無いデータセットの水部は、取らない: %s" % lost)
+            if not urls:
+                raise CityError("水部モデルを取るデータセットが無い(地形を取る ZIP が無い)")
+            run([tool("plateau/wtr_to_grid.py")] + urls + [c.region, "--force"])
     stage_wrapper(c, "terrain", go, args.force)
 
 
@@ -431,9 +476,18 @@ def do_strip(c, args):
     p = c.cfg["params"]
 
     def go():
+        ll = p.get("lake_level")
         clear_output(c, c.strip)
-        run([tool("plateau/strip_segments.py"), c.region, c.strip, "--plan", c.plan, "--mapping", p["mapping"], "--zero", str(p["zero"]),
-             "--sector", str(c.cfg["sector"] if c.cfg.get("sector") is not None else BUILD_SECTOR), "--force"])
+        clear_output(c, c.strip_raw)
+        cmd = [tool("plateau/strip_segments.py"), c.region, c.strip_raw if ll else c.strip, "--plan", c.plan, "--mapping", p["mapping"], "--zero", str(p["zero"]),
+               "--sector", str(c.cfg["sector"] if c.cfg.get("sector") is not None else BUILD_SECTOR), "--force"]
+        if p.get("water"):
+            cmd.append("--water")
+        run(cmd)
+        if ll:                                                    # 地形は平面のまま、湖の水面だけを円筒に沿わせる(奥多摩と同じ)
+            run([tool("plateau/lake_level.py"), c.strip_raw, c.strip, "--extend-max", str(ll["extend_max"]), "--min-cells", str(ll["min_cells"]),
+                 "--edge-wall", str(ll["edge_wall"]), "--edge-band", str(ll["edge_band"]), "--edge-margin", str(ll["edge_margin"]),
+                 "--edge-taper", str(ll["edge_taper"]), "--edge-seed", str(ll["edge_seed"]), "--allow-none", "--force"])
     stage_wrapper(c, "strip", go, args.force)
     warn_cut(c)
 
@@ -445,7 +499,7 @@ def warn_cut(c):
     """Warn when much of the terrain is cut off below the zero elevation (JP: 地形の多くが、高度 0 以下で床に切り抜かれていたら警告する)."""
     z = str(c.cfg["params"].get("zero"))
     try:
-        if z.startswith("auto") and (float(z.split(":")[1]) if ":" in z else 60.0) >= 30.0:
+        if z.startswith("auto") and (not c.cfg["params"].get("water") or ":" in z) and (float(z.split(":")[1]) if ":" in z else 60.0) >= 30.0:
             return None                                          # auto:P(P が大きい)は、P % 近くを切り抜くのが仕様(PLATEAU の平野の都市)。警告しない
     except ValueError:
         pass
@@ -459,7 +513,8 @@ def warn_cut(c):
     if not isinstance(frac, (int, float)) or frac <= CUT_WARN:
         return None
     msg = ("地形の %.0f %% が、高度 0(標高 %.1f m)以下で床に切り抜かれている(低い丘・平地が出ない)。"
-           "設定の params.zero を下げる(例: \"zero\": \"auto:5\" か、標高 m の数。変えると strip 以降が「古い」になる)" % (100 * frac, zero_m))
+           "設定の params.zero を下げる(例: \"zero\": \"%s\" か、標高 m の数。変えると strip 以降が「古い」になる)"
+           % (100 * frac, zero_m, "標高 m の数(川の水面基準の auto は、下げられない)" if c.cfg["params"].get("water") and z == "auto" else "auto:5"))
     print("  注意: " + msg)
     return msg
 

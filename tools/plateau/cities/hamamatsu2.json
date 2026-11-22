@@ -1,0 +1,41 @@
+{
+ "name": "hamamatsu2",
+ "display": "浜松市天竜区",
+ "terrain_source": "gsi",
+ "note": "city.py init --gsi で作った雛形(PLATEAU が無い場所。地形 = 地理院の標高タイル、建物なし)。display・params を確かめる",
+ "datasets": [],
+ "location": {
+  "query": "浜松市天竜区",
+  "title": "静岡県浜松市天竜区",
+  "lat": 34.87258,
+  "lon": 137.81624
+ },
+ "landmarks": [
+  {
+   "name": "浜松市天竜区",
+   "lat": 34.87258,
+   "lon": 137.81624
+  }
+ ],
+ "plan": "hamamatsu2_cut_plan.json",
+ "params": {
+  "mapping": "cylinder",
+  "dem_cell": 10.0,
+  "bldg": {
+   "max_spread": 15.0,
+   "min_side": 10.0,
+   "min_height": 12.0,
+   "allow_cut": true
+  },
+  "photo": {
+   "cell": 2,
+   "zoom": 16
+  },
+  "lod2": {
+   "max_texture": 1024
+  },
+  "water": false,
+  "lake_level": null,
+  "valley": false
+ }
+}

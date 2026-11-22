@@ -12,9 +12,12 @@ JP: 切り出し計画(区間つき。`segments`)から、陸 1 枚ぶん(幅 3.
   幅は 3.14 km(弧 60°)。区間のつなぎ目は整合させない(`strip_pieces.py` と同じ。高さが飛ぶ所は急な面になる)。
 
 使い方:
-    python3 -I tools/plateau/strip_segments.py <地域格子のフォルダ> <出力フォルダ> --plan <計画 JSON> [--plan <計画 JSON> ...] [--k 0] [--zero auto:60|<標高 m>] [--mapping plane|cylinder] [--cell 10] [--sector N] [--force]
+    python3 -I tools/plateau/strip_segments.py <地域格子のフォルダ> <出力フォルダ> --plan <計画 JSON> [--plan <計画 JSON> ...] [--k 0] [--zero auto|auto:60|<標高 m>] [--mapping plane|cylinder] [--water] [--cell 10] [--sector N] [--force]
     python3 -I tools/plateau/strip_segments.py --self-test
-  --zero auto:P = 全区間の長方形の範囲(被覆のある升)の標高の P% 点(既定 auto:60。水部モデルは使わない)。
+  --zero auto:P = 全区間の長方形の範囲(被覆のある升)の標高の P% 点(既定 auto:60)。
+  --water = 地域格子の水部モデル(`wtr_to_grid.py` の `water_class.npy` `water_surface_m.npy`)を使う(渓谷の地形。奥多摩と同じ。2026-11-22)。湖・川の升の
+    高さを水面の高さにし、湖(2)を被覆に含め、flags に湖(4)・川(8)を立てる。`--zero auto`(パーセントなし)= 全区間の範囲の川の水面の 1% 点(最も下流)。
+    水面を円筒に沿わせる補正は、このあとに `lake_level.py` を実行する(`--mapping plane` と組にする)。
 
 出力フォルダは `strip_cut.py` と同じ形式(`height.npy` `flags.npy` `height.f32` `flags.u8` `meta.json` `preview.png`)。meta.json に `segments`
 (区間ごとの `center_grid_m`・`bearing_deg`・`length_m`・`a_start_m`)を書く。`bearing_deg` は互換のため最初の区間のもの
@@ -33,7 +36,7 @@ from scipy import ndimage
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from dem_to_grid import LICENSE_NOTE, _tool_version, check_outside_git  # noqa: E402
 import public_meta  # noqa: E402
-from strip_cut import (FLAG_COVERED, FLAG_CUT, LENGTH, MIN_ISLAND_CELLS, R, SECTOR_DEG, cut_strip,  # noqa: E402
+from strip_cut import (FLAG_COVERED, FLAG_CUT, FLAG_LAKE, FLAG_RIVER, LENGTH, MIN_ISLAND_CELLS, R, SECTOR_DEG, cut_strip,  # noqa: E402
                        drop_small_islands, preview_image)
 
 MAX_SEGMENTS = 3
@@ -102,7 +105,7 @@ def footprint(shape, cell, lx, ly, bearing, length, half=WIDTH / 2):
     return (np.abs(dx * ux + dy * uy) < length / 2) & (np.abs(dx * uy - dy * ux) < half)
 
 
-def build(hrel, cover, frames, cell, k_shift, cell_out, nt, return_hits=False, terrain_mapping="plane"):
+def build(hrel, cover, frames, cell, k_shift, cell_out, nt, return_hits=False, terrain_mapping="plane", wclass=None):
     """Cut every segment and join them along the axis. Return (height, flags[, X, Y]) of 30 km (the rest is floor).
 
     JP: frames = [{lx, ly, bearing, length_m, a_start_m}](格子の m)。区間ごとに `cut_strip` で切り出し、軸方向につなぐ。
@@ -113,7 +116,7 @@ def build(hrel, cover, frames, cell, k_shift, cell_out, nt, return_hits=False, t
     flags = np.zeros((na, nt), np.uint8)
     hx = np.zeros((na, nt), np.float64) if return_hits else None
     hy = np.zeros((na, nt), np.float64) if return_hits else None
-    wc = np.zeros(hrel.shape, np.uint8)                                 # 水部モデルは使わない
+    wc = np.zeros(hrel.shape, np.uint8) if wclass is None else wclass     # 水部モデル(--water)が無ければ、水なし
     for fr, (r0, n) in zip(frames, segment_rows(frames, cell_out)):
         res = cut_strip(hrel, cover, wc, fr["lx"], fr["ly"], fr["bearing"], cell, n, nt, k_shift=k_shift, length=n * cell_out,
                         return_hits=return_hits, terrain_mapping=terrain_mapping)
@@ -179,6 +182,11 @@ def self_test():
     check("区間 1・2 の範囲(行 0〜120)は地形あり", bool(cov[:120].all()))
     check("残り(行 120〜)は床のまま(covered = 0、h' = 0)", (not cov[120:].any()) and bool((h[120:] == 0).all()))
     check("円筒の写像: 高さ = 5 m", abs(float(h[:120].mean()) - 5.0) < 1e-3)
+    wcl = np.zeros(shape, np.uint8)
+    wcl[1900:2100, 800:1200] = 2                                         # 区間 1(北向きでなく南向き 180°)の中心付近の湖
+    h2, fl2 = build(hrel, cover, fr, cell, 0.0, 100.0, 64, terrain_mapping="plane", wclass=wcl)
+    check("水部モデル(wclass): 湖のフラグ(4)が立つ", bool(((fl2 & FLAG_LAKE) > 0).any()))
+    check("水部モデルなしでは、湖のフラグは立たない", not bool(((fl & FLAG_LAKE) > 0).any()))
     return bad
 
 
@@ -191,6 +199,8 @@ def main():
         sys.exit(1 if r else 0)
     force = "--force" in argv
     argv = [a for a in argv if a != "--force"]
+    use_water = "--water" in argv
+    argv = [a for a in argv if a != "--water"]
     opts = {"--plan": None, "--k": "0", "--zero": "auto:60", "--cell": "10", "--mapping": "plane", "--sector": None}
     pos, i, plan_paths = [], 0, []
     while i < len(argv):
@@ -249,10 +259,26 @@ def main():
     cell = gmeta["cell_m"]
     h = np.load(grid_dir + "height.npy")
     mk = np.load(grid_dir + "mask.npy")
-    cover = ndimage.binary_fill_holes(mk)
+    wc = ws = None
+    if use_water:
+        for n in ("water_class.npy", "water_surface_m.npy"):
+            if not os.path.exists(grid_dir + n):
+                sys.exit("--water: %s が無い(先に wtr_to_grid.py)" % (grid_dir + n))
+        wc = np.load(grid_dir + "water_class.npy")
+        ws = np.load(grid_dir + "water_surface_m.npy")
+    cover = ndimage.binary_fill_holes(mk | (wc == 2) if use_water else mk)
     segs = snap_segments(segs, cell_out)
     frames = frames_of(segs, gmeta)
-    if opts["--zero"].startswith("auto"):
+    if opts["--zero"] == "auto" and use_water:
+        foot = np.zeros(h.shape, bool)
+        for fr in frames:
+            foot |= footprint(h.shape, cell, fr["lx"], fr["ly"], fr["bearing"], fr["length_m"])
+        sel = foot & (wc == 1) & cover & np.isfinite(ws)
+        if not sel.any():
+            sys.exit("区間の範囲に、川の水面が無い。--zero auto は使えない(--zero auto:<パーセント> か標高 m)")
+        zero = float(np.percentile(ws[sel], 1))
+        print("高度 0 = 標高 %.1f m(全区間の範囲の川の水面の 1%% 点 = 最も下流)" % zero, flush=True)
+    elif opts["--zero"].startswith("auto"):
         pct = float(opts["--zero"].split(":")[1]) if ":" in opts["--zero"] else 60.0
         foot = np.zeros(h.shape, bool)
         for fr in frames:
@@ -267,7 +293,10 @@ def main():
             zero = float(opts["--zero"])
         except ValueError:
             sys.exit("--zero は auto:<パーセント> か標高 m: %s" % opts["--zero"])
-    hh = np.where(np.isfinite(h), h, zero)
+    hh = h.copy()
+    if use_water:
+        hh[wc > 0] = ws[wc > 0]                              # 湖・川の升は、水面の高さ(穴の値は岸の複製で、水面ではない)
+    hh = np.where(np.isfinite(hh), hh, zero)
     if not cover.all() and cover.any():
         nearest = ndimage.distance_transform_edt(~cover, return_distances=False, return_indices=True)
         hh = hh[nearest[0], nearest[1]]
@@ -276,7 +305,7 @@ def main():
     for i, s in enumerate(segs):
         print("区間 %d: 中心 (%.5f, %.5f)、向き %.1f°、長さ %.1f km、軸方向 %.1f〜%.1f km" % (
             i, s["lat"], s["lon"], s["bearing_deg"], s["length_m"] / 1000, s["a_start_m"] / 1000 - 15, (s["a_start_m"] + s["length_m"]) / 1000 - 15), flush=True)
-    height, flags = build(hrel, cover, frames, cell, k_shift, cell_out, nt, terrain_mapping=terrain_mapping)
+    height, flags = build(hrel, cover, frames, cell, k_shift, cell_out, nt, terrain_mapping=terrain_mapping, wclass=wc)
     height, flags, n_dropped = drop_small_islands(height, flags, MIN_ISLAND_CELLS)
     print("小さな孤島(%d セル未満)を %d 個取り除いた" % (MIN_ISLAND_CELLS, n_dropped), flush=True)
     covered = (flags & FLAG_COVERED) > 0
@@ -289,7 +318,7 @@ def main():
         "covered_fraction": float(covered.mean()),
         "cut_fraction_of_covered": float(cut.sum() / max(covered.sum(), 1)),
         "h_max_m": float(height.max()),
-        "lake_cells": 0, "river_cells": 0,
+        "lake_cells": int(((flags & FLAG_LAKE) > 0).sum()), "river_cells": int(((flags & FLAG_RIVER) > 0).sum()),
         "covered_axial_range_km": [float((np.nonzero(covered.any(axis=1))[0].min() - na / 2) * LENGTH / na / 1000),
                                    float((np.nonzero(covered.any(axis=1))[0].max() + 1 - na / 2) * LENGTH / na / 1000)],
         "segment_covered_fraction": [float(covered[r0:r0 + n].mean()) for r0, n in seg_rows],
@@ -311,7 +340,7 @@ def main():
         "axes": "height.npy / flags.npy は (軸方向, 角度)。軸方向 0 = -15 km(コロニーの x)、角度 0 = -30°(セクタの中心から。スピンワードが正)。"
                 "高さ = 床からの高さ(内壁から中心軸へ向かう向きが正)",
         "flags": {"1": "地形がある(covered)", "2": "床より下で切り抜いた(cut)", "4": "湖", "8": "川"},
-        "bearing_deg": segs[0]["bearing_deg"], "k_m": k_shift, "zero_elevation_m": zero, "terrain_mapping": terrain_mapping,
+        "bearing_deg": segs[0]["bearing_deg"], "k_m": k_shift, "zero_elevation_m": zero, "terrain_mapping": terrain_mapping, "water_model": use_water,
         "segments": [{"center_grid_m": [fr["lx"], fr["ly"]], "bearing_deg": fr["bearing"], "length_m": fr["length_m"], "a_start_m": fr["a_start_m"],
                       "center_lat_lon": [s["lat"], s["lon"]]} for fr, s in zip(frames, segs)],
         "plan": [os.path.abspath(pp) for pp in plan_paths],
