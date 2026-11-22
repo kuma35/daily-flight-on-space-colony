@@ -27,7 +27,7 @@ const RING_ROAD_SEGMENTS := 120
 const AXIAL_ROAD_ANGLES := [-6.0, 0.0, 6.0]
 const AXIAL_ROAD_REACH := 1200.0
 
-## 橋。幅は ColonyPhysics.BRIDGE_HALF_WIDTH の2倍にそろえる。
+## 橋。幅は ColonyPhysics.BRIDGE_HALF_WIDTH の2倍(見た目)。
 const BRIDGE_LIFT := 0.15
 const BRIDGE_SEGMENTS := 90
 const RAILING_HEIGHT := 1.2
@@ -1373,7 +1373,7 @@ func _build_roads() -> void:
 
 ## 各採光窓セクタに1本ずつ架ける。
 ## JP: 内壁に沿った円弧なので長さは弧長ぶん(60度で 3142m)ある。
-## 徒歩だと片道13分かかるが、「歩いてでも行ける」ことに意味がある。
+## 河(採光窓セクタ)は、橋を使わなくても歩ける・走れる(2026-11-22)。橋は見た目と、河の上の通路。
 func _build_bridges() -> void:
 	var half: float = ColonyPhysics.SECTOR_DEGREES * 0.5
 	var width: float = ColonyPhysics.BRIDGE_HALF_WIDTH * 2.0

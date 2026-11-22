@@ -30,15 +30,10 @@ const SECTOR_DEGREES := 360.0 / SECTOR_COUNT
 ## 陸地セクタのインデックス。0 が部屋のある陸地A。
 const LAND_SECTORS := [0, 2, 4]
 
-## 橋を架ける軸方向の位置(m)。各採光窓セクタに1本ずつ。
+## 橋を架ける軸方向の位置(m)。各採光窓セクタに1本ずつ。見た目(`colony_props.gd`)だけに使う(物理の制限は廃止、2026-11-22)。
 const BRIDGE_AXIAL := 0.0
 ## 橋の半幅(m)。幅8mの半分。
 const BRIDGE_HALF_WIDTH := 4.0
-## 岸で止める処理を効かせる高度の上限(m)。
-## JP: これより高ければ河の上を飛び越えられる。歩いて渡れないだけで、飛ぶのは自由。
-const LAND_CONSTRAINT_ALTITUDE := 2.0
-## 岸で止めるときに陸地側へ食い込ませる余裕(度)。境界上で往復しないようにする。
-const SHORE_MARGIN_DEG := 0.02
 
 
 ## 歩行・走行の地面に使う地形(`terrain_set.gd`。無ければ null = 平らな床)。`ColonyShell` が、地形を読んだら登録する(屋外の場面)。
@@ -206,50 +201,8 @@ func is_land(angle_deg: float) -> bool:
 	return sector_of(angle_deg) in LAND_SECTORS
 
 
-## 河(採光窓セクタ)の上を歩けないよう、地面近くの物体を岸か橋の上へ押し戻す。
-##
-## JP: 地面との当たり判定を数式で解いている都合上、放っておくと採光窓セクタの
-## 水面も陸地と同じように歩けてしまう。そこで採光窓セクタに入れるのは
-## 橋の幅(x = BRIDGE_AXIAL ± BRIDGE_HALF_WIDTH)の中だけに限る(元プロジェクトの SPEC.md 8.9)。
-##
-## 押し戻す向きは、補正量の小さいほうを選ぶ。こうすると
-##   - 橋の上から横へ外れた → 橋へ戻される
-##   - 陸地から河へ踏み出した → 岸へ戻される
-## が同じ判定で両方うまくいく。高く飛んでいるときは何もしない。
-func constrain_to_land(body: CharacterBody3D) -> void:
-	if altitude_at(body.global_position) > LAND_CONSTRAINT_ALTITUDE:
-		return
-	var deg := angle_deg_at(body.global_position)
-	if is_land(deg):
-		return
-
-	var axial := body.global_position.x
-	var to_bridge := absf(axial - BRIDGE_AXIAL) - BRIDGE_HALF_WIDTH
-	if to_bridge <= 0.0:
-		return
-
-	var sector := sector_of(deg)
-	var lower := sector * SECTOR_DEGREES - SECTOR_DEGREES * 0.5
-	var upper := sector * SECTOR_DEGREES + SECTOR_DEGREES * 0.5
-	var to_lower := absf(_angle_difference_deg(deg, lower))
-	var to_upper := absf(_angle_difference_deg(deg, upper))
-	var shore_deg := lower - SHORE_MARGIN_DEG if to_lower < to_upper else upper + SHORE_MARGIN_DEG
-	var to_shore := deg_to_rad(minf(to_lower, to_upper)) * RADIUS
-
-	if to_bridge < to_shore:
-		# JP: 橋の上から横へ外れた。橋の幅へ戻す。
-		body.global_position.x = BRIDGE_AXIAL + signf(axial - BRIDGE_AXIAL) * BRIDGE_HALF_WIDTH
-		body.velocity.x = 0.0
-	else:
-		# JP: 岸から河へ踏み出した。岸へ戻す。
-		var height := altitude_at(body.global_position)
-		body.global_position = surface_position(shore_deg, axial, height)
-		var spin := spinward_at(body.global_position)
-		body.velocity -= spin * body.velocity.dot(spin)
-
-
-func _angle_difference_deg(a: float, b: float) -> float:
-	return rad_to_deg(angle_difference(deg_to_rad(a), deg_to_rad(b)))
+# 河(採光窓セクタ)の上も、陸地と同じように歩ける・走れる(2026-11-22 ユーザー指示)。
+# 岸・橋の上へ押し戻す処理(constrain_to_land)は廃止した。落下して河に着地しても、その場に立つ。
 
 
 ## 軸方向を内壁部の範囲に留める。

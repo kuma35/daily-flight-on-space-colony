@@ -138,7 +138,6 @@ func _physics_process(delta: float) -> void:
 	if GravityState.source == GravityState.Source.COLONY:
 		# JP: 橋や建物の上に立っているときは通常のコライダで支えられるので両方見る。
 		on_ground = ColonyPhysics.constrain_to_shell(self) or is_on_floor()
-		ColonyPhysics.constrain_to_land(self)
 	else:
 		on_ground = is_on_floor()
 

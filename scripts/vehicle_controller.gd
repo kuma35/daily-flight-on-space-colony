@@ -213,10 +213,8 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 
 	if GravityState.source == GravityState.Source.COLONY:
+		# JP: 河(採光窓セクタ)も走れる(2026-11-22 ユーザー指示。岸への押し戻しは廃止)。
 		on_ground = ColonyPhysics.constrain_to_shell(self) or is_on_floor()
-		# JP: 走行中は河を渡れない。飛行中は自由(元プロジェクトの SPEC.md 8.9)。
-		if mode == Mode.GROUND:
-			ColonyPhysics.constrain_to_land(self)
 	else:
 		on_ground = is_on_floor()
 
