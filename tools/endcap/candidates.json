@@ -1,0 +1,14 @@
+{
+ "note": "エンド(北・南)に貼る山の候補。lat/lon は山頂の概略(計測で、2 km 以内の最高点に補正する)。rho_max_m = 麓を探す最大の半径。base_m = 麓の標高(省略で自動)。標高は地理院の標高タイル(DEM10B)で計る。",
+ "mountains": [
+  {"name": "fuji", "display": "富士山", "lat": 35.3606, "lon": 138.7274, "summit_m": 3776, "rho_max_m": 22000},
+  {"name": "daisen", "display": "大山", "lat": 35.3711, "lon": 133.5402, "summit_m": 1729, "rho_max_m": 15000},
+  {"name": "yotei", "display": "羊蹄山", "lat": 42.8275, "lon": 140.8106, "summit_m": 1898, "rho_max_m": 15000},
+  {"name": "chokai", "display": "鳥海山", "lat": 39.0990, "lon": 140.0488, "summit_m": 2236, "rho_max_m": 18000},
+  {"name": "iwaki", "display": "岩木山", "lat": 40.6556, "lon": 140.3028, "summit_m": 1625, "rho_max_m": 15000},
+  {"name": "rishiri", "display": "利尻山", "lat": 45.1788, "lon": 141.2422, "summit_m": 1721, "rho_max_m": 12000},
+  {"name": "kaimon", "display": "開聞岳", "lat": 31.1800, "lon": 130.5283, "summit_m": 924, "rho_max_m": 8000},
+  {"name": "kaikoma", "display": "甲斐駒ヶ岳", "lat": 35.7586, "lon": 138.2368, "summit_m": 2967, "rho_max_m": 15000},
+  {"name": "asama", "display": "浅間山", "lat": 36.4056, "lon": 138.5231, "summit_m": 2568, "rho_max_m": 15000}
+ ]
+}

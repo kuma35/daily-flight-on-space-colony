@@ -171,6 +171,10 @@ func _set_hit_text() -> void:
 	if mode == Mode.COLLIDER:
 		_set_collider_text(row_info, hw * 2.0, hd * 2.0, h)
 		return
+	if mode == Mode.HIDE and _props.is_zone_hidden(_hit):
+		_label.text = "%s の %d 番  端の山の範囲にあるので、自動で隠している(選べない。メニューで山を非表示にすると出る)" % [row_info[0], int(row_info[1])]
+		_set_extra_boxes([])
+		return
 	if mode == Mode.HIDE:
 		var hid: bool = _props.is_hidden(_hit)
 		_label.text = "%s の %d 番  約 %.0f x %.0f m、高さ約 %.0f m  [%s]\n右クリック(か Enter)で%s / Q か O でやめる  (非表示 %d 棟)" % [
@@ -334,6 +338,10 @@ func _pick() -> void:
 		_show_hit()
 		return
 	if mode == Mode.HIDE:
+		if _props.is_zone_hidden(_hit):
+			if _guide != null:
+				_guide.show_line("端の山の範囲の建物は、自動で隠している(メニューで山を非表示にすると出る)。")
+			return
 		var before: bool = _props.is_hidden(_hit)
 		if _props.toggle_hidden(_hit) == before and _guide != null:
 			_guide.show_line("非表示の記録(hidden_buildings.cfg)を書けなかったので、切り替えなかった。")

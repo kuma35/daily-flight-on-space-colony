@@ -12,6 +12,11 @@ extends RefCounted
 const FieldScript = preload("res://scripts/terrain_field.gd")
 
 var fields: Array = []                   ## 読み込んだ TerrainField(`dir` にフォルダ)。
+## 端の山(`end_mountain.gd`)。{"em": EndMountain, "end_x": 端の x, "inward": 端から内側へ向かう向き(北 = +1、南 = −1)}。
+## 陸の地形と、**高い方**を地面とする。陸は、山の範囲で山の下へ沈めてある(`end_mountain.gd` の `merge_into_field`。SPECS/end-mountain.md)。
+var end_mountains: Array = []
+## 端の山を使うか(メニューの「端の山を表示」)。false なら、山の高度は 0・山の範囲は無い・陸は原本の高さ。
+var mountain_active := true
 
 
 ## base_dir の下の地形をすべて読む(only_names が空でなければ、そのフォルダ名だけ)。1 枚以上読めたら true。
@@ -68,16 +73,52 @@ static func sector_at(angle_deg: float) -> int:
 	return int(floor(wrapf(angle_deg + 30.0, 0.0, 360.0) / 60.0)) % 6
 
 
-## 角度・軸方向の地面の高さ(m。床から)。地形のあるセクタだけ。それ以外は 0。
+## 端の山を足す(`ColonyShell` が、読み込んだら呼ぶ)。
+func add_end_mountain(em, end_x: float, inward: float) -> void:
+	end_mountains.append({"em": em, "end_x": end_x, "inward": inward})
+
+
+## 端の山を使う・使わないにする(陸の高さを、沈めた高さ・原本に切り替える)。メッシュの作り直しは、呼ぶ側(`ColonyShell`)。
+func set_mountain_active(on: bool) -> void:
+	mountain_active = on
+	for f in fields:
+		f.use_mountain(on)
+
+
+## 端の山の高度(m。床から)。どの山にも入らない(端から d < 0 か、山の範囲の外)なら 0。
+func mountain_altitude(angle_deg: float, axial: float) -> float:
+	var h := 0.0
+	if not mountain_active:
+		return 0.0
+	for m in end_mountains:
+		var d: float = (axial - float(m["end_x"])) * float(m["inward"])
+		if d >= 0.0:
+			h = maxf(h, m["em"].altitude_at(angle_deg, d))
+	return h
+
+
+## 角度・軸方向が、端の山の範囲(陸を山の下へ沈めた所)か。窓のセクタ(陸の地形が無い)は、山の麓までを範囲とする(山の高度 > 0)。
+func in_mountain_zone(angle_deg: float, axial: float) -> bool:
+	if not mountain_active:
+		return false
+	var f = field_for_sector(sector_at(angle_deg))
+	if f != null:
+		return f.in_mountain_zone(angle_deg, axial)
+	return mountain_altitude(angle_deg, axial) > 0.5
+
+
+## 角度・軸方向の地面の高さ(m。床から)。地形のあるセクタと、端の山の高い方。どちらも無ければ 0。
 func ground_altitude(angle_deg: float, axial: float) -> float:
 	var f = field_for_sector(sector_at(angle_deg))
-	return f.ground_altitude(angle_deg, axial) if f != null else 0.0
+	var h: float = f.ground_altitude(angle_deg, axial) if f != null else 0.0
+	return maxf(h, mountain_altitude(angle_deg, axial)) if not end_mountains.is_empty() else h
 
 
-## 角度・軸方向の、見えている地面の高さ(`TerrainField.surface_altitude`)。地形のないセクタは 0。
+## 角度・軸方向の、見えている地面の高さ(`TerrainField.surface_altitude`)と、端の山の高い方。どちらも無ければ 0。
 func surface_altitude(angle_deg: float, axial: float) -> float:
 	var f = field_for_sector(sector_at(angle_deg))
-	return f.surface_altitude(angle_deg, axial) if f != null else 0.0
+	var h: float = f.surface_altitude(angle_deg, axial) if f != null else 0.0
+	return maxf(h, mountain_altitude(angle_deg, axial)) if not end_mountains.is_empty() else h
 
 
 ## 位置 pos(ワールド座標)の真下の、見えている地面の高さ(m。床から)。

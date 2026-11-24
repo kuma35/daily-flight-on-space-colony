@@ -30,6 +30,11 @@ var heights := PackedFloat32Array()
 var flags := PackedByteArray()
 var meta := {}
 var course := {}                         ## エアレースのリング・バルーンの設定(`course.json`。無ければ空)。`load_course()` を見る
+## 端の山の範囲(`end_mountain.gd` の `merge_into_field` が作る。接点から端まで)のセルは 1、それ以外は 0。山が無ければ空。
+var mountain_zone := PackedByteArray()
+## 端の山で沈める前の高さ(原本)と、沈めた後の高さ。`use_mountain(false)` で原本へ戻す(メニューの「端の山を表示」)。山が無ければ空。
+var heights_original := PackedFloat32Array()
+var heights_merged := PackedFloat32Array()
 var dir := ""                            ## 読み込んだフォルダ(`load()` が入れる。建物のデータ `buildings.f32` もここ)
 
 
@@ -254,6 +259,26 @@ func surface_altitude(angle_deg: float, axial: float) -> float:
 ## 位置 pos(ワールド座標)の真下の地面の高さ(m。床から)。
 func ground_at(pos: Vector3) -> float:
 	return ground_altitude(rad_to_deg(atan2(-pos.y, -pos.z)), pos.x)
+
+
+## 端の山を使うか(true = 沈めた高さ、false = 原本)。山と接合していなければ何もしない。
+func use_mountain(on: bool) -> void:
+	if heights_original.is_empty():
+		return
+	heights = heights_merged if on else heights_original
+
+
+## 角度・軸方向が、端の山の範囲(陸を山の下へ沈めた所)か。建物・街灯などを置かない・隠すかの判定に使う。山が無ければ false。
+func in_mountain_zone(angle_deg: float, axial: float) -> bool:
+	if mountain_zone.is_empty():
+		return false
+	var rel := relative_deg(angle_deg)
+	var half := sector_degrees * 0.5
+	if absf(rel) >= half or absf(axial) >= length_m * 0.5:
+		return false
+	var i := clampi(int((axial + length_m * 0.5) / (length_m / float(axial_cells))), 0, axial_cells - 1)
+	var j := clampi(int((rel + half) / (sector_degrees / float(angle_cells))), 0, angle_cells - 1)
+	return mountain_zone[i * angle_cells + j] != 0
 
 
 ## 角度・軸方向のセルの flags(最も近いセル)。範囲外は 0。

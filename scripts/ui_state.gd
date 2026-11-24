@@ -20,6 +20,9 @@ var building_lights := true
 ## 指定した建物を、詳細版(LOD2)で描くか。OFF のときは箱(重いときに戻す用)。user://ui.cfg に保存する。
 var building_detail := true
 
+## 端の山(北の富士山。`SPECS/end-mountain.md`)を表示するか。OFF のときは、山を描かず・衝突せず、陸の地形・山の範囲の建物は、山が無いときのまま。user://ui.cfg に保存する。
+var end_mountain := true
+
 ## F-16 の HUD の色(HudF16.ColorPreset の値。0 緑 / 1 アンバー / 2 赤)。user://ui.cfg に保存する。
 var hud_color_preset := 0
 ## F-16 の HUD の速度・高度の単位(HudF16.Units の値。0 = ノット(kt)・フィート(ft)、1 = km/h・メートル(m))。
@@ -79,6 +82,7 @@ func _ready() -> void:
 		stick_feel = clampi(int(file.get_value("ui", "stick_feel", DEFAULT_STICK_FEEL)), 0, STICK_FEEL.size() - 1)
 		building_lights = bool(file.get_value("ui", "building_lights", true))
 		building_detail = bool(file.get_value("ui", "building_detail", true))
+		end_mountain = bool(file.get_value("ui", "end_mountain", true))
 		var av := str(file.get_value("ui", "aircraft_visual", DEFAULT_AIRCRAFT_VISUAL))
 		aircraft_visual = av if AircraftVisual.is_valid_name(av) else ""
 	InputActions.set_airbrake_button(airbrake_button)
@@ -98,6 +102,12 @@ func set_building_lights(value: bool) -> void:
 
 func set_building_detail(value: bool) -> void:
 	building_detail = value
+	_save()
+	changed.emit()
+
+
+func set_end_mountain(value: bool) -> void:
+	end_mountain = value
 	_save()
 	changed.emit()
 
@@ -160,6 +170,7 @@ func _save() -> void:
 	file.set_value("ui", "stick_feel", stick_feel)
 	file.set_value("ui", "building_lights", building_lights)
 	file.set_value("ui", "building_detail", building_detail)
+	file.set_value("ui", "end_mountain", end_mountain)
 	file.set_value("ui", "aircraft_visual", aircraft_visual)
 	var err := file.save(cfg_path)
 	if err != OK:

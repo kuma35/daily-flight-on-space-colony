@@ -110,6 +110,8 @@ var _row_ci := {}
 var _land_counts := {}
 ## 非表示の建物の ci(値は true)。
 var _hidden := {}
+## 端の山の範囲にあるので、自動で隠した建物(ci → true)。`_hidden` にも入る(判定・描画は同じ経路)が、記録(hidden_buildings.cfg)・数・切り替えの対象にしない。
+var _zone_hidden := {}
 ## 建物 ci の元の配置(箱・判定の底の位置など。底の高さの調節の基準)。{base, col_base, up, right, depth_dir, width, depth, h, sink}
 var _geo := {}
 ## 底の高さの調節 ci → Vector2(調節量 m(> 0 で上げる)、基準の番号 `REF_NAMES`)。調節の無い建物は入れない。
@@ -430,11 +432,16 @@ func _build_lod2_meshes(root: Node3D, field, table, lod2, center_deg: float) -> 
 
 ## 非表示の建物の数。
 func hidden_count() -> int:
-	return _hidden.size()
+	return _hidden.size() - _zone_hidden.size()
 
 
 func is_hidden(ci: int) -> bool:
 	return _hidden.has(ci)
+
+
+## 端の山の範囲にあるので、自動で隠した建物か(戻せない。山を非表示にすると出る)。
+func is_zone_hidden(ci: int) -> bool:
+	return _zone_hidden.has(ci)
 
 
 ## 建物 ci(`colliders` の番号)を、非表示・表示にする。非表示 = 描かない + 衝突しない(F-16 の判定 `colliders`、ロボット・ビークルの屋根の地面)。
@@ -442,6 +449,8 @@ func is_hidden(ci: int) -> bool:
 func set_building_hidden(ci: int, hidden: bool) -> void:
 	if not _box_ref.has(ci) or hidden == _hidden.has(ci):
 		return
+	if not hidden and _zone_hidden.has(ci):
+		return                       # 端の山の範囲の建物は、戻せない
 	var ref: Array = _box_ref[ci]
 	if hidden:
 		_hidden[ci] = true
@@ -459,26 +468,32 @@ func set_building_hidden(ci: int, hidden: bool) -> void:
 func toggle_hidden(ci: int) -> bool:
 	if not _box_ref.has(ci):
 		return false
+	if _zone_hidden.has(ci):
+		return true                  # 端の山の範囲の建物(自動で隠した)は、切り替えない
 	var now := not _hidden.has(ci)
 	set_building_hidden(ci, now)
 	if not _save_hidden(str(collider_rows[ci][0])):
 		set_building_hidden(ci, not now)         # 保存できなければ、元へ戻す(見た目と記録を食い違わせない)
 		return not now
+	if not now:
+		refresh_mountain_zone()              # 戻した建物が山の範囲なら、自動で隠す
 	_refresh_markers()
 	return now
 
 
 ## 非表示を全部やめて、記録も空にする。戻した数を返す。記録を書けなかったときは -1(何も変えない。見た目と記録を食い違わせない)。
 func show_all_hidden() -> int:
-	var n := _hidden.size()
+	var n := hidden_count()
 	var lands := {}
 	for ci in _hidden.keys():
-		lands[str(collider_rows[ci][0])] = true
+		if not _zone_hidden.has(ci):
+			lands[str(collider_rows[ci][0])] = true
 	for land in lands:
 		if not HiddenScript.save_land(land, PackedInt32Array(), _offsets_of(land), int(_land_counts.get(land, 0))):
 			return -1
 	for ci in _hidden.keys():
 		set_building_hidden(ci, false)
+	refresh_mountain_zone()          # 戻した建物が山の範囲なら、また自動で隠す
 	_refresh_markers()
 	return n
 
@@ -487,7 +502,7 @@ func show_all_hidden() -> int:
 func _save_hidden(land: String) -> bool:
 	var rows := PackedInt32Array()
 	for ci in _hidden:
-		if str(collider_rows[ci][0]) == land:
+		if str(collider_rows[ci][0]) == land and not _zone_hidden.has(ci):
 			rows.append(int(collider_rows[ci][1]))
 	return HiddenScript.save_land(land, rows, _offsets_of(land), int(_land_counts.get(land, 0)))
 
@@ -510,6 +525,29 @@ func _apply_saved_hidden() -> void:
 			set_building_offset(_row_ci.get("%s:%d" % [land, row], -1), v.x, int(v.y))
 		for row in HiddenScript.load_rows(land, int(_land_counts[land])):
 			set_building_hidden(_row_ci.get("%s:%d" % [land, row], -1), true)
+	_apply_mountain_zone()
+
+
+## 端の山の範囲(陸を山の下へ沈めた所。`end_mountain.gd`)にある建物を、自動で隠す(描かない・衝突しない)。記録(hidden_buildings.cfg)には書かない。
+## 山を隠したとき(メニューの「端の山を表示」OFF)は、自動で隠した建物を出す(`refresh_mountain_zone`)。ユーザーが自分で隠した建物は、どちらでも隠れたまま。
+func _apply_mountain_zone() -> void:
+	refresh_mountain_zone()
+
+
+## 端の山の範囲の建物を、今の山の状態(使う・使わない)に合わせる。
+func refresh_mountain_zone() -> void:
+	var set = _terrain_set()
+	if set == null or set.end_mountains.is_empty():
+		return
+	for ci in _geo:
+		var base: Vector3 = _geo[ci]["base"]
+		var want: bool = set.in_mountain_zone(rad_to_deg(atan2(-base.y, -base.z)), base.x)
+		if want and not _zone_hidden.has(ci) and not _hidden.has(ci):          # ユーザーが隠した建物は、そのまま(自動の印を付けない。記録が消えるため)
+			set_building_hidden(ci, true)
+			_zone_hidden[ci] = true
+		elif not want and _zone_hidden.has(ci):
+			_zone_hidden.erase(ci)
+			set_building_hidden(ci, false)
 
 
 # --- LOD2 の建物の、衝突判定の分割(`lod2_collider.gd`。`home_picker.gd` の COLLIDER モード。`user://lod2_colliders.cfg`) ------------------
@@ -1241,17 +1279,19 @@ func _refresh_markers() -> void:
 	if _markers != null:
 		_markers.queue_free()
 		_markers = null
-	if not _markers_wanted or _hidden.is_empty():
+	if not _markers_wanted or _hidden.size() == _zone_hidden.size():          # 自動で隠した建物(山の範囲)には、印を付けない
 		return
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3.ONE
 	mm.mesh = mesh
-	mm.instance_count = _hidden.size()
+	mm.instance_count = _hidden.size() - _zone_hidden.size()
 	var n := 0
 	var c := pick_colliders
 	for ci in _hidden:
+		if _zone_hidden.has(ci):
+			continue
 		var o: int = int(ci) * Collision.STRIDE
 		var base := Vector3(c[o], c[o + 1], c[o + 2])
 		var up := Vector3(c[o + 3], c[o + 4], c[o + 5])

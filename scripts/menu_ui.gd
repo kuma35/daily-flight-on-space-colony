@@ -38,6 +38,7 @@ const VEHICLE_F16 := 3
 @onready var message_check: CheckBox = $Panel/Margin/Items/MessageCheck
 @onready var lights_check: CheckBox = $Panel/Margin/Items/LightsCheck
 @onready var detail_check: CheckBox = $Panel/Margin/Items/DetailCheck
+@onready var mountain_check: CheckBox = $Panel/Margin/Items/MountainCheck
 @onready var game_mode_option: OptionButton = $AircraftPanel/Margin/Items/F16Page/GameModeRow/GameModeOption
 @onready var aircraft_row: HBoxContainer = $AircraftPanel/Margin/Items/F16Page/AircraftRow
 @onready var aircraft_option: OptionButton = $AircraftPanel/Margin/Items/F16Page/AircraftRow/AircraftOption
@@ -69,6 +70,7 @@ func _ready() -> void:
 	message_check.toggled.connect(UiState.set_messages_visible)
 	lights_check.toggled.connect(UiState.set_building_lights)
 	detail_check.toggled.connect(UiState.set_building_detail)
+	mountain_check.toggled.connect(UiState.set_end_mountain)
 	game_mode_option.item_selected.connect(UiState.set_game_mode)
 	for name in UiState.STICK_FEEL_NAMES:
 		stick_feel_option.add_item(name)
@@ -104,6 +106,7 @@ func _ready() -> void:
 	message_check.set_pressed_no_signal(UiState.messages_visible)
 	lights_check.set_pressed_no_signal(UiState.building_lights)
 	detail_check.set_pressed_no_signal(UiState.building_detail)
+	mountain_check.set_pressed_no_signal(UiState.end_mountain)
 	game_mode_option.select(UiState.game_mode)
 	stick_feel_option.select(UiState.stick_feel)
 	hud_color_option.select(UiState.hud_color_preset)

@@ -96,6 +96,11 @@ button_pressed = true
 tooltip_text = "指定した建物を、詳細な形(LOD2)で描く。重いときは OFF(箱に戻る)"
 text = "建物の詳細(LOD2)"
 
+[node name="MountainCheck" type="CheckBox" parent="Panel/Margin/Items"]
+button_pressed = true
+tooltip_text = "コロニーの両端に貼った地球の山(北の端 = 富士山)を、描く・衝突させる。OFF なら、山の下に隠していた陸の地形・建物が出る"
+text = "端の山を表示"
+
 [node name="Separator" type="HSeparator" parent="Panel/Margin/Items"]
 
 [node name="CreditsButton" type="Button" parent="Panel/Margin/Items"]

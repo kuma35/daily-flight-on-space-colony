@@ -12,6 +12,11 @@ https://maps.gsi.go.jp/development/ichiran.html
 一部の地形(PLATEAU の無い場所)は、地理院タイル(標高タイル)(国土地理院)を加工して作成しました。
 https://maps.gsi.go.jp/development/ichiran.html
 
+## エンドの山
+
+コロニーの両端に貼った山(富士山など)は、地理院タイル(標高タイル)と地理院タイル(年度別空中写真、全国最新写真(シームレス))(国土地理院)を加工して作成しました。
+https://maps.gsi.go.jp/development/ichiran.html
+
 ## 建物と地形
 
 建物と地形は、3D都市モデル(Project PLATEAU)(国土交通省)の次のデータを加工して作成しました。著作権は各地方公共団体に帰属します。

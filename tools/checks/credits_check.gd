@@ -26,6 +26,7 @@ func _initialize() -> void:
 	for w in REQUIRED:
 		_ok(text.contains(w), "必須語: %s" % w)
 	_check_terrains(text)
+	_check_endcap(text)
 	await _check_ui()
 	print("クレジットチェック: %s" % ("OK" if _fails == 0 else "NG(%d 件)" % _fails))
 	quit(0 if _fails == 0 else 1)
@@ -72,6 +73,29 @@ func _check_terrains(credits: String) -> void:
 					bad_names += 1
 			_ok(bad_names == 0, "%s: LOD2 のテクスチャ名が連番(メッシュ番号を含む名前 %d 枚)" % [name, bad_names])
 	_ok(n > 0, "meta.json のある地形がある(%d 件)" % n)
+
+
+## エンドの山(user://endcap/<north|south>/meta.json)。標高タイルと写真の出典(sources.gsi_dem・gsi_photo)があり、CREDITS.md に「エンドの山」の出典がある。
+func _check_endcap(credits: String) -> void:
+	var n := 0
+	for side in ["north", "south"]:
+		var mp := "user://endcap/%s/meta.json" % side
+		if not FileAccess.file_exists(mp):
+			continue
+		n += 1
+		var raw := FileAccess.get_file_as_string(mp)
+		var meta = JSON.parse_string(raw)
+		_ok(meta is Dictionary, "エンドの山(%s): meta.json が読める" % side)
+		if not (meta is Dictionary):
+			continue
+		var src = meta.get("sources")
+		_ok(src is Dictionary and src.get("gsi_dem") is Dictionary and src.get("gsi_photo") is Dictionary, "エンドの山(%s): sources.gsi_dem と gsi_photo がある" % side)
+		for bad in ["/home/"]:
+			_ok(not raw.contains(bad), "エンドの山(%s): meta.json に「%s」が無い" % [side, bad])
+	if n > 0:
+		_ok(credits.contains("エンドの山") and credits.contains("標高タイル") and credits.contains("年度別空中写真"), "エンドの山の出典が CREDITS.md にある(標高タイル・空中写真)")
+	else:
+		print("-- user://endcap が無いので、エンドの山の検査は飛ばす")
 
 
 func _check_ui() -> void:

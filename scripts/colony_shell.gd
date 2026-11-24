@@ -23,6 +23,7 @@ const WINDOW_SECTORS := [1, 3, 5]
 const LoadTimer = preload("res://scripts/load_timer.gd")
 const TerrainSetScript = preload("res://scripts/terrain_set.gd")
 const TerrainMeshScript = preload("res://scripts/terrain_mesh.gd")
+const EndMountainScript = preload("res://scripts/end_mountain.gd")
 
 ## 部屋の周囲に密に置く畑・林のパッチ数と、その広がり(m)。
 const NEAR_PATCHES := 1200
@@ -66,9 +67,13 @@ const LIGHT_LIFT := 0.10
 @export var register_physics := true
 ## 地形に航空写真(`photo.webp`。あれば)を貼るか。写真のない所(α = 0)は頂点色のまま。
 @export var use_terrain_photo := true
+## 端の山(`user://endcap/<north|south>/`。あれば)を作るか。屋外・飛行の場面が true。データが無ければ何も変わらない(SPECS/end-mountain.md)。
+@export var use_end_mountains := false
 
 ## 読み込んだ地形(`terrain_set.gd`。1 枚も無ければ null)。飛行の衝突判定が、地面の高さに使う。
 var terrain = null
+## 読み込んだ端の山 {"north": EndMountain, "south": ...}(無い側は入らない)。
+var end_mountains := {}
 
 var _window_material: StandardMaterial3D
 var _light_material: StandardMaterial3D
@@ -81,6 +86,8 @@ func _ready() -> void:
 		var set = TerrainSetScript.new()
 		terrain = set if set.load_base(terrain_dir, terrain_names) else null
 		LoadTimer.mark("地形の読み込み(高さ・flags・写真の画像のファイル読み)")
+		_load_end_mountains()
+		LoadTimer.mark("端の山の読み込み・陸との接合")
 		LoadTimer.progress("地形のメッシュ・航空写真を作成中…", 0.10)
 		if terrain != null:
 			for f in terrain.fields:
@@ -135,6 +142,77 @@ func _build_end_caps() -> void:
 		mesh_instance.material_override = material
 		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mesh_instance)
+	_build_end_mountains()
+
+
+## 端の山のデータを読み、陸の地形へ接合する(陸の地形のメッシュを作る前に呼ぶ。`end_mountain.gd` の `merge_into_field`)。
+## データが無い側は、読まない(エンドは今までの平らな壁のまま)。
+func _load_end_mountains() -> void:
+	if not use_end_mountains or terrain == null:
+		return                           # 陸の地形が無いと、山の衝突・ON/OFF の切り替えが効かないので、山も作らない
+	for side: String in ["north", "south"]:
+		var em = EndMountainScript.load_dir("user://endcap".path_join(side), side)
+		if em == null:
+			continue
+		var north: bool = side == "north"
+		em.end_x = (-1.0 if north else 1.0) * ColonyPhysics.LENGTH * 0.5
+		em.inward = 1.0 if north else -1.0
+		end_mountains[side] = em
+		if terrain != null:
+			for f in terrain.fields:
+				var t0 := Time.get_ticks_msec()
+				var r: Dictionary = em.merge_into_field(f, em.end_x, em.inward)
+				print("端の山(%s): 陸(セクタ %d)の %d セルを山の下へ沈めた(%d ms)" % [side, f.sector, r["lowered"], Time.get_ticks_msec() - t0])
+			terrain.add_end_mountain(em, em.end_x, em.inward)       # 衝突・歩行の地面にも、山を入れる(陸の地形が無いと入らない)
+	if terrain != null and not end_mountains.is_empty():
+		terrain.set_mountain_active(UiState.end_mountain)           # メニューの「端の山を表示」(OFF なら、陸は原本の高さ。メッシュはまだ作っていない)
+		UiState.changed.connect(_on_ui_changed)
+
+
+## 端の山のメッシュ(北 = x が負の端、南 = x が正の端)。
+func _build_end_mountains() -> void:
+	for side: String in end_mountains:
+		var em = end_mountains[side]
+		var mesh_instance := MeshInstance3D.new()
+		mesh_instance.name = "EndMountain%s" % side.capitalize()
+		mesh_instance.mesh = em.build_mesh(em.end_x, em.inward)
+		var photo: Image = em.load_photo() if use_terrain_photo else null
+		if photo != null:
+			var material := _terrain_photo_material(photo)
+			material.shader.code = material.shader.code.replace("shader_type spatial;", "shader_type spatial;\nrender_mode cull_disabled;")
+			mesh_instance.material_override = material
+		else:
+			var material := _land_material()
+			material.cull_mode = BaseMaterial3D.CULL_DISABLED
+			mesh_instance.material_override = material
+		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mesh_instance.visible = terrain == null or terrain.mountain_active
+		add_child(mesh_instance)
+
+
+## メニューの「端の山を表示」を切り替えたら、山の表示・衝突・陸の高さ・山の範囲の建物を切り替える。
+func _on_ui_changed() -> void:
+	set_end_mountains_active(UiState.end_mountain)
+
+
+## 端の山を、使う・使わないにする。使わないとき: 山を描かず・衝突せず、陸の地形は原本の高さ(メッシュを作り直す)、山の範囲の建物は出る。
+func set_end_mountains_active(on: bool) -> void:
+	if terrain == null or end_mountains.is_empty() or terrain.mountain_active == on:
+		return
+	var t0 := Time.get_ticks_msec()
+	terrain.set_mountain_active(on)
+	for side in end_mountains:
+		var node: Node = get_node_or_null("EndMountain%s" % str(side).capitalize())
+		if node != null:
+			(node as MeshInstance3D).visible = on
+	for f in terrain.fields:
+		var node: MeshInstance3D = get_node_or_null("Land%d" % f.sector)
+		if node != null:
+			node.mesh = TerrainMeshScript.build(f, terrain_step, func(deg: float, axial: float) -> Color: return _surface_color(deg, axial, true))
+	var props: Node = get_parent().get_node_or_null("ColonyProps") if get_parent() != null else null
+	if props != null and props.has_method("refresh_mountain_zone"):
+		props.refresh_mountain_zone()
+	print("端の山を%s(%d ms)" % ["表示" if on else "非表示にした", Time.get_ticks_msec() - t0])
 
 
 ## x の位置の円盤。リングの高度と色(同じ高度のリングを 2 本重ねて、境目をはっきりさせる): 床(+1 m 余裕)・森林限界・岩肌の始まり・構造体の始まり・軸。
