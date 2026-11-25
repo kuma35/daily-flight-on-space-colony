@@ -49,6 +49,8 @@ func _make_models() -> void:
 	_box(model, "ail_r", Vector3(0.5, 0.03, 0.2), Vector3(-0.8, 0.0, -0.6))
 	_box(model, "rudder", Vector3(0.03, 0.4, 0.3), Vector3(0, 0.5, -1.2))
 	_box(model, "gear", Vector3(0.1, 0.3, 0.1), Vector3(0, -0.4, 0.3))
+	_box(model, "wheel", Vector3(0.1, 0.2, 0.1), Vector3(0.3, -0.4, -0.2))             # 脚(rig.json の gear。脚を出したときだけ見える)
+	_box(model, "gear_door", Vector3(0.2, 0.02, 0.4), Vector3(-0.3, -0.25, -0.2))
 	_write(model, "test")
 	_write(model, "norig")
 	var f := FileAccess.open(Visual.model_dir("test").path_join("rig.json"), FileAccess.WRITE)
@@ -56,12 +58,13 @@ func _make_models() -> void:
 		"yaw_deg": 180,
 		"surfaces": [
 			{"nodes": ["stab_r", "stab_l"], "pivot": "node_origin", "axis": [1, 0, 0], "source": "dh", "gain": -1.0, "max_deg": 30},
-			{"nodes": ["ail_l"], "pivot": [0.8, 0.0, -0.5], "axis": [1, 0, 0], "source": "da", "gain": 1.0},
+			{"nodes": ["ail_l"], "pivot": [0.8, 0.0, -0.5], "axis": [1, 0, 0], "source": "da", "gain": 1.0, "also": [{"source": "flap", "gain": -1.0}, 5]},
 			{"nodes": ["ail_r"], "pivot": [-0.8, 0.0, -0.5], "axis": [1, 0, 0], "source": "da", "gain": -1.0},
 			{"nodes": ["rudder"], "pivot": [0, 0.5, -1.05], "axis": [0, 1, 0], "source": "dr", "gain": -1.0},
 			{"nodes": ["no_such_part"], "axis": [1, 0, 0], "source": "lef"},
 		],
 		"hide": ["gear", "no_such_gear"],
+		"gear": ["wheel", "gear_door", "no_such_wheel", "gear"],
 	}))
 	f.close()
 	model.free()
@@ -109,6 +112,12 @@ func _test_fallback() -> void:
 		var made: Dictionary = Visual.create_rigged(n)
 		_expect("名前 '%s' は自作のジェット機" % n, made["loaded"], false)
 		_expect("名前 '%s': 舵面の操作盤は無い" % n, made["rig"], null)
+		var gear: Array = made["gear"]
+		_expect("名前 '%s': 脚(Gear)が 1 つあり、最初は隠れている(空港 段階 2)" % n, gear.size() == 1 and not (gear[0] as Node3D).visible and (gear[0] as Node3D).get_child_count() > 0, true)
+		var plain: Node3D = Visual.builtin_jet()
+		_expect("名前 '%s': 脚を足しても、機体の位置・大きさは、脚なしと同じ(隠した脚を含めて中心を決めると 0.6 m ずれる)" % n, absf((made["node"] as Node3D).get_child(0).position.y - plain.get_child(0).position.y) < 1e-4 and absf((made["node"] as Node3D).get_child(0).scale.x - plain.get_child(0).scale.x) < 1e-6, true)
+		plain.free()
+		_expect("名前 '%s': 脚は、機体の下に、3 つ以上の部品がある" % n, (gear[0] as Node3D).get_child_count() >= 3 and (gear[0] as Node3D).get_parent() == (made["node"] as Node3D).get_child(0), true)
 		(made["node"] as Node).free()
 
 
@@ -133,8 +142,19 @@ func _test_rig() -> void:
 	_expect("全長が 15.06 m に合う", absf(_length(made["node"]) - Visual.TARGET_LENGTH) < 0.1, true)
 	var gear := _find(model, "gear")
 	_expect("hide: 脚が隠れる", gear.visible, false)
+	var wheel := _find(model, "wheel")
+	var door := _find(model, "gear_door")
+	_expect("gear: 脚(車輪・扉)は、最初は隠れている", not wheel.visible and not door.visible, true)
+	_expect("gear: made[gear] に 3 つ(見つからない 1 つは警告で無視。hide にもある 1 つは gear として扱う)", (made["gear"] as Array).size(), 3)
+	_expect("hide と gear の重複は警告に出る", Array(rig.warnings).filter(func(w): return w.contains("hide にもある")).size(), 1)
+	_expect("also の壊れた要素は警告に出る", Array(rig.warnings).filter(func(w): return w.contains("also の指定が壊れている")).size(), 1)
+	rig.set_gear(true)
+	_expect("set_gear(true): 脚が見える", wheel.visible and door.visible, true)
+	_expect("set_gear(true): hide にも書いた部品は、gear として見える(重複は警告して、gear を優先)", gear.visible, true)
+	rig.set_gear(false)
+	_expect("set_gear(false): また隠れる", not wheel.visible and not door.visible and not gear.visible, true)
 	_expect("舵面は 4 つ(見つからない 1 つは無視)", rig.surfaces.size(), 4)
-	_expect("見つからない部品は警告に出る", rig.warnings.size() >= 2, true)
+	_expect("見つからない部品は警告に出る(舵面・hide・gear)", rig.warnings.size() >= 3, true)
 	# 水平尾翼: dh = -25(引く)で TE 上げ(後縁 = -Z 側が +Y へ)。gain -1 なので回転 +25°
 	rig.apply({"dh": -25.0})
 	var stab: Node3D = _find(model, "stab_r").get_parent()
@@ -155,7 +175,12 @@ func _test_rig() -> void:
 	rig.apply({"dr": -25.0})
 	var rud: Node3D = _find(model, "rudder").get_parent()
 	_expect("右ペダル(dr = -25): ラダーの後縁が右(-X)へ", (rud.basis * Vector3(0, 0, -1)).x < -0.3, true)
-	rig.apply({"dh": 0.0, "da": 0.0, "dr": 0.0})
+	# also: 同じ部品に flap を足す(フラッペロン。左エルロン ail_l は、da gain +1 に、flap gain −1)。da = 0 で flap = 15 → 回転 −15°(後縁が下がる)
+	rig.apply({"da": 0.0, "flap": 15.0})
+	_expect("also: flap = 15 で、左エルロンの後縁が下がる(約 15°)", absf(rad_to_deg(asin(-(ail_l.basis * Vector3(0, 0, -1)).y)) - 15.0) < 0.5, true)
+	rig.apply({"da": -10.0, "flap": 15.0})
+	_expect("also: da と flap は足し算(−10 − 15 = −25° → 後縁が約 25° 下がる)", absf(rad_to_deg(asin(-(ail_l.basis * Vector3(0, 0, -1)).y)) - 25.0) < 0.5, true)
+	rig.apply({"dh": 0.0, "da": 0.0, "dr": 0.0, "flap": 0.0})
 	_expect("0 に戻すと、元の姿勢", stab.basis.is_equal_approx(Basis.IDENTITY) and rud.basis.is_equal_approx(Basis.IDENTITY), true)
 	_expect("値が無いキーは無視(落ちない)", (func() -> bool:
 		rig.apply({"unknown": 1.0})

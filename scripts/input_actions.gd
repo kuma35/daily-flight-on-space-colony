@@ -42,6 +42,9 @@ const BINDINGS := {
 	&"debug_hit_missile": [KEY_F10],
 	# エアブレーキ: 押している間だけ ON(開度は固定)(ジョイスティックのボタンは既定 JOY_BUTTON_AIRBRAKE、メニューで変更)
 	&"airbrake": [KEY_H],
+	# 脚の上げ下げ = G、フラップの手動の切り替え(実機の ALT FLAPS)= L(F-16 の場面。G は屋外のロボット⇔ビークル、L は他の場面では未使用。場面が別。空港 段階 2。SPECS/airport.md)
+	&"gear_toggle": [KEY_G],
+	&"flaps_toggle": [KEY_L],
 	# 視点を動かす(機体は動かさない)。ワードスター風のダイヤモンド配置(2026-11-21 ユーザー指示): E = 仰ぎ見る(上)、X = 見下ろす(下)、S = 左、D = 右
 	&"look_down": [KEY_X],
 	&"look_up": [KEY_E],

@@ -105,6 +105,10 @@ const MS_TO_KMH := 3.6
 @export var stall_speed := 0.0
 ## エアブレーキが効いているか(ボタンを押している間だけ true)。
 @export var airbrake := false
+## 脚が下りているか(GEAR)・脚の制限速度を超えているか(GEAR!)・後縁フラップの下げ角(度。0 なら出さない)。
+@export var gear_down := false
+@export var gear_warn := false
+@export var flap_deg := 0.0
 
 var _font: Font
 var hud_color := Color()  # 今描いている色。color_preset から決める
@@ -503,12 +507,26 @@ func _draw_data_block() -> void:
 		var vs := stall_speed * (MS_TO_KT if units == Units.IMPERIAL else MS_TO_KMH)
 		_text(Vector2(left, y + step * 4.0), "STL %d%s" % [roundi(vs), "kt" if units == Units.IMPERIAL else "km/h"], HORIZONTAL_ALIGNMENT_LEFT)
 	var row := 5
+	var gear_text := gear_text_for(gear_down, gear_warn, flap_deg)
+	if gear_text != "":                                          # 脚・フラップは、STL の下の 1 行(横に並べると、小さい窓や km/h 表示で重なる)
+		_text(Vector2(left, y + step * float(row)), gear_text, HORIZONTAL_ALIGNMENT_LEFT)
+		row += 1
 	if race_text != "":
 		_text(Vector2(left, y + step * float(row)), race_text, HORIZONTAL_ALIGNMENT_LEFT)
 		row += 1
 	for line in extra_lines:
 		_text(Vector2(left, y + step * float(row)), line, HORIZONTAL_ALIGNMENT_LEFT)
 		row += 1
+
+
+## 脚・フラップの表示。脚が下りていれば "GEAR"(制限速度超過は "GEAR!")、フラップが下がっていれば " FLAP 20"。どちらも無ければ ""。
+static func gear_text_for(down: bool, warn: bool, flap: float) -> String:
+	var t := ""
+	if down:
+		t = "GEAR!" if warn else "GEAR"
+	if flap >= 1.0:
+		t += (" " if t != "" else "") + "FLAP %d" % roundi(flap)
+	return t
 
 
 ## 機軸から角度 deg だけ離れた方向が、画面の中央から何 px 離れて見えるか。

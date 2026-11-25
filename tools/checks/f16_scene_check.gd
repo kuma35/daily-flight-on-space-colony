@@ -39,6 +39,7 @@ func _process(_delta: float) -> bool:
 	_test_real_corners()
 	_test_big_buildings()
 	_test_airbrake()
+	_test_gear_flaps()
 	_test_look()
 	_test_joystick()
 	_test_menu()
@@ -535,6 +536,62 @@ func _test_airbrake() -> void:
 	_expect("ON のほうが遅い(10 m/s 以上)", speeds[0] - speeds[1] > 10.0, true)
 	_run(0.1)
 	_expect("H を離すと OFF", _scene.flight.airbrake, false)
+
+
+## 脚(G)・フラップ(L): 切り替え・抗力・HUD・外観(空港 段階 2)。
+func _test_gear_flaps() -> void:
+	print("\n[脚(G)・フラップ(L)]")
+	var ui = root.get_node("UiState")
+	var old_visual: String = ui.aircraft_visual
+	ui.aircraft_visual = ""                          # 自作のジェット機(利用者のモデルに依らない)
+	_scene.reset_to_start()
+	_scene.throttle = 0.0
+	if not _scene.third_person:
+		_scene.toggle_third_person()
+	_run(0.2)
+	_expect("最初は、脚が上がっていて、フラップも手動 OFF", [_scene.flight.gear_down, _scene.flight.alt_flaps], [false, false])
+	_expect("追尾の外観に、脚のノードが 1 つあり、隠れている", _scene._own_gear.size() == 1 and not (_scene._own_gear[0] as Node3D).visible, true)
+	_expect("HUD に、脚・フラップの表示が無い", [_scene.hud.gear_down, _scene.hud.flap_deg], [false, 0.0])
+	_key(KEY_G, true)
+	_key(KEY_G, false)
+	_run(0.2)
+	_expect("G で脚が下りる", _scene.flight.gear_down, true)
+	_expect("脚の外観が見える(表示の切り替え)", (_scene._own_gear[0] as Node3D).visible, true)
+	_expect("フラップは、すぐには下がらない(0.2 s で 3° 未満。動く速さ 8°/s)", _scene.flight.flap_pos > 0.0 and _scene.flight.flap_pos < 3.0, true)
+	_run(4.0)
+	_expect("HUD: 脚が下りた(GEAR)・フラップが目標まで下がる(約 150 m/s なら約 10〜13°)", _scene.hud.gear_down and absf(_scene.hud.flap_deg - _scene.flight.flap_pos) < 0.01 and _scene.hud.flap_deg > 7.0 and _scene.hud.flap_deg < 16.0, true)
+	var fd: Dictionary = _scene.flight.flight_data()
+	var vs_flaps: float = _scene._stall_speed(fd, 1.0)
+	var flap_keep: float = _scene.flight.flap_pos
+	_scene.flight.flap_pos = 0.0
+	var vs_clean: float = _scene._stall_speed(fd, 1.0)
+	_scene.flight.flap_pos = flap_keep
+	_expect("失速速度の HUD は、フラップを下げると低くなる(CL_MAX が増える。%.1f → %.1f m/s)" % [vs_clean, vs_flaps], vs_flaps < vs_clean - 0.3, true)
+	_expect("HUD の文字: GEAR と FLAP", _scene.hud.gear_text_for(true, false, 10.0), "GEAR FLAP 10")
+	_expect("HUD の文字: 制限速度超過は GEAR!", _scene.hud.gear_text_for(true, true, 0.0), "GEAR!")
+	_expect("HUD の文字: 何も無ければ空", _scene.hud.gear_text_for(false, false, 0.0), "")
+	_key(KEY_G, true)
+	_key(KEY_G, false)
+	_run(0.2)
+	_expect("もう一度 G で脚が上がる・外観も隠れる", not _scene.flight.gear_down and not (_scene._own_gear[0] as Node3D).visible, true)
+	_run(4.0)
+	_expect("脚を上げて少し待つと、フラップも戻る", _scene.flight.flap_pos == 0.0, true)
+	_key(KEY_L, true)
+	_key(KEY_L, false)
+	_run(4.0)
+	_expect("L で ALT FLAPS(脚が上がっていても、フラップが下がる)", _scene.flight.alt_flaps and _scene.hud.flap_deg > 5.0 and not _scene.hud.gear_down, true)
+	_key(KEY_L, true)
+	_key(KEY_L, false)
+	_run(4.0)
+	_expect("もう一度 L でフラップが戻る", not _scene.flight.alt_flaps and _scene.hud.flap_deg == 0.0, true)
+	_key(KEY_G, true)
+	_key(KEY_G, false)
+	_scene.reset_to_start()
+	_run(0.2)
+	_expect("reset_to_start で、脚は上がる(外観も隠れる)", not _scene.flight.gear_down and not (_scene._own_gear[0] as Node3D).visible, true)
+	ui.aircraft_visual = old_visual
+	_scene.toggle_third_person()
+	_scene.reset_to_start()
 
 
 ## 箱形の判定: 向きのある箱の、角の近く(円柱では抜けていた場所)にも当たる。かすめる位置は当たらない。

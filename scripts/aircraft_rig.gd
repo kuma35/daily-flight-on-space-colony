@@ -13,13 +13,17 @@ extends RefCounted
 ##       {"nodes": ["<水平尾翼のノード名>"], "pivot": "node_origin", "axis": [1, 0, 0], "source": "dh", "gain": -1.0, "max_deg": 30},
 ##       {"nodes": ["<エルロンのノード名>"], "pivot": [0.5, 0.0, -2.0], "axis": [1, 0, 0], "source": "da", "gain": 1.0}
 ##     ],
-##     "hide": ["<脚のノード名>"]            常に隠すノード(脚など。飛行中の姿にする)
+##     "hide": ["<ノード名>"],                常に隠すノード
+##     "gear": ["<脚・脚庫の扉のノード名>"]   脚を出したときだけ見えるノード(車輪・脚柱・扉。空港 段階 2。アニメーションは無く、表示を切り替えるだけ)
 ##   }
 ## - nodes: 動かすノードの名前(Godot が付けた名前。glTF の名前の「.」は「_」に変わる)。
 ## - pivot: 回転の中心。"node_origin" = そのノードの原点、または [x, y, z]。
-## - source: 舵角の元(dh = 水平尾翼、da = エルロン、dr = ラダー、lef = 前縁フラップ、airbrake = スピードブレーキ(開 = 1))。
-##   値は F16Flight.surfaces() の度数(airbrake は 0 / 1)。
+## - source: 舵角の元(dh = 水平尾翼、da = エルロン、dr = ラダー、lef = 前縁フラップ、flap = 後縁フラップ、airbrake = スピードブレーキ(開 = 1))。
+##   値は F16Flight.surfaces() の度数(airbrake は 0 / 1)。flap = 後縁フラップの下げ角(度。F16Flight.flap_deflection)。
 ## - 回転の角度(度)= 値 × gain(既定 1)。max_deg を付けると、その範囲に収める。軸まわりの右ねじの向きが正。
+## - also(任意): 同じ部品に、別の source の動きを足す(`[{"source": "flap", "gain": -1.0}]`)。F-16 のフラッペロンは、エルロンと同じ部品なので、
+##   「da」の舵面に「flap」を足す(別の舵面にすると、同じ部品を 2 つに指定したことになって捨てられる)。後縁が下がる向きは、エルロンの da の gain の符号と
+##   逆の向きの左側(+X 側が左のモデル)は −gain、右側は +gain(k_f16 は左右とも −1)。
 
 ## 舵面 1 つぶんの、動かすための情報。
 class Surface:
@@ -28,11 +32,14 @@ class Surface:
 	var source := ""
 	var gain := 1.0
 	var max_deg := 90.0
+	var extra: Array = []                    # [{source, gain}]: 同じ部品に足す別の source(例: フラッペロンの flap)
 
 var surfaces: Array[Surface] = []
 var _claimed := {}                       # すでに舵面へ付け替えたノード(同じ部品を 2 回動かさない)
 var warnings: PackedStringArray = []
 var yaw_deg := 0.0
+## 脚を出したときだけ見えるノード(rig.json の `gear`)。`set_gear` で切り替える。
+var gear_nodes: Array[Node3D] = []
 
 
 ## `model`(木に入る前でもよい)に、対応表を適用する。戻り値は、動かすための操作盤(AircraftRig)。
@@ -48,6 +55,7 @@ static func attach(model: Node3D, rig: Dictionary):
 			else:
 				inst.warnings.append("舵面の指定が辞書でない: %s" % str(s))
 	var hide_list = rig.get("hide", [])
+	var hidden_nodes: Array[Node3D] = []
 	if typeof(hide_list) == TYPE_ARRAY:
 		for n in hide_list:
 			var node := _find(model, str(n))
@@ -55,17 +63,45 @@ static func attach(model: Node3D, rig: Dictionary):
 				inst.warnings.append("隠す部品が見つからない: %s" % n)
 			else:
 				node.visible = false
+				hidden_nodes.append(node)
+	var gear_list = rig.get("gear", [])
+	if typeof(gear_list) == TYPE_ARRAY:
+		for n in gear_list:
+			var gnode := _find(model, str(n))
+			if gnode == null:
+				inst.warnings.append("脚の部品が見つからない: %s" % n)
+			elif gnode in inst.gear_nodes:
+				inst.warnings.append("脚の部品が重複している: %s" % n)
+			elif gnode in hidden_nodes:
+				inst.warnings.append("脚の部品が hide にもある(hide は無視して、gear として扱う): %s" % n)
+				inst.gear_nodes.append(gnode)
+				gnode.visible = false
+			else:
+				inst.gear_nodes.append(gnode)
+				gnode.visible = false                # 最初は、脚が上がった姿
+	elif rig.has("gear"):
+		inst.warnings.append("gear が配列でない")
 	for w in inst.warnings:
 		push_warning("rig.json: " + w)
 	return inst
 
 
-## 舵角を反映する。values のキーは dh・da・dr・lef・airbrake(足りないものは無視)。
+## 脚の表示を切り替える(rig.json の `gear` のノード)。
+func set_gear(down: bool) -> void:
+	for n in gear_nodes:
+		n.visible = down
+
+
+## 舵角を反映する。values のキーは dh・da・dr・lef・flap・airbrake(足りないものは無視)。
 func apply(values: Dictionary) -> void:
 	for s in surfaces:
 		if not values.has(s.source):
 			continue
-		var angle := clampf(_num(values[s.source], 0.0) * s.gain, -s.max_deg, s.max_deg)
+		var total := _num(values[s.source], 0.0) * s.gain
+		for e in s.extra:
+			if values.has(e["source"]):
+				total += _num(values[e["source"]], 0.0) * float(e["gain"])
+		var angle := clampf(total, -s.max_deg, s.max_deg)
 		s.pivot.basis = Basis(s.axis, deg_to_rad(angle))
 
 
@@ -113,6 +149,15 @@ func _add_surface(model: Node3D, spec: Dictionary) -> void:
 	s.source = str(spec.get("source", ""))
 	s.gain = _num(spec.get("gain", 1.0), 1.0)
 	s.max_deg = absf(_num(spec.get("max_deg", 90.0), 90.0))
+	var also = spec.get("also", [])
+	if typeof(also) == TYPE_ARRAY:
+		for e in also:
+			if typeof(e) == TYPE_DICTIONARY and typeof(e.get("source", null)) == TYPE_STRING:
+				s.extra.append({"source": str(e["source"]), "gain": _num(e.get("gain", 1.0), 1.0)})
+			else:
+				warnings.append("also の指定が壊れている: %s" % str(e))
+	elif spec.has("also"):
+		warnings.append("also が配列でない: %s" % str(names))
 	surfaces.append(s)
 
 

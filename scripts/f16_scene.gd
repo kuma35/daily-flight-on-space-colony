@@ -136,6 +136,7 @@ var _missile_body: MeshInstance3D
 var third_person := false             # 追尾視点(三人称)か。保存しない(起動のたびに一人称)
 var _own_visual: Node3D               # 自機の外観(追尾視点のときだけ見える)
 var _own_rig                          # AircraftRig(舵面を動かす。モデルに rig.json が無ければ null)
+var _own_gear: Array = []             # 脚を出したときだけ見えるノード(自作のジェット機は「Gear」、モデルは rig.json の gear)。表示を切り替えるだけ
 var _own_visual_name := "\u0001"      # いま作ってある外観のフォルダ名(UiState.aircraft_visual と比べて、変わったら作り直す。最初は必ず作る)
 var enemy_model_path := Visual.DEFAULT_MODEL      # 敵機の外観のファイル(無ければ自作のジェット機)。差し替えるときは、ここか user://models/enemy.glb(AircraftVisual)
 var _enemies: Array = []                           # EnemyF16(対戦モードのとき)
@@ -255,6 +256,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		toggle_third_person()
 	elif event.is_action_pressed(&"toggle_hud"):
 		hud_layer.visible = not hud_layer.visible
+	elif event.is_action_pressed(&"gear_toggle"):
+		flight.gear_down = not flight.gear_down            # 脚の上げ下げ(即時。アニメーションは無い)。外観・抗力・フラップが変わる
+	elif event.is_action_pressed(&"flaps_toggle"):
+		flight.alt_flaps = not flight.alt_flaps            # フラップの手動の切り替え(実機の ALT FLAPS)
 	elif event.is_action_pressed(&"target_next"):
 		weapons.select_next(flight.pos)
 	elif event.is_action_pressed(&"debug_hit_gun") and OS.is_debug_build():
@@ -546,9 +551,11 @@ func _refresh_own_visual() -> void:
 		_own_visual.queue_free()
 		_own_visual = null
 	_own_rig = null
+	_own_gear = []
 	var made: Dictionary = Visual.create_rigged(name_now)
 	_own_visual = made["node"]
 	_own_rig = made["rig"]
+	_own_gear = made["gear"]
 	_own_visual.name = "OwnVisual"
 	_own_visual.visible = third_person
 	add_child(_own_visual)
@@ -556,10 +563,14 @@ func _refresh_own_visual() -> void:
 
 ## 水平尾翼・エルロン・ラダー・前縁フラップ・スピードブレーキを、いまの舵角に合わせる(追尾視点のときだけ)。
 func _apply_own_rig(alpha_deg: float) -> void:
+	for g in _own_gear:                                  # 脚を出したときだけ見える部品(着陸時の外観)。表示の切り替えだけ
+		if is_instance_valid(g) and (g as Node3D).visible != flight.gear_down:
+			(g as Node3D).visible = flight.gear_down
 	if _own_rig == null:
 		return
 	var s: Dictionary = flight.surfaces()
 	s["lef"] = flight.lef_deflection(alpha_deg)
+	s["flap"] = flight.flap_pos
 	s["airbrake"] = 1.0 if flight.airbrake else 0.0
 	_own_rig.apply(s)
 
@@ -596,6 +607,9 @@ func _update_view() -> void:
 	hud.mach = d["mach"]
 	hud.throttle = throttle
 	hud.airbrake = flight.airbrake
+	hud.gear_down = flight.gear_down
+	hud.gear_warn = flight.gear_overspeed(float(d["speed"]))
+	hud.flap_deg = flight.flap_pos
 	hud.stall_speed = _stall_speed(d, g)
 	hud.mode_text = "CRASH" if flight.crashed else "NAV"      # 理由は flight.crash_reason
 	hud.race_text = "RING %d/%d" % [race.passed, race.total()] if race != null else ""
@@ -617,7 +631,7 @@ func _update_view() -> void:
 ## n の下限は、地球の 1G ではなく、今の位置の体感重力(felt_g。回転軸に近いほど小さい)。
 ## 水平飛行で支えるべき揚力が、局所の体感重力に比例するため。軸付近(無重力)では 0 に近づく。
 ## 空気の密度 ρ は flight_data の値(コロニーの遠心力による気圧の変化は小さく、そのまま使う)。
-## CL_MAX は迎角制限(25°)付近の概算の固定値。マッハ・フラップの影響は無視する。
+## CL_MAX は迎角制限(25°)付近の概算の固定値(1.6)に、後縁フラップの揚力(FLAP_CL × 下げ角の割合)を足す。マッハの影響は無視する。
 const STALL_CL_MAX := 1.6
 
 func _stall_speed(d: Dictionary, load_g: float) -> float:
@@ -625,7 +639,8 @@ func _stall_speed(d: Dictionary, load_g: float) -> float:
 	if rho <= 0.0:
 		return 0.0
 	var n := maxf(load_g, float(d["felt_g"]))
-	return sqrt(2.0 * flight.MASS * ColonyPhysics.SURFACE_GRAVITY * n / (rho * flight.Aero.WING_AREA * STALL_CL_MAX))
+	var cl_max: float = STALL_CL_MAX + flight.FLAP_CL * flight.flap_pos / flight.FLAP_MAX_DEG
+	return sqrt(2.0 * flight.MASS * ColonyPhysics.SURFACE_GRAVITY * n / (rho * flight.Aero.WING_AREA * cl_max))
 
 
 ## 機首の方位(度、0〜360)。0° = 軸方向(+X)、90° = その右(局所の水平面で、軸方向から上を見て右へ回る向き)。

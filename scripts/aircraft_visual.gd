@@ -36,16 +36,17 @@ static func create(path := DEFAULT_MODEL) -> Dictionary:
 ## 機体のフォルダ(`<models_dir>/<名前>/`)から、舵面つきの外観を作る。自機の外観用(2026-11-20)。
 ## JP: フォルダの中身: モデル(`model.glb`、無ければ `model.gltf`・`scene.gltf`・最初に見つかった .glb / .gltf)と、
 ## 舵面の対応表 `rig.json`(aircraft_rig.gd)。**フォルダが無い・名前が空・モデルを読めないときは、自作のジェット機**(動翼は動かない)。
-## 戻り値: {"node": Node3D, "loaded": bool, "rig": AircraftRig か null}。rig.json が無いモデルは、静止した外観(rig = null)。
+## 戻り値: {"node": Node3D, "loaded": bool, "rig": AircraftRig か null, "gear": Array[Node3D]}。rig.json が無いモデルは、静止した外観(rig = null)。
+## "gear" = 脚を出したときだけ見えるノード(空港 段階 2。自作のジェット機は、脚の部品をまとめた 1 つ。モデルは rig.json の `gear`)。最初は見えない(脚が上がった姿)。
 ## ユーザーのモデルは、リポジトリに入れない。いつでも消去・差し替えできる(フォルダごと)。
 static func create_rigged(name: String) -> Dictionary:
 	var dir := model_dir(name)
 	if dir == "":
-		return {"node": builtin_jet(), "loaded": false, "rig": null}
+		return _builtin_with_gear()
 	var file := _model_file(dir)
 	var node := _load_glb(file) if file != "" else null
 	if node == null:
-		return {"node": builtin_jet(), "loaded": false, "rig": null}
+		return _builtin_with_gear()
 	var rig = null
 	var rig_data := {}
 	var rig_path := dir.path_join("rig.json")
@@ -59,7 +60,21 @@ static func create_rigged(name: String) -> Dictionary:
 	var holder := _fit(node)
 	if rig_data.has("chase_min_m"):                # 追尾視点のズームで、寄れる最小のカメラ距離(m)。既定(外接球の外)を置き換える
 		holder.set_meta(&"chase_min_m", float(rig_data["chase_min_m"]))
-	return {"node": holder, "loaded": true, "rig": rig}
+	var gear: Array[Node3D] = []
+	if rig != null:
+		gear = rig.gear_nodes
+	return {"node": holder, "loaded": true, "rig": rig, "gear": gear}
+
+
+## 自作のジェット機(脚つき)。脚の部品は「Gear」の 1 つのノードにまとめ、最初は隠す(脚を出したときに見せる)。
+static func _builtin_with_gear() -> Dictionary:
+	var node := builtin_jet(true)
+	var gear: Array[Node3D] = []
+	var g := node.find_child("Gear", true, false)
+	if g is Node3D:
+		(g as Node3D).visible = false
+		gear.append(g as Node3D)
+	return {"node": node, "loaded": false, "rig": null, "gear": gear}
 
 
 ## 機体の名前のフォルダ(存在するときだけ。名前が空・不正・フォルダが無いときは "")。
@@ -100,20 +115,30 @@ static func _model_file(dir: String) -> String:
 	return ""
 
 
-## 自作の粗いジェット機(aircraft_model.gd の JET。F-16 程度の大きさ)。脚を外し、全長を TARGET_LENGTH に合わせる。
-static func builtin_jet() -> Node3D:
+## 自作の粗いジェット機(aircraft_model.gd の JET。F-16 程度の大きさ)。脚を外し(keep_gear = true なら、「Gear」の 1 つのノードにまとめて残し)、全長を TARGET_LENGTH に合わせる。
+static func builtin_jet(keep_gear := false) -> Node3D:
 	var jet := Node3D.new()
 	jet.set_script(AircraftModel)
 	jet.kind = AircraftModel.Kind.JET
 	jet._rebuild()                        # 木に入る前に組み立てる(_ready を待たない)
+	var gear_holder: Node3D = null
+	if keep_gear:
+		gear_holder = Node3D.new()
+		gear_holder.name = "Gear"
 	for c in jet.get_children():
 		# JP: 脚(支柱・車輪)は、胴体より下にだけある部品(上端が GEAR_TOP_Y より下)。名前では拾えない(左右 2 つ目は自動の名前になる)。
 		var b := _bounds(c, Transform3D.IDENTITY)
 		if c is Marker3D or (c is MeshInstance3D and b.position.y + b.size.y < GEAR_TOP_Y):
 			jet.remove_child(c)
-			c.free()
+			if gear_holder != null and c is MeshInstance3D:
+				gear_holder.add_child(c)
+			else:
+				c.free()
 	jet.set_script(null)                  # 複製(duplicate)のたびに作り直さないよう、スクリプトを外して形だけ残す
-	return _fit(jet)
+	var fitted := _fit(jet)               # 大きさ・中心は、脚を外した形で決める(隠した脚を含めると、機体全体が 0.6 m ずれる。critic の実測)
+	if gear_holder != null:
+		jet.add_child(gear_holder)        # 脚は、あとから元の位置(機体の座標)へ戻す
+	return fitted
 
 
 static func _load_glb(path: String) -> Node3D:

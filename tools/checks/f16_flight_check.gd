@@ -21,6 +21,7 @@ func _initialize() -> void:
 	_test_free_rotation()
 	_test_trim()
 	_test_instability()
+	_test_gear_flaps()
 	print("F16Flight チェック: %s" % ("OK" if _failed == 0 else "NG %d 件" % _failed))
 	quit(0 if _failed == 0 else 1)
 
@@ -66,6 +67,137 @@ func _test_inertial_line() -> void:
 	# 位置は半径約 3000 m の値で約 0.25 mm 刻みなので、1,200 ステップで数 mm まで積もる。式の誤りなら、20 s で m 単位になる。
 	_expect("慣性系で等速直線運動(dt=1/60 でずれ 1 cm 以下)", e60 < 0.01, true)
 	_expect("dt=1/120 でも 1 cm 以下(刻みを細かくしても悪化しない)", e120 < 0.01, true)
+
+
+# --- 脚・後縁フラップ(空港 段階 2) -----------------------------------------------
+
+## 脚・フラップを入れたときの、力・モーメントの増分が、定数どおりか。
+func _test_gear_flaps() -> void:
+	print("\n[脚・後縁フラップ]")
+	var f0 = Flight.new(physics)
+	_expect("下げ角: 脚が上がっていて ALT FLAPS も OFF なら、速度によらず 0", [f0.flap_deflection(60.0), f0.flap_deflection(150.0)], [0.0, 0.0])
+	f0.gear_down = true
+	_expect("脚を出すと、123 m/s 以下で最大(20°)", [f0.flap_deflection(60.0), f0.flap_deflection(123.0)], [20.0, 20.0])
+	_expect("190 m/s 以上で 0°(その間は直線)", [f0.flap_deflection(190.0), f0.flap_deflection(300.0), absf(f0.flap_deflection(156.5) - 10.0) < 0.01], [0.0, 0.0, true])
+	f0.gear_down = false
+	f0.alt_flaps = true
+	_expect("ALT FLAPS だけでも(脚が上がっていても)下がる", f0.flap_deflection(100.0), 20.0)
+	f0.alt_flaps = false
+	f0.gear_down = true
+	_expect("脚の制限速度(154 m/s)を超えると警告、以下なら警告なし", [f0.gear_overspeed(150.0), f0.gear_overspeed(160.0)], [false, true])
+	f0.gear_down = false
+	_expect("脚が上がっていれば、速くても警告なし", f0.gear_overspeed(300.0), false)
+	var p: Vector3 = physics.surface_position(0.0, 0.0, 300.0)
+	var fwd := Vector3(1.0, 0.0, 0.0)
+	var f = Flight.new(physics)
+	f.pos = p
+	f.basis = _make_basis(p, fwd, 4.0)
+	var spd := 100.0
+	var v: Vector3 = fwd * spd
+	var up: Vector3 = physics.up_at(p)
+	f.vel = v
+	f.thrust_enabled = false
+	var base: Dictionary = f.evaluate(p, v, f.basis, Vector3.ZERO)
+	var qs: float = float(base["qbar"]) * Flight.Aero.WING_AREA
+	var alpha: float = deg_to_rad(float(base["alpha"]))
+	f.gear_down = true
+	f.flap_pos = f.flap_deflection(spd)                    # 実際の下げ角(動く速さは別に検査)。100 m/s なので最大
+	var down: Dictionary = f.evaluate(p, v, f.basis, Vector3.ZERO)
+	var d_cd := Flight.GEAR_CD + Flight.FLAP_CD            # 100 m/s なので、フラップは最大
+	var want_fx: float = qs * (Flight.FLAP_CL * sin(alpha) - d_cd * cos(alpha))
+	var want_fz: float = qs * (-Flight.FLAP_CL * cos(alpha) - d_cd * sin(alpha))
+	var df: Vector3 = (down["force"] as Vector3) - (base["force"] as Vector3)
+	print("  脚を出すと(100 m/s)の力の増分(機体軸 N): x = %.0f(期待 %.0f)、z = %.0f(期待 %.0f)" % [df.x, want_fx, df.z, want_fz])
+	_expect("脚 + フラップ: 前後方向の力の増分が定数どおり", absf(df.x - want_fx) < absf(want_fx) * 0.01 + 1.0, true)
+	_expect("脚 + フラップ: 上下方向の力の増分が定数どおり(揚力 + 抗力の成分)", absf(df.z - want_fz) < absf(want_fz) * 0.01 + 1.0, true)
+	var dm: float = ((down["moment"] as Vector3) - (base["moment"] as Vector3)).y
+	var want_dm: float = Flight.FLAP_CM * Flight.Aero.MEAN_CHORD * qs
+	_expect("ピッチングモーメントの増分 = FLAP_CM(頭下げ)", absf(dm - want_dm) < absf(want_dm) * 0.01 + 1.0, true)
+	_expect("抗力が増える(機体軸 x の力が減る)・揚力が増える(z の力がより負)", df.x < 0.0 and df.z < 0.0, true)
+	f.gear_down = false
+	f.alt_flaps = true
+	f.flap_pos = f.flap_deflection(spd)
+	var fl: Dictionary = f.evaluate(p, v, f.basis, Vector3.ZERO)
+	var dfl: Vector3 = (fl["force"] as Vector3) - (base["force"] as Vector3)
+	var want_fl_x: float = qs * (Flight.FLAP_CL * sin(alpha) - Flight.FLAP_CD * cos(alpha))
+	_expect("ALT FLAPS だけ: 脚の抗力は足さない(フラップぶんだけ)", absf(dfl.x - want_fl_x) < absf(want_fl_x) * 0.01 + 1.0, true)
+	f.alt_flaps = false
+	f.gear_down = true
+	f.flap_pos = f.flap_deflection(200.0)                  # 200 m/s では 0
+	var vfast: Vector3 = fwd * 200.0
+	var b2: Dictionary = Flight.new(physics).evaluate(p, vfast, f.basis, Vector3.ZERO)
+	var d2: Dictionary = f.evaluate(p, vfast, f.basis, Vector3.ZERO)
+	var q2: float = float(b2["qbar"]) * Flight.Aero.WING_AREA
+	var a2: float = deg_to_rad(float(b2["alpha"]))
+	var want2_x: float = -q2 * Flight.GEAR_CD * cos(a2)
+	var got2_x: float = ((d2["force"] as Vector3) - (b2["force"] as Vector3)).x
+	_expect("200 m/s では、フラップは 0 で、脚の抗力だけ", absf(got2_x - want2_x) < absf(want2_x) * 0.01 + 1.0, true)
+	# 風軸で独立に確認する(実装の式を写さない): 迎角 15° で、力の増分を、速度の向き(抗力 = 逆向き)と、それに直交する上向き(揚力)に分ける
+	var f15 = Flight.new(physics)
+	f15.pos = p
+	f15.basis = _make_basis(p, fwd, 15.0)
+	f15.vel = fwd * 100.0
+	f15.thrust_enabled = false
+	var b15: Dictionary = f15.evaluate(p, f15.vel, f15.basis, Vector3.ZERO)
+	f15.gear_down = true
+	f15.flap_pos = 20.0
+	var d15: Dictionary = f15.evaluate(p, f15.vel, f15.basis, Vector3.ZERO)
+	var vb: Vector3 = f15.to_body(f15.vel, f15.basis)
+	var vhat := vb.normalized()
+	var lift_hat := Vector3(0.0, 0.0, -1.0) - vhat * vhat.dot(Vector3(0.0, 0.0, -1.0))
+	lift_hat = lift_hat.normalized()                       # 速度に直交し、機体軸の上向き(−z)に近い向き
+	var dforce: Vector3 = (d15["force"] as Vector3) - (b15["force"] as Vector3)
+	var q15: float = float(b15["qbar"]) * Flight.Aero.WING_AREA
+	var drag_inc: float = -dforce.dot(vhat) / q15
+	var lift_inc: float = dforce.dot(lift_hat) / q15
+	print("  迎角 15°(%.1f°)の風軸の増分: 抗力係数 %.4f(期待 %.4f)、揚力係数 %.4f(期待 %.4f)" % [float(b15["alpha"]), drag_inc, Flight.GEAR_CD + Flight.FLAP_CD, lift_inc, Flight.FLAP_CL])
+	_expect("風軸で、抗力の増分 = GEAR_CD + FLAP_CD", absf(drag_inc - (Flight.GEAR_CD + Flight.FLAP_CD)) < 0.001, true)
+	_expect("風軸で、揚力の増分 = FLAP_CL", absf(lift_inc - Flight.FLAP_CL) < 0.001, true)
+	# 失速を過ぎる(迎角 35°)と、フラップの揚力は消える(抗力の増分は残る)
+	var f35 = Flight.new(physics)
+	f35.pos = p
+	f35.basis = _make_basis(p, fwd, 35.0)
+	f35.vel = fwd * 100.0
+	f35.thrust_enabled = false
+	var b35: Dictionary = f35.evaluate(p, f35.vel, f35.basis, Vector3.ZERO)
+	f35.alt_flaps = true
+	f35.flap_pos = 20.0
+	var d35: Dictionary = f35.evaluate(p, f35.vel, f35.basis, Vector3.ZERO)
+	var vb35: Vector3 = f35.to_body(f35.vel, f35.basis).normalized()
+	var lift35 := (Vector3(0.0, 0.0, -1.0) - vb35 * vb35.dot(Vector3(0.0, 0.0, -1.0))).normalized()
+	var lift_inc35: float = ((d35["force"] as Vector3) - (b35["force"] as Vector3)).dot(lift35) / (float(b35["qbar"]) * Flight.Aero.WING_AREA)
+	_expect("迎角 35°(失速を過ぎる)では、フラップの揚力が消える", absf(lift_inc35) < 0.01, true)
+	# フラップは、目標へ一定の速さで動く(即時に切り替えない)
+	var fr = Flight.new(physics)
+	fr.pos = p
+	fr.basis = _make_basis(p, fwd, 4.0)
+	fr.vel = fwd * 100.0
+	fr.thrust_enabled = false
+	fr.gear_down = true
+	fr.step(0.5)
+	_expect("0.5 s で FLAP_RATE_DPS × 0.5 = 4°(目標 20°)", absf(fr.flap_pos - Flight.FLAP_RATE_DPS * 0.5) < 0.01, true)
+	for k in 240:
+		fr.step(1.0 / 60.0)
+	_expect("4.5 s 後は、目標(速度で決まる)に届く", absf(fr.flap_pos - fr.flap_deflection((fr.vel as Vector3).length())) < 0.01, true)
+	fr.gear_down = false
+	for k in 360:
+		fr.step(1.0 / 60.0)
+	_expect("脚を上げると、フラップも 0 へ戻る(動く速さは同じ)", fr.flap_pos, 0.0)
+	# 長く飛ばして、脚を出すと減速が強い(定性)
+	var speeds := []
+	for gear in [false, true]:
+		var g = Flight.new(physics)
+		g.pos = p
+		g.basis = _make_basis(p, fwd, 4.0)
+		g.vel = fwd * 100.0
+		g.thrust = 0.0
+		g.thrust_enabled = false
+		g.gear_down = gear
+		for k in 120:
+			g.step(1.0 / 60.0)
+		speeds.append((g.vel as Vector3).length())
+	print("  2 s 後の速度(脚 上げ / 下げ): %s" % [speeds])
+	_expect("脚を出したほうが、2 s 後の速度が低い", speeds[1] < speeds[0] - 0.3, true)
 
 
 # --- 2. 釣り合い ---------------------------------------------------------------

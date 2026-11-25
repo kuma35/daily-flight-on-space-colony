@@ -5,9 +5,9 @@ extends SceneTree
 ##
 ## 描画するので headless では動かない。機体の名前(user://models/<名前>/)は、`--` の後ろに書く。省略すると UiState の既定(k_f16)。
 ## **モデルが無ければ、自作のジェット機で描く**(モデルはリポジトリに入れない)。保存先: user://aircraft_rig_1_level.png(水平)、
-## _2_pull_roll.png(引いて右ロール)、_3_left_rudder.png(左ペダル)、_4_gun.png(ガン。曳光弾が砲口から)。保存はするが、利用者の ui.cfg は書き換えない。
+## _2_pull_roll.png(引いて右ロール)、_3_left_rudder.png(左ペダル)、_4_gun.png(ガン。曳光弾が砲口から)、_5_gear.png(G で脚を出す。脚・扉が見える。空港 段階 2)。保存はするが、利用者の ui.cfg は書き換えない。
 
-const SHOTS := ["user://aircraft_rig_1_level.png", "user://aircraft_rig_2_pull_roll.png", "user://aircraft_rig_3_left_rudder.png", "user://aircraft_rig_4_gun.png"]
+const SHOTS := ["user://aircraft_rig_1_level.png", "user://aircraft_rig_2_pull_roll.png", "user://aircraft_rig_3_left_rudder.png", "user://aircraft_rig_4_gun.png", "user://aircraft_rig_5_gear.png"]
 
 var _frames := 0
 var _scene: Node
@@ -45,6 +45,10 @@ func _physics_process(_delta: float) -> bool:
 	elif _frames == 110:
 		_grab(3)
 		_key(KEY_SPACE, false)
+		_key(KEY_G, true)          # 脚を出す(外観の脚・扉が見える)
+		_key(KEY_G, false)
+	elif _frames == 240:                # 脚を出して約 2 s(フラップは 8°/s で動く)
+		_grab(4)
 		quit()
 	return false
 

@@ -41,6 +41,20 @@ const DA_MAX := 21.5
 const DR_MAX := 30.0
 ## エアブレーキが ON のときに足す抗力係数(基準面積 WING_AREA あたり)。開度は固定。大雑把な値で、150 m/s のとき約 0.75 G の減速。
 const AIRBRAKE_CD := 0.25
+## 脚(主脚・前脚・扉)を出したときに足す抗力係数(基準面積 WING_AREA あたり)。出典なしの近似(AIRCRAFT.md「脚・フラップの近似」。戦闘機の脚の抗力 ΔCD ≈ 0.015〜0.025 の中ほど)。
+const GEAR_CD := 0.02
+## 脚の制限速度(m/s。約 300 kt)。超えて脚を出していると、HUD が警告する(壊れはしない。最初は警告だけ)。
+const GEAR_LIMIT_MPS := 154.0
+## 後縁フラップ(フラッペロン)の下げ角(度)の最大と、その速度の範囲(実機は、脚を出すか ALT FLAPS で、約 240 kt 以下で最大、約 370 kt で 0 まで引き込む。真速度と同じとみなす近似)。
+const FLAP_MAX_DEG := 20.0
+## 後縁フラップの動く速さ(度/s)。即時に切り替えると、揚力 +0.35 が 1 ステップで入り、制御則の水平飛行が約 +0.8 G 跳ねる(critic の実測)。20° で約 2.5 s。
+const FLAP_RATE_DPS := 8.0
+const FLAP_FULL_BELOW_MPS := 123.0
+const FLAP_ZERO_ABOVE_MPS := 190.0
+## フラップ最大(20°)のときに足す係数。出典なしの近似(揚力 +0.35・抗力 +0.03・頭下げのピッチングモーメント −0.05)。下げ角に比例。
+const FLAP_CL := 0.35
+const FLAP_CD := 0.03
+const FLAP_CM := -0.05
 
 var physics: Node                    # ColonyPhysics(Autoload)
 var aero                             # F16Aero
@@ -64,6 +78,12 @@ var throttle := 0.0
 var pitch_trim_dh := 0.0             # 水平尾翼のトリム(度)
 ## エアブレーキが ON か。抗力係数を足すだけの概算(NASA TP-1538 にはスピードブレーキが無い)。
 var airbrake := false
+## 脚が下りているか(即時に切り替わる。アニメーション・途中の状態は無い)。下りていると抗力が増え、後縁フラップが速度に応じて下がる(空港 段階 2)。
+var gear_down := false
+## フラップの手動の切り替え(実機の ALT FLAPS)。ON なら、脚が上がっていても、後縁フラップが下がる。
+var alt_flaps := false
+## 後縁フラップの実際の下げ角(度)。目標(`flap_deflection`)へ、FLAP_RATE_DPS で動く(`step`)。力の計算(`evaluate`)・HUD・外観は、これを使う。
+var flap_pos := 0.0
 
 var xcg := 0.35
 var aero_enabled := true
@@ -120,6 +140,18 @@ func surfaces() -> Dictionary:
 	}
 
 
+## 後縁フラップ(フラッペロン)の下げ角(度)。脚が下りているか、手動(alt_flaps)のとき、速度で決まる(最大 FLAP_MAX_DEG。FLAP_FULL_BELOW_MPS 以下で最大、FLAP_ZERO_ABOVE_MPS 以上で 0)。そうでなければ 0。
+func flap_deflection(speed: float) -> float:
+	if not (gear_down or alt_flaps):
+		return 0.0
+	return FLAP_MAX_DEG * clampf((FLAP_ZERO_ABOVE_MPS - speed) / (FLAP_ZERO_ABOVE_MPS - FLAP_FULL_BELOW_MPS), 0.0, 1.0)
+
+
+## 脚を出していて、制限速度を超えているか(HUD の警告)。
+func gear_overspeed(speed: float) -> bool:
+	return gear_down and speed > GEAR_LIMIT_MPS
+
+
 ## 前縁フラップは迎角で自動に動く(近似。報告書の制御則は使っていない)。
 func lef_deflection(alpha_deg: float) -> float:
 	return clampf(1.38 * alpha_deg - 6.0, 0.0, 25.0)
@@ -170,6 +202,16 @@ func evaluate(p: Vector3, v: Vector3, b: Basis, w: Vector3) -> Dictionary:
 			cn *= k
 			cl *= k
 		cx -= _drag_rise(mach) + (AIRBRAKE_CD if airbrake else 0.0)
+		# 脚・後縁フラップ: 風軸の揚力・抗力の増分(ΔCL・ΔCD)を、機体軸へ直す(CX = CL sinα − CD cosα、CZ = −CL cosα − CD sinα)。ピッチングモーメントも足す
+		var flap_frac := flap_pos / FLAP_MAX_DEG
+		var d_cl := FLAP_CL * flap_frac * clampf((30.0 - alpha) / 10.0, 0.0, 1.0)         # 失速(迎角 25°付近)を過ぎたら、フラップの揚力は消える(深い失速でフラップが揚力を足し続けないように)
+		var d_cd := FLAP_CD * flap_frac + (GEAR_CD if gear_down else 0.0)
+		if d_cl != 0.0 or d_cd != 0.0:
+			var ca := cos(deg_to_rad(alpha))
+			var sa := sin(deg_to_rad(alpha))
+			cx += d_cl * sa - d_cd * ca
+			cz += -d_cl * ca - d_cd * sa
+			cm += FLAP_CM * flap_frac
 		f = Vector3(cx, cy, cz) * (qbar * Aero.WING_AREA)
 		m = Vector3(cl * Aero.WING_SPAN, cm * Aero.MEAN_CHORD, cn * Aero.WING_SPAN) * (qbar * Aero.WING_AREA)
 	if thrust_enabled:
@@ -239,6 +281,8 @@ func _add(st: Dictionary, d: Dictionary, h: float) -> Dictionary:
 func step(dt: float) -> void:
 	if crashed:
 		return
+	# 後縁フラップは、目標へ一定の速さで動く
+	flap_pos = move_toward(flap_pos, flap_deflection((vel as Vector3).length()), FLAP_RATE_DPS * dt)
 	# 推力の一次遅れ
 	if thrust_enabled and not thrust_hold:
 		thrust += (thrust_target(pos) - thrust) * (1.0 - exp(-dt / THRUST_LAG))

@@ -8,7 +8,7 @@ extends SceneTree
 ## 同じ物理キーを2つのアクションへ割り当てていないかも見る(意図せぬ衝突を防ぐ)。
 ## ただし、場面が別で同時に使わない組は許す(F-16 の武器とロボット・ビークルの上昇・ブースト。2026-11-06 ユーザー判断)。
 const SHARED_ACROSS_SCENES := [[&"fire_gun", &"ascend"], [&"fire_missile", &"boost"], [&"home_pick", &"home_confirm"],
-		[&"bldg_raise", &"home_floor_up"], [&"bldg_lower", &"home_floor_down"], [&"move_forward", &"stick_push"], [&"move_back", &"stick_pull"], [&"turn_left", &"stick_left"], [&"turn_right", &"stick_right"]]   # F-16 の操縦桿 = 屋外の前進・旋回と同じ矢印キー(場面が別。2026-11-21)
+		[&"bldg_raise", &"home_floor_up"], [&"bldg_lower", &"home_floor_down"], [&"move_forward", &"stick_push"], [&"move_back", &"stick_pull"], [&"turn_left", &"stick_left"], [&"turn_right", &"stick_right"], [&"swap_vehicle", &"gear_toggle"]]   # G: 屋外のロボット ⇔ ビークル = F-16 の脚(場面が別。2026-11-25)。F-16 の操縦桿 = 屋外の前進・旋回と同じ矢印キー(場面が別。2026-11-21)
 
 var _failed := 0
 
