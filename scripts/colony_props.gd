@@ -157,6 +157,7 @@ func _ready() -> void:
 		_build_district()
 	LoadTimer.mark("ColonyProps: 道・家")
 	_build_terrain_buildings()
+	_build_airport_colliders()
 	pick_colliders = colliders.duplicate()        # 原本(Packed 配列は参照で渡るので、複製する)
 	_apply_saved_colliders()                      # 分割の箱は、非表示・調節より先(それらが、分割の箱にもかかる)
 	_apply_saved_hidden()
@@ -528,6 +529,17 @@ func _apply_saved_hidden() -> void:
 	_apply_mountain_zone()
 
 
+## 空港(`airport.gd`)の建物(格納庫・管制塔)の、F-16 の衝突判定を積む。見た目は `ColonyShell._build_airports`。ロボット・ビークルの屋根の地面は、まだ無い(段階 1 の既知の限界)。
+func _build_airport_colliders() -> void:
+	var set = _terrain_set()
+	if set == null:
+		return
+	for a in set.airports():
+		for b in a.collider_boxes():
+			Collision.append_building(colliders, b["base"], b["up"], b["right"], float(b["width"]), float(b["depth"]), float(b["height"]))
+			collider_rows.append(["", -1])
+
+
 ## 端の山の範囲(陸を山の下へ沈めた所。`end_mountain.gd`)にある建物を、自動で隠す(描かない・衝突しない)。記録(hidden_buildings.cfg)には書かない。
 ## 山を隠したとき(メニューの「端の山を表示」OFF)は、自動で隠した建物を出す(`refresh_mountain_zone`)。ユーザーが自分で隠した建物は、どちらでも隠れたまま。
 func _apply_mountain_zone() -> void:
@@ -537,11 +549,13 @@ func _apply_mountain_zone() -> void:
 ## 端の山の範囲の建物を、今の山の状態(使う・使わない)に合わせる。
 func refresh_mountain_zone() -> void:
 	var set = _terrain_set()
-	if set == null or set.end_mountains.is_empty():
+	if set == null or (set.end_mountains.is_empty() and set.airports().is_empty()):
 		return
 	for ci in _geo:
 		var base: Vector3 = _geo[ci]["base"]
-		var want: bool = set.in_mountain_zone(rad_to_deg(atan2(-base.y, -base.z)), base.x)
+		var angle := rad_to_deg(atan2(-base.y, -base.z))
+		var extra := 0.5 * maxf(float(_geo[ci]["width"]), float(_geo[ci]["depth"]))               # 大きな建物が、縁にはみ出して残らないように
+		var want: bool = set.in_mountain_zone(angle, base.x) or set.in_airport_zone(angle, base.x, extra)      # 空港の範囲の建物も、同じ仕組みで隠す
 		if want and not _zone_hidden.has(ci) and not _hidden.has(ci):          # ユーザーが隠した建物は、そのまま(自動の印を付けない。記録が消えるため)
 			set_building_hidden(ci, true)
 			_zone_hidden[ci] = true

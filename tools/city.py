@@ -23,6 +23,7 @@ JP: 都市 1 つぶんの、陸(帯)の作成の全工程を、設定ファイ�
     python3 tools/city.py <都市> lod2-map      LOD2 の建物を選ぶ地図を作って配る(lod2_map.py + map_server.py。選定はユーザー)
     python3 tools/city.py <都市> lod2          選んだ LOD2 を変換(lod2_to_strip.py)
     python3 tools/city.py <都市> course        エアレースのリングと射撃のバルーンを、帯の上に置く(course_editor.py + map_server.py。置き場所はユーザーが決める)
+    python3 tools/city.py <都市> airport       空港(滑走路・誘導路・エプロン・格納庫・管制塔。固定のレイアウト)を、帯の上に置く(airport_editor.py + map_server.py。置き場所はユーザーが決める)
     python3 tools/city.py <都市> install       ゲームのライブラリへ入れる(`user://terrain_library/<都市>/`)
     python3 tools/city.py <都市> check         出来上がりの検査(ファイル・整合・出典)
     python3 tools/city.py <都市> all           計画があれば、terrain から check まで順に(対話の段階は含まない)
@@ -206,6 +207,8 @@ class City:
         self.picks = os.path.join(PLANS, name + "_lod2_picks.json")
         self.course = os.path.join(PLANS, name + "_course.json")                   # エアレースのリング・射撃のバルーン(ユーザーが決める。git に入れる)
         self.course_html = os.path.join(self.work, "course.html")
+        self.airport = os.path.join(PLANS, name + "_airport.json")                 # 空港の置き場所(ユーザーが決める。git に入れる)
+        self.airport_html = os.path.join(self.work, "airport.html")
         self.adjust = os.path.join(PLANS, name + "_lod2_adjust.json")
         self.library = os.path.join(paths.user_dir(), "terrain_library", name)
 
@@ -639,6 +642,53 @@ def do_course(c, args):
         publish_course(c)
 
 
+def publish_airport(c):
+    """Copy the saved airport into the library and the slot (JP: 保存した空港を、ライブラリ(と枠)へ入れる。「置かない」(none)なら、ライブラリの airport.json を消す)."""
+    if not os.path.exists(c.airport):
+        return
+    if not os.path.isfile(os.path.join(c.library, "meta.json")):
+        print("  ライブラリが無いので、空港はまだゲームへ入らない(install の時に入る)")
+        return
+    dst = os.path.join(c.library, "airport.json")
+    try:
+        with open(c.airport, encoding="utf-8") as f:
+            want = json.load(f)
+    except (OSError, ValueError) as e:
+        print("  注意: %s が読めないので、ライブラリへ入れない(%s)" % (c.airport, e))
+        return
+    if isinstance(want, dict) and want.get("none") is True:
+        if os.path.exists(dst):
+            os.remove(dst)
+            print("  ライブラリの airport.json を消した(空港を置かない)")
+    else:
+        shutil.copy2(c.airport, dst)
+        print("  ライブラリへ入れた: %s" % dst)
+    # ライブラリが前回と同じでも、枠は置き直す(前回、ゲームの起動中で置き直せなかったときに、リンクが入らないまま残らないように)
+    try:
+        refresh_slot(c)
+    except CityError as e:
+        print("  注意: %s" % e)
+
+
+def do_airport(c, args):
+    """Place the fixed airport layout on the strip (JP: 空港(固定のレイアウト)を、帯の上に置く。置き場所はユーザーが決める。SPECS/airport.md)."""
+    need(os.path.join(c.library, "meta.json"), "ライブラリ(帯の写真・高さ)", "python3 tools/city.py %s install" % c.name)
+    os.makedirs(c.work, exist_ok=True)
+    cmd = [tool("plateau/airport_editor.py"), c.library, c.airport_html, "--city", c.name]
+    if os.path.exists(c.airport):
+        cmd += ["--airport", c.airport]
+    run(cmd)
+    if getattr(args, "no_serve", False):
+        print("\n編集ページ: %s(ファイルとして開くと、保存はダウンロードになる。保存したファイルは %s へ置く)" % (c.airport_html, c.airport))
+        return
+    print("\nブラウザで、空港を置く。「保存して終了」で、%s へ保存して止まり、ライブラリへ入れる(ゲームの次の起動から効く)。" % c.airport)
+    print("決めずに止めるときは「保存せずに中断」(終了コード 2)。置けない場所は保存できない。")
+    try:
+        serve_map(c, c.airport_html, args)
+    finally:
+        publish_airport(c)
+
+
 def do_lod2(c, args):
     """Convert the picked LOD2 buildings (JP: 選んだ LOD2 の建物を変換する)."""
     if not os.path.exists(c.picks) or not c.has_bldg:
@@ -718,6 +768,15 @@ def do_install(c, args):
             print("  元のライブラリのコース(plans より新しい)を引き継いだ。git へ入れるなら: python3 tools/city.py %s course --pull" % c.name)
         elif os.path.exists(c.course):
             shutil.copy2(c.course, os.path.join(c.library, "course.json"))
+        if os.path.exists(c.airport):                              # 空港の置き場所(plans が正。「置かない」(none)ならライブラリに入れない)
+            try:
+                with open(c.airport, encoding="utf-8") as af:
+                    ap = json.load(af)
+            except (OSError, ValueError) as e:
+                print("  注意: %s が読めないので、空港は入れない(%s)" % (c.airport, e))
+                ap = {"none": True}
+            if not (isinstance(ap, dict) and ap.get("none") is True):
+                shutil.copy2(c.airport, os.path.join(c.library, "airport.json"))
         print("  ライブラリへ入れた: %s" % c.library)
     stage_wrapper(c, "install", go, args.force)
     refresh_slot(c)
@@ -1286,7 +1345,7 @@ def ensure_gsi_dem_credit():
 COMMANDS = {
     "status": do_status, "doctor": do_doctor, "coverage": do_coverage, "plan": do_plan, "terrain": do_terrain, "strip": do_strip,
     "bldg": do_bldg, "photo": do_photo, "lod2-map": do_lod2_map, "lod2": do_lod2, "install": do_install, "check": do_check, "all": do_all,
-    "course": do_course, "suggest": do_suggest, "add": do_add, "remove": do_remove, "lod2-scan": do_lod2_scan,
+    "course": do_course, "airport": do_airport, "suggest": do_suggest, "add": do_add, "remove": do_remove, "lod2-scan": do_lod2_scan,
 }
 
 

@@ -73,6 +73,24 @@ static func sector_at(angle_deg: float) -> int:
 	return int(floor(wrapf(angle_deg + 30.0, 0.0, 360.0) / 60.0)) % 6
 
 
+## 置かれている空港(`TerrainField.airport`。置けない場所のものは null に戻してある)。セクタの小さい順。
+func airports() -> Array:
+	var out: Array = []
+	for f in fields:
+		if f.airport != null:
+			out.append(f.airport)
+	out.sort_custom(func(a, b): return a.sector < b.sector)
+	return out
+
+
+## 角度・軸方向が、空港の範囲(建物を隠す余裕つき)か。
+func in_airport_zone(angle_deg: float, axial: float, extra := 0.0) -> bool:
+	for f in fields:
+		if f.airport != null and f.airport.in_zone(angle_deg, axial, extra):
+			return true
+	return false
+
+
 ## 端の山を足す(`ColonyShell` が、読み込んだら呼ぶ)。
 func add_end_mountain(em, end_x: float, inward: float) -> void:
 	end_mountains.append({"em": em, "end_x": end_x, "inward": inward})

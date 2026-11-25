@@ -203,6 +203,7 @@ python3 tools/city.py <名前> photo       # 航空写真(取得 + 焼き込み)
 python3 tools/city.py <名前> lod2-map    # (任意)LOD2 の建物を選ぶ地図。選んで保存。→ bldg をもう一度(足切りの例外を反映)→ lod2
 python3 tools/city.py <名前> install     # ゲームのライブラリへ(user://terrain_library/<名前>/)
 python3 tools/city.py <名前> course      # (任意)エアレースのリングと射撃のバルーンを置く編集ページ(install のあと。下の「コース」)
+python3 tools/city.py <名前> airport     # (任意)空港(固定のレイアウト)を置く編集ページ(install のあと。`SPECS/airport.md`)
 python3 tools/city.py <名前> check       # 出来上がりの検査
 python3 tools/city.py list / slots                      # 一覧と、いまの割り当て
 python3 tools/city.py assign 0=<名前> 2=<名前> 4=<名前>   # セクタへ割り当てる(軽い処理。ゲームを終了してから)。→ ゲームで確認。外す: unassign <名前|セクタ>

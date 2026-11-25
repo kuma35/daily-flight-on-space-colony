@@ -88,6 +88,7 @@ func _ready() -> void:
 		LoadTimer.mark("地形の読み込み(高さ・flags・写真の画像のファイル読み)")
 		_load_end_mountains()
 		LoadTimer.mark("端の山の読み込み・陸との接合")
+		_check_airports()
 		LoadTimer.progress("地形のメッシュ・航空写真を作成中…", 0.10)
 		if terrain != null:
 			for f in terrain.fields:
@@ -99,6 +100,7 @@ func _ready() -> void:
 	LoadTimer.mark("セクタ(地形のメッシュ・写真のテクスチャ・内壁)の構築")
 	LoadTimer.progress("端の壁・街灯を作成中…", 0.33)
 	_build_end_caps()
+	_build_airports()
 	_scatter_patches()
 	_scatter_lights()
 	LoadTimer.mark("端の壁・畑・街灯")
@@ -167,6 +169,27 @@ func _load_end_mountains() -> void:
 	if terrain != null and not end_mountains.is_empty():
 		terrain.set_mountain_active(UiState.end_mountain)           # メニューの「端の山を表示」(OFF なら、陸は原本の高さ。メッシュはまだ作っていない)
 		UiState.changed.connect(_on_ui_changed)
+
+
+## 空港(`airport.json`)が置ける場所か調べる(端の山の接合のあと)。置けなければ、理由を警告に出して、その空港は作らない。
+func _check_airports() -> void:
+	if terrain == null:
+		return
+	for f in terrain.fields:
+		if f.airport == null:
+			continue
+		var reason: String = f.airport.check_site(f)
+		if reason != "":
+			push_warning("空港を置けない(%s): %s" % [f.dir.get_file(), reason])
+			f.airport = null
+
+
+## 空港の見える部分(舗装・草・標示・建物)。衝突の箱は `ColonyProps`、建物の自動非表示も `ColonyProps`。
+func _build_airports() -> void:
+	if terrain == null:
+		return
+	for a in terrain.airports():
+		a.build_nodes(self)
 
 
 ## 端の山のメッシュ(北 = x が負の端、南 = x が正の端)。

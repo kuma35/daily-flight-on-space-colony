@@ -30,6 +30,7 @@ var heights := PackedFloat32Array()
 var flags := PackedByteArray()
 var meta := {}
 var course := {}                         ## エアレースのリング・バルーンの設定(`course.json`。無ければ空)。`load_course()` を見る
+var airport = null                       ## 空港(`airport.gd`。`airport.json`。無ければ null)。置けない場所なら、`ColonyShell` が null に戻す(SPECS/airport.md)
 ## 端の山の範囲(`end_mountain.gd` の `merge_into_field` が作る。接点から端まで)のセルは 1、それ以外は 0。山が無ければ空。
 var mountain_zone := PackedByteArray()
 ## 端の山で沈める前の高さ(原本)と、沈めた後の高さ。`use_mountain(false)` で原本へ戻す(メニューの「端の山を表示」)。山が無ければ空。
@@ -71,6 +72,7 @@ func load(dir: String) -> bool:
 	heights = hb.to_float32_array()
 	flags = fb
 	course = load_course(dir)
+	airport = load("res://scripts/airport.gd").load_file(dir, sector)
 	return true
 
 
