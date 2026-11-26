@@ -127,6 +127,17 @@ func _ready() -> void:
 	target_spin.set_value_no_signal(UiState.target_button)
 	_apply()
 	_set_open(false)
+	# JP: 機体の切り替えで移った場面は、✈ の機体の枠を開いた(一時停止の)状態から始める。場面の準備(出現位置の設定)が済んだ `travelled` で枠を開く。
+	#     それまでも、メニューを開いた扱いにして、飛行・操作が先に動かないようにする
+	if SceneRouter.reopen_aircraft_menu:
+		SceneRouter.reopen_aircraft_menu = false
+		UiState.set_menu_open(true)
+		SceneRouter.travelled.connect(_reopen_after_travel, CONNECT_ONE_SHOT)
+
+
+## 機体の切り替えで移った場面で、✈ の機体の枠を開く(`SceneRouter.travelled` で。出現位置の設定のあと)。
+func _reopen_after_travel(_path: String) -> void:
+	_show_panel(PANEL_AIRCRAFT)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -212,12 +223,20 @@ func _on_vehicle_toggle(index: int) -> void:
 	if index == current or SceneRouter.busy:
 		_select_vehicle(current)
 		return
-	_show_panel(-1)
+	# JP: 場面が変わる切り替えは、メニューを閉じ、移った先で ✈ の機体の枠を開き直す(`reopen_aircraft_menu`)。同じ場面の中(ロボット ⇔ ビークル)は、枠を開いたまま
+	var same_scene := (current == VEHICLE_ROBOT or current == VEHICLE_VEHICLE) and (index == VEHICLE_ROBOT or index == VEHICLE_VEHICLE)
+	if not same_scene:
+		_show_panel(-1)
 	# JP: ホームの試行中(屋内)に切り替えたら、試行は取り消す(仮のホームを残さない)
 	if SceneRouter.previewing:
 		SceneRouter.cancel_preview()
 		SceneRouter.home_select_return = {}
+	SceneRouter.reopen_aircraft_menu = not same_scene
 	_switch_vehicle(current, index)
+	if same_scene:
+		_refresh_aircraft_panel()                      # 乗り降りの結果(降りられない場合もある)に、選択を合わせる
+	elif not SceneRouter.busy:
+		SceneRouter.reopen_aircraft_menu = false      # 場面の移動が始まらなかった(条件で断られた)。次の移動に持ち越さない
 
 
 ## 機体 from から to へ切り替える。位置は、いまいる場所を引き継ぐ(屋内からは、屋外の出現位置)。

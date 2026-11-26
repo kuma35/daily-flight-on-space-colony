@@ -38,6 +38,9 @@ var _loading_last_draw_ms := 0
 ## 進捗の描き直しの最小の間隔(ms)。描き直しは、その場で 1 フレームを描くので、頻繁にやると、読み込みが遅くなる。
 const LOADING_REDRAW_MS := 100
 var busy := false
+## メニューの機体の切り替え(ロボット・ビークル・F-16・屋内)で場面を移したとき、移ったあとに ✈ の機体の枠を開いた状態(一時停止)から始める。
+## JP: 切り替えのあとで、出現位置などを設定してから始めたいため(user 指示 2026-11-26)。メニュー(`menu_ui.gd`)が立て、移った先のメニューが消す。
+var reopen_aircraft_menu := false
 var _home := {}
 var _home_loaded := false
 

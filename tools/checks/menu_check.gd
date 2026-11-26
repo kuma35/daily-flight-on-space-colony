@@ -57,15 +57,19 @@ func _physics_process(_delta: float) -> bool:
 			_menu()._on_vehicle_toggle(3)
 		700:
 			var scene_name: String = current_scene.name if current_scene != null else "(なし)"
-			_expect("ビークル → F-16 に切り替わる(場面 %s)" % scene_name, _menu()._current_vehicle() == 3 and _ui.accepts_input())
+			_expect("ビークル → F-16 に切り替わる(場面 %s)。✈ の機体の枠が開いた一時停止の状態から始まる" % scene_name, _menu()._current_vehicle() == 3 and not _ui.accepts_input() and _menu().aircraft_panel.visible)
+			_menu()._set_open(false)
+			_expect("枠を閉じると、操作できる(F-16)", _ui.accepts_input())
 			print("  F-16 → ロボット(屋外へ): 要求")
 			_menu()._on_vehicle_toggle(1)
 		1100:
-			_expect("F-16 → ロボットに切り替わる", _menu()._current_vehicle() == 1 and _ui.accepts_input())
+			_expect("F-16 → ロボットに切り替わる。✈ の機体の枠が開いた状態から始まる", _menu()._current_vehicle() == 1 and not _ui.accepts_input() and _menu().aircraft_panel.visible)
+			_menu()._set_open(false)
 			print("  ロボット → ビークルへ(G と同じ): 要求")
+			_menu()._show_panel(1)                    # ✈ の機体の枠を開いて切り替える(メニューからの切り替えと同じ)
 			_menu()._on_vehicle_toggle(2)
 		1130:
-			_expect("ロボット → ビークルに切り替わる", _menu()._current_vehicle() == 2)
+			_expect("ロボット → ビークルに切り替わる(同じ場面。枠は開いたまま)", _menu()._current_vehicle() == 2 and _menu().aircraft_panel.visible)
 			DirAccess.remove_absolute(ProjectSettings.globalize_path("user://menu_check_main_ui.cfg"))
 			print("\nメニューのチェック: %s" % ("OK" if _ng == 0 else "NG %d 件" % _ng))
 			quit(_ng)
