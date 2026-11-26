@@ -276,6 +276,8 @@ var _key_roll := 0.0
 var _key_pedal := 0.0
 ## スロットルのレバー(ジョイスティックの絶対位置)を使っているか。基準の位置から動かすと true、[ ] を押すと false
 var _joy_throttle_active := false
+var _joy_pending_rebase := false      # メニューを開いたまま再スタートした: メニューを閉じたあと、レバーの基準を取り直す
+var _joy_pending_keep := false        # 同じ。レバーを使っていた(取り直したあとも、レバーを使う)
 var _joy_throttle_base := 0.0         # 基準のレバー位置(場面に入ったとき、キーで動かしたとき)。ここから動いたら、レバーを使う
 # 描画の補間用: 直前と現在の物理ステップの位置・姿勢。物理は 1/60 s 固定で、描画の周期とは合わないので、間を補う
 var _prev_pos := Vector3.ZERO
@@ -635,6 +637,11 @@ func reset_to_start() -> void:
 	# 読まないと、レバーを高く押し込んだまま再開しても、開始のスロットルに戻って、レバーと食い違う(2026-11-14 ユーザーの報告)。
 	# キーで動かしていたとき、まだ動かしていないとき、メニューを開いていて入力を受けないとき(レバーが 0 に見える)は、従来どおり。
 	var keep_lever := _joy_throttle_active and UiState.accepts_input()
+	# JP: メニューを開いたまま再スタート(出発の切り替え)すると、`_lever()` は 0(入力を受けない間は 0 に見える)なので、基準が 0 になり、
+	# メニューを閉じた瞬間に、レバーの実際の位置が「動いた」ことになって、スロットルがレバーの位置へ跳ぶ(全開・アイドルへ。2026-11-27 user 報告)。
+	# → 入力を受けるようになった最初の `_update_throttle` で、基準を取り直す(レバーを使っていたなら、使い続ける)
+	_joy_pending_rebase = not UiState.accepts_input()
+	_joy_pending_keep = _joy_throttle_active and _joy_pending_rebase
 	_joy_throttle_active = keep_lever
 	_joy_throttle_base = _lever()         # レバーが中央以外で止まっていても、動かすまでは使わない(keep_lever のときを除く)
 	if keep_lever:
@@ -733,6 +740,11 @@ func _lever() -> float:
 func _update_throttle(delta: float) -> void:
 	var keys := _axis(&"throttle_down", &"throttle_up")
 	var lever := _lever()
+	if _joy_pending_rebase:
+		_joy_pending_rebase = false
+		_joy_throttle_base = lever
+		_joy_throttle_active = _joy_pending_keep
+		_joy_pending_keep = false
 	if keys != 0.0:
 		_joy_throttle_active = false
 		_joy_throttle_base = lever

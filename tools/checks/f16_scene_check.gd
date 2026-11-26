@@ -48,6 +48,7 @@ func _process(_delta: float) -> bool:
 	_test_look()
 	_test_joystick()
 	_test_menu()
+	_test_lever_after_menu_restart()
 	_test_mouse_look()
 	_test_hold()
 	_test_zoom()
@@ -485,6 +486,31 @@ func _test_crash_restart() -> void:
 	_run(_scene.RESTART_DELAY + 0.5)
 	_expect("3 s 後に再開する(墜落でない)", _scene.flight.crashed, false)
 	_expect("再開後の高度が開始の高度", absf(_alt() - _scene.START_ALTITUDE) < 5.0, true)
+
+
+## メニューを開いたまま出発を何度も切り替えて、閉じても、スロットルがレバーの位置へ跳ばない(2026-11-27 user 報告: スロットルが操作できないことがある)。
+## レバーが中央以外(全開 −1)で止まっていても、開始のスロットルのまま。キー([ ])が効く。
+func _test_lever_after_menu_restart() -> void:
+	print("\n[メニューを開いたままの出発の切り替えと、スロットルのレバー]")
+	var ui = root.get_node("UiState")
+	var start_before: int = ui.start_mode
+	_joy(_ia().JOY_AXIS_THROTTLE, -1.0)
+	_run(0.3)
+	ui.set_menu_open(true)
+	for m in [0, 1, 5, 0, 6, 2, 0]:
+		ui.start_mode = m
+		_scene._on_ui_changed()
+	ui.set_menu_open(false)
+	_run(0.3)
+	_expect("メニューを閉じても、スロットルが、レバーの位置(全開)へ跳ばない", _scene.throttle < 0.2, true)
+	var t0: float = _scene.throttle
+	_key(KEY_BRACKETLEFT, true)
+	_run(1.0)
+	_key(KEY_BRACKETLEFT, false)
+	_expect("[ キーで、スロットルが上がる", _scene.throttle > t0 + 0.2, true)
+	_joy(_ia().JOY_AXIS_THROTTLE, 0.0)
+	ui.start_mode = start_before
+	_scene.reset_to_start()
 
 
 func _key(keycode: Key, pressed: bool) -> void:
