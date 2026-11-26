@@ -25,6 +25,13 @@ static func point_at(physics: Node, ap: Dictionary, along: float, alt: float) ->
 	return physics.surface_position(angle, axial, alt)
 
 
+## 進入 ap の、最も遠いリングの距離(m)。円周方向(27)は、ILS の範囲(メニュー。6 / 9 km)まで。軸方向は FAR_M(6 km)。
+static func far_m(ap: Dictionary) -> float:
+	if ap.get("kind", "") == "circ":
+		return minf(float(ap["range"]), 9000.0)
+	return FAR_M
+
+
 ## グライドパス上の高さ(m)。
 static func glide_height(along: float) -> float:
 	return along * tan(deg_to_rad(AirportScript.ILS_GLIDE_DEG))
@@ -33,7 +40,7 @@ static func glide_height(along: float) -> float:
 ## 進入 ap のリング: [{"pos": Vector3, "normal": Vector3(進む向き)、"along": float}, ...]。遠い順(進入の順)。
 static func build(physics: Node, ap: Dictionary) -> Array:
 	var out: Array = []
-	var a := FAR_M
+	var a := far_m(ap)
 	while a >= NEAR_M - 0.01:
 		var p := point_at(physics, ap, a, glide_height(a))
 		var a2 := a - SPACING_M

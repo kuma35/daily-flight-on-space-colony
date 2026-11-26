@@ -3,7 +3,7 @@ extends SceneTree
 ##
 ##   godot4 --headless --path . --script res://tools/checks/autoland_check.gd
 ##
-## 合成した平らな陸に空港を置き、進入(36・18・27)の最終進入に F-16(脚を出し、フラップ最大)を置いて、自動着陸に任せる。
+## 合成した平らな陸に空港を置き、進入(36・18。27 は自動着陸の対象外)の最終進入に F-16(脚を出し、フラップ最大)を置いて、自動着陸に任せる。
 ## 確認: 墜落しない・接地の沈下速度が小さい・接地点が接地帯(目標の手前 300 m〜奥 900 m)・滑走路の中に止まる・中心線からのずれが小さい。
 ## ずれた位置(横・高さ)からでも、コースへ戻って着陸する。
 
@@ -28,7 +28,6 @@ func _initialize() -> void:
 		["36 右へ 150 m・高さ +40 m(5 km)", "36", 5000.0, 150.0, 40.0],
 		["36 左へ 200 m・低さ −25 m(6 km)", "36", 6000.0, -200.0, -25.0],
 		["18 コース上(5 km)", "18", 5000.0, 0.0, 0.0],
-		["27(円周方向。アンチスピンワード)コース上(4 km)", "27", 4000.0, 0.0, 0.0],
 	]
 	for c in cases:
 		_run_case(c[0], c[1], c[2], c[3], c[4])
@@ -102,7 +101,7 @@ func _run_case(label: String, name: String, along: float, lateral: float, alt_of
 		var data: Dictionary = fl.flight_data()
 		var heading := _heading(fl)
 		var vs: float = fl.vel.dot(_physics.up_at(fl.pos))
-		done = al.update(dev, course, heading, float(data["roll_deg"]), vs, fl.vel.length(), float(data["altitude"]), fl.wow, float(data["felt_g"]), DT)
+		done = al.update(dev, course, heading, float(data["roll_deg"]), vs, fl.vel.length(), float(data["altitude"]), fl.wow, float(data["felt_g"]), DT, float(data["pitch_deg"]))
 		fl.throttle = al.throttle
 		fl.brake = al.brake
 		fl.airbrake = al.airbrake

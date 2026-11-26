@@ -76,12 +76,56 @@ func _update_touchdown_text() -> void:
 	_td_time = 6.0
 
 
+## 自動着陸の記録(失敗の原因を、あとから調べるため。`user://autoland_log.txt` に、終わり(完了・解除・墜落)のたびに書く。0.5 秒ごと)。
+## 記録の保存先(検査が、利用者の記録を上書きしないよう、差し替える)。
+var al_log_path := "user://autoland_log.txt"
+var _al_log := PackedStringArray()
+var _al_log_t := 0.0
+var _al_log_next := 0.0
+
+
+func _al_log_begin(dev0: Dictionary) -> void:
+	_al_log = PackedStringArray()
+	_al_log_t = 0.0
+	_al_log_next = 0.0
+	var d: Dictionary = flight.flight_data()
+	_al_log.append("autoland start: approach=%s along=%.0f lateral=%.0f loc=%.2f gs=%.2f speed=%.1f alt=%.0f heading=%.0f flap=%.1f throttle=%.2f gear=%s relaxed(tail,sink)=%s,%s" % [_al_approach["name"], float(dev0["along"]), float(dev0["lateral"]), float(dev0["loc_deg"]), float(dev0["gs_deg"]), flight.vel.length(), float(d["altitude"]), heading_deg(), flight.flap_pos, throttle, flight.gear_down, flight.relaxed_tail, flight.hard_landing_sink > 4.6])
+
+
+func _al_log_step(dev: Dictionary, d: Dictionary, delta: float) -> void:
+	_al_log_t += delta
+	if _al_log_t < _al_log_next:
+		return
+	_al_log_next += 0.5
+	_al_log.append("t=%.1f %s along=%.0f lat=%.0f agl=%.1f v=%.1f felt=%.2f alpha=%.1f bank=%.1f vs=%.1f thr=%.2f stick=%.2f/%.2f flap=%.1f wow=%s" % [_al_log_t, _autoland.phase, float(dev["along"]), float(dev["lateral"]), float(d["altitude"]), flight.vel.length(), float(d["felt_g"]), float(d["alpha"]), float(d["roll_deg"]), flight.vel.dot(ColonyPhysics.up_at(flight.pos)), throttle, stick_pitch, stick_roll, flight.flap_pos, flight.wow])
+
+
+func _al_log_end(text: String) -> void:
+	if _al_log.is_empty():
+		return
+	_al_log.append("end: %s crashed=%s reason=%s detail=%s" % [text, flight.crashed, flight.crash_reason, flight.crash_detail])
+	var text_all := "\n".join(_al_log) + "\n"
+	var f := FileAccess.open(al_log_path, FileAccess.WRITE)
+	if f != null:
+		f.store_string(text_all)
+	if flight.crashed:                                           # 墜落した回は、次の試行で上書きされないよう、別に残す
+		var fc := FileAccess.open(al_log_path.get_basename() + "_crash.txt", FileAccess.WRITE)
+		if fc != null:
+			fc.store_string(text_all)
+	_al_log = PackedStringArray()
+
+
 ## 自動着陸を解除する、ジョイスティックの軸の大きさ(中心付近の小さな値・ノイズでは解除しない)。
 const AUTOLAND_STICK_DEADZONE := 0.15
 ## 自動着陸を始められる条件(これより手前・ずれが大きいと、引き起こしが間に合わず墜落する)。接地点の手前の距離(m)・縦・横の針のずれ(度)。
-const AUTOLAND_MIN_ALONG := 1500.0
+const AUTOLAND_MIN_ALONG := 2000.0
 const AUTOLAND_MAX_GS_DEV := 1.0
 const AUTOLAND_MAX_LOC_DEV := 2.5
+## 軸方向(36 / 18)の、始められる速さ(m/s。約 214 kt まで)と、コースとの向きの差(度)。`autoland_matrix_check.gd` の範囲と同じ。
+## 円周方向(27)の自動着陸は中止(2026-11-26。手動で着陸できたため。`SPECS/airport.md`)。
+const AUTOLAND_MAX_SPEED := 110.0
+const AUTOLAND_MAX_HEADING_DEV := 15.0
+const MS_TO_KT := 1.943844
 ## 見回しの最大の角度(度)と、視線が動く速さ(度/秒)。HAT は -1 / 0 / +1 の 3 値なので、速さで滑らかにつなぐ。
 const LOOK_YAW_MAX := 90.0
 const LOOK_PITCH_MAX := 90.0
@@ -401,6 +445,9 @@ func _start_state() -> Dictionary:
 	var ground_start := _ground_start()                      # 滑走路からの出発(メニューの「出発」。空港のある陸のとき)。屋外から乗った位置より優先
 	if not ground_start.is_empty():
 		return ground_start
+	var final_start := _final_start()                        # 最終進入からの出発(メニューの「出発」の 36F / 18F / 27F)。同上
+	if not final_start.is_empty():
+		return final_start
 	if not from_outdoor.is_empty():
 		start["angle"] = float(from_outdoor["angle_deg"])
 		start["axial"] = clampf(float(from_outdoor["axial_m"]), -14000.0, 14000.0)
@@ -421,6 +468,8 @@ func _ground_start() -> Dictionary:
 	if mode <= 0 or terrain == null:
 		return {}
 	var rwy: String = UiState.START_NAMES[mode]
+	if rwy.ends_with("F"):                                  # 最終進入は `_final_start`
+		return {}
 	# 空港が複数あるときは、屋外から乗った位置(あれば)に最も近い空港。無ければ、セクタの小さい順で最初
 	var from_outdoor: Dictionary = SceneRouter.f16_start
 	var best := {}
@@ -440,9 +489,50 @@ func _ground_start() -> Dictionary:
 	return best
 
 
+## 最終進入からの出発の、接地点の手前の距離(m)と速さ(m/s): 軸方向(36 / 18)は 5 km・80 m/s(自動着陸の進入速度)、円周方向(27)は 3 km・55 m/s(体感の重力が小さい向きの、釣り合いの速さ。手動の練習用)。
+const FINAL_START_ALONG_AXIAL := 5000.0
+const FINAL_START_ALONG_CIRC := 3000.0
+const FINAL_START_SPEED_AXIAL := 80.0
+const FINAL_START_SPEED_CIRC := 55.0
+const FINAL_START_THROTTLE := 0.25
+
+
+## 最終進入からの出発(メニューの「出発」が 36F / 18F / 27F で、その進入がある(空港を置いた陸が読まれている)とき)。
+## 進入パス(3°)の上・コースの上・接地点の手前から、脚・フラップを出し、進入速度で、進む向きへ。無ければ、空の辞書。空港が複数あるときは、屋外から乗った位置に最も近い空港。
+func _final_start() -> Dictionary:
+	var mode: int = UiState.start_mode
+	var terrain = shell.terrain if shell != null else null
+	if mode <= 0 or terrain == null:
+		return {}
+	var name: String = UiState.START_NAMES[mode]
+	if not name.ends_with("F"):
+		return {}
+	name = name.trim_suffix("F")
+	var from_outdoor: Dictionary = SceneRouter.f16_start
+	var best := {}
+	var best_d := INF
+	for ap in terrain.ils_approaches():
+		if ap["name"] != name:
+			continue
+		var circ: bool = ap["kind"] == "circ"
+		var along: float = FINAL_START_ALONG_CIRC if circ else FINAL_START_ALONG_AXIAL
+		var p: Vector3 = ApproachRings.point_at(ColonyPhysics, ap, along, ApproachRings.glide_height(along))
+		var d := 0.0
+		if not from_outdoor.is_empty():
+			var da: float = deg_to_rad(wrapf(ColonyPhysics.angle_deg_at(p) - float(from_outdoor["angle_deg"]), -180.0, 180.0)) * ColonyPhysics.RADIUS
+			d = Vector2(da, p.x - float(from_outdoor["axial_m"])).length()
+		if best.is_empty() or d < best_d:
+			best_d = d
+			var dir: Vector2 = ap["dir"]
+			var fwd: Vector3 = Vector3(dir.x, 0.0, 0.0) if dir.x != 0.0 else (ColonyPhysics.spinward_at(p) as Vector3).normalized() * dir.y
+			best = {"angle": ColonyPhysics.angle_deg_at(p), "axial": p.x, "altitude": ColonyPhysics.altitude_at(p), "speed": FINAL_START_SPEED_CIRC if circ else FINAL_START_SPEED_AXIAL,
+				"heading": signf(dir.x) if dir.x != 0.0 else 1.0, "fwd": fwd, "final": true}
+	return best
+
+
 ## 射撃練習のバルーンの並べ方に渡す出発の情報。滑走路からの出発(高度 1.7 m・円周方向の向き)だと、滑走路の上の低空や後ろに並ぶので、高度 300 m・軸方向の向きにする。
 func _range_start(start: Dictionary) -> Dictionary:
-	if not start.get("ground", false):
+	if not start.get("ground", false) and not start.get("final", false):
 		return start
 	var out := start.duplicate()
 	out["altitude"] = 300.0
@@ -467,6 +557,8 @@ func spawn_altitude(angle: float, axial: float, heading: float) -> float:
 
 ## 開始の状態に戻す(メニューの「初期位置に戻す」からも呼ばれる)。
 func reset_to_start() -> void:
+	if _autoland != null:
+		_al_log_end("RESET(最初からやり直し)")
 	_autoland = null
 	_al_parked = false
 	_al_msg_time = 0.0
@@ -492,6 +584,7 @@ func reset_to_start() -> void:
 	var up: Vector3 = ColonyPhysics.up_at(pos)
 	_autoland = null
 	_ils_all = shell.terrain.ils_approaches() if shell != null and shell.terrain != null else []
+	_apply_ils_range()
 	_ils_sel = -1
 	_ils_manual = false
 	_td_text = ""
@@ -513,6 +606,16 @@ func reset_to_start() -> void:
 	flight.pitch_trim_dh = 0.0 if on_ground else START_TRIM_DH
 	throttle = 0.0 if on_ground else _throttle_for_thrust(START_THRUST)
 	flight.throttle = throttle
+	if start.get("final", false):                                 # 最終進入からの出発: 脚・フラップ最大・3° の降下・進入速度。スロットルは、進入速度を保つ値(自動着陸の試験と同じ)
+		var glide := deg_to_rad(-AirportScript.ILS_GLIDE_DEG)
+		flight.gear_down = true
+		flight.flap_pos = flight.FLAP_MAX_DEG
+		flight.vel = (fwd * cos(glide) + up * sin(glide)) * float(start["speed"])
+		flight.basis = Basis(right, deg_to_rad(5.0)) * Basis(right, up, -fwd)
+		flight.pitch_trim_dh = 0.0
+		throttle = FINAL_START_THROTTLE
+		flight.throttle = throttle
+		flight.thrust = flight.thrust_target(flight.pos)
 	stick_pitch = 0.0
 	stick_roll = 0.0
 	pedal = 0.0
@@ -744,12 +847,23 @@ func _toggle_autoland() -> void:
 		_say_autoland("AUTOLAND: ILS の進入が範囲に入っていない(脚を出して、進入路へ)")
 		return
 	_al_approach = _ils_all[_ils_sel]
+	if _al_approach["kind"] == "circ":
+		_say_autoland("AUTOLAND: %s(円周方向)は手動で(自動着陸は対象外)" % _al_approach["name"])
+		return
 	var dev0: Dictionary = AirportScript.ils_deviation(_al_approach, ColonyPhysics.angle_deg_at(flight.pos), flight.pos.x, float(flight.flight_data()["altitude_abs"]))
 	if float(dev0["along"]) < AUTOLAND_MIN_ALONG or absf(float(dev0["gs_deg"])) > AUTOLAND_MAX_GS_DEV or absf(float(dev0["loc_deg"])) > AUTOLAND_MAX_LOC_DEV:
 		_say_autoland("AUTOLAND: 進入路に乗ってから(接地点の手前 %d m 以上・針がほぼ中央)" % int(AUTOLAND_MIN_ALONG))
 		return
+	var speed_now: float = flight.vel.length()
+	if speed_now > AUTOLAND_MAX_SPEED:
+		_say_autoland("AUTOLAND: 速度を落としてから(%d kt 以下。いま %d kt)" % [int(AUTOLAND_MAX_SPEED * MS_TO_KT), int(speed_now * MS_TO_KT)])
+		return
+	if absf(wrapf(heading_deg() - float(_al_approach["heading"]), -180.0, 180.0)) > AUTOLAND_MAX_HEADING_DEV:
+		_say_autoland("AUTOLAND: 機首をコースに向けてから(%d° 以内)" % int(AUTOLAND_MAX_HEADING_DEV))
+		return
 	_al_parked = false
 	flight.gear_down = true
+	_al_log_begin(dev0)
 	_autoland = Autoland.new()
 	_autoland.reset(throttle)
 	_al_lever0 = _lever()
@@ -768,6 +882,7 @@ func _say_autoland(text: String) -> void:
 
 
 func _cancel_autoland(text: String) -> void:
+	_al_log_end(text)
 	_autoland = null
 	_release_lever()
 	_say_autoland(text)
@@ -781,14 +896,16 @@ func _step_autoland(delta: float) -> void:
 	var d: Dictionary = flight.flight_data()
 	var dev: Dictionary = AirportScript.ils_deviation(_al_approach, ColonyPhysics.angle_deg_at(flight.pos), flight.pos.x, float(d["altitude_abs"]))
 	var vs: float = flight.vel.dot(ColonyPhysics.up_at(flight.pos))
-	var done: bool = _autoland.update(dev, float(_al_approach["heading"]), heading_deg(), float(d["roll_deg"]), vs, flight.vel.length(), float(d["altitude"]), flight.wow, float(d["felt_g"]), delta)
+	var done: bool = _autoland.update(dev, float(_al_approach["heading"]), heading_deg(), float(d["roll_deg"]), vs, flight.vel.length(), float(d["altitude"]), flight.wow, float(d["felt_g"]), delta, float(d["pitch_deg"]))
 	stick_pitch = _autoland.stick_pitch
 	stick_roll = _autoland.stick_roll
 	pedal = _autoland.pedal
 	throttle = _autoland.throttle
 	flight.brake = _autoland.brake
 	flight.airbrake = _autoland.airbrake
+	_al_log_step(dev, d, delta)
 	if done:
+		_al_log_end("DONE")
 		_autoland = null
 		_al_parked = true
 		_release_lever()
@@ -1013,6 +1130,8 @@ func _on_ui_changed() -> void:
 ## 着陸の練習の補助(メニュー)を反映する: 尻もち・沈下の緩和(Flight と HUD の VS テープ)、進入パスのリング。
 ## force = リングを必ず作り直す(最初からやり直すとき)。そうでなければ、リングの on/off が変わったときだけ(関係のない設定の変更で、作り直さない)。
 func _apply_practice_options(force := false) -> void:
+	var range_changed := _apply_ils_range()
+	force = force or range_changed
 	if flight != null:
 		flight.relaxed_tail = UiState.relaxed_tail
 		flight.hard_landing_sink = flight.Gear.HARD_LANDING_SINK_RELAXED if UiState.relaxed_sink else flight.Gear.HARD_LANDING_SINK
@@ -1021,6 +1140,16 @@ func _apply_practice_options(force := false) -> void:
 	var want: bool = UiState.approach_rings and not _ils_all.is_empty()
 	if force or want != (_approach_root != null):
 		_setup_approach_rings()
+
+
+## 円周方向(27)の ILS の範囲を、メニューの値にする(`_ils_all` の kind が circ の進入)。変わったら true。
+func _apply_ils_range() -> bool:
+	var changed := false
+	for ap in _ils_all:
+		if ap["kind"] == "circ" and float(ap["range"]) != UiState.ils_range_circ_m():
+			ap["range"] = UiState.ils_range_circ_m()
+			changed = true
+	return changed
 
 
 ## 進入パスのリングを作り直す(メニューで off、または空港の無い陸なら、作らない)。

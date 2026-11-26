@@ -41,6 +41,7 @@ const VEHICLE_F16 := 3
 @onready var mountain_check: CheckBox = $Panel/Margin/Items/MountainCheck
 @onready var game_mode_option: OptionButton = $AircraftPanel/Margin/Items/F16Page/GameModeRow/GameModeOption
 @onready var aircraft_row: HBoxContainer = $AircraftPanel/Margin/Items/F16Page/AircraftRow
+@onready var ils_range_option: OptionButton = $AircraftPanel/Margin/Items/F16Page/IlsRangeRow/IlsRangeOption
 @onready var rings_check: CheckBox = $AircraftPanel/Margin/Items/F16Page/RingsCheck
 @onready var tail_check: CheckBox = $AircraftPanel/Margin/Items/F16Page/TailCheck
 @onready var sink_check: CheckBox = $AircraftPanel/Margin/Items/F16Page/SinkCheck
@@ -77,6 +78,7 @@ func _ready() -> void:
 	mountain_check.toggled.connect(UiState.set_end_mountain)
 	game_mode_option.item_selected.connect(UiState.set_game_mode)
 	start_option.item_selected.connect(UiState.set_start_mode)
+	ils_range_option.item_selected.connect(UiState.set_ils_range_circ)
 	rings_check.toggled.connect(UiState.set_approach_rings)
 	tail_check.toggled.connect(UiState.set_relaxed_tail)
 	sink_check.toggled.connect(UiState.set_relaxed_sink)
@@ -117,6 +119,7 @@ func _ready() -> void:
 	mountain_check.set_pressed_no_signal(UiState.end_mountain)
 	game_mode_option.select(UiState.game_mode)
 	start_option.select(UiState.start_mode)
+	ils_range_option.select(UiState.ils_range_circ)
 	rings_check.set_pressed_no_signal(UiState.approach_rings)
 	tail_check.set_pressed_no_signal(UiState.relaxed_tail)
 	sink_check.set_pressed_no_signal(UiState.relaxed_sink)

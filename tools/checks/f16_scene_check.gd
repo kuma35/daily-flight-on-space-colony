@@ -10,6 +10,7 @@ extends SceneTree
 ##  4. 墜落すると 3 s 後に最初の状態へ戻る
 ## 物理ステップは _physics_process() を直接呼んで進める(エンジンの時刻に依らない)。
 
+const ApproachRings = preload("res://scripts/approach_rings.gd")
 const DT := 1.0 / 60.0
 ## 検査が注入する擬似のジョイスティック(軸)のデバイス番号。実機は 0 などなので、混ざらない(2026-11-03)。
 const TEST_JOY_DEVICE := 9
@@ -25,6 +26,7 @@ func _process(_delta: float) -> bool:
 	root.get_node("UiState").stick_feel = 0                       # 軸の対応を見る検査なので、感度は標準(入力をそのまま。感度の検査は stick_feel_check)
 	_isolate_from_real_joystick()
 	_scene = load("res://scenes/f16.tscn").instantiate()
+	_scene.al_log_path = "user://autoland_log_check.txt"             # 利用者の自動着陸の記録を、上書きしない
 	_scene.use_dev_cfg = false                                    # 利用者の dev.cfg(開始位置)に左右されない
 	_scene.get_node("ColonyShell").terrain_dir = "user://terrain/__none__"   # 利用者の地形のデータに左右されない
 	root.add_child(_scene)
@@ -797,6 +799,26 @@ func _test_ils() -> void:
 	_scene.reset_to_start()
 	_expect("進入パスのリング: 6 進入ぶんのノードができる", [_scene._approach_nodes.size(), _scene._approach_nodes[0].size() > 20], [6, true])
 	_expect("緩和が、Flight と HUD の VS テープに渡る", [_scene.flight.relaxed_tail, _scene.flight.hard_landing_sink, _scene.hud.sink_limit_ms], [true, 6.0, 6.0])
+	# 円周方向(27)の ILS の範囲(メニュー 6 / 9 km): 27 だけが変わる(軸方向は 12 km のまま)。リングの遠端も、範囲に合わせる
+	var circ_range := 0.0
+	var axial_range := 0.0
+	for ap in _scene._ils_all:
+		if ap["kind"] == "circ":
+			circ_range = ap["range"]
+		else:
+			axial_range = ap["range"]
+	_expect("ILS の範囲(既定): 27 は 6 km・36 / 18 は 12 km", [circ_range, axial_range], [6000.0, 12000.0])
+	ui.ils_range_circ = 1
+	_scene._on_ui_changed()
+	circ_range = 0.0
+	for ap in _scene._ils_all:
+		if ap["kind"] == "circ":
+			circ_range = ap["range"]
+		else:
+			axial_range = ap["range"]
+	_expect("ILS の範囲を 9 km にすると、27 だけ 9 km", [circ_range, axial_range], [9000.0, 12000.0])
+	_expect("リングは、27 は 9 km まで・軸方向は 6 km まで", [ApproachRings.far_m({"kind": "circ", "range": 9000.0}), ApproachRings.far_m({"kind": "axial", "range": 12000.0})], [9000.0, 6000.0])
+	ui.ils_range_circ = 0
 	ui.approach_rings = false
 	ui.relaxed_tail = false
 	ui.relaxed_sink = false
@@ -870,6 +892,58 @@ func _test_autoland() -> void:
 	_run(0.1)
 	_key(KEY_UP, false)
 	_expect("スティック(↑)を押すと、その場で解除される", [_scene._autoland == null, _scene._al_msg.contains("解除")], [true, true])
+	# 27(円周方向)の自動着陸は対象外(2026-11-26。手動で着陸できたため): ILS は出るが、U は断られる
+	var ap27 := _find_ils(all, "27", "ALPHA")
+	_place_on_final(ap27, 4000.0)
+	_run(0.1)
+	_key(KEY_U, true)
+	_key(KEY_U, false)
+	_run(0.1)
+	_expect("27(円周方向)で U を押しても始まらない(手動で、のメッセージ)。ILS の指示器は出る", [_scene._autoland == null, _scene._al_msg.contains("手動で"), _scene.hud.ils_on], [true, true, true])
+	# U の開始条件: 速すぎる(214 kt 超)・機首がコースから 15° を超えてずれている・近すぎる(2000 m 未満)と、始まらない(メッセージが出る)
+	_scene.flight.gear_down = true
+	_place_on_final(ap36, 4000.0)
+	_scene.flight.vel = _scene.flight.vel.normalized() * 130.0
+	_run(0.1)
+	_key(KEY_U, true)
+	_key(KEY_U, false)
+	_run(0.1)
+	_expect("速すぎると(130 m/s)、U は始まらない(速度を落として、のメッセージ)", [_scene._autoland == null, _scene._al_msg.contains("速度を落として")], [true, true])
+	_place_on_final(ap36, 1800.0)
+	_run(0.1)
+	_key(KEY_U, true)
+	_key(KEY_U, false)
+	_run(0.1)
+	_expect("近すぎると(1800 m)、U は始まらない(進入路に乗ってから、のメッセージ)", [_scene._autoland == null, _scene._al_msg.contains("進入路に乗って")], [true, true])
+	_place_on_final(ap36, 4000.0)
+	_scene.flight.basis = _scene.flight.basis.rotated(physics.up_at(_scene.flight.pos), deg_to_rad(25.0))
+	_run(0.1)
+	_key(KEY_U, true)
+	_key(KEY_U, false)
+	_run(0.1)
+	_expect("機首がコースから 25° ずれていると、U は始まらない(機首をコースに、のメッセージ)", [_scene._autoland == null, _scene._al_msg.contains("機首をコース")], [true, true])
+	# 出発の「最終進入」(36F / 18F / 27F): 脚・フラップを出し、進入速度で、パスの上に出る。ILS の指示器が出て、36 / 18 は U で自動着陸が始まる。27 は手動(U は断られる)
+	for pair in [[5, "36", 80.0, true], [6, "18", 80.0, true], [7, "27", 55.0, false]]:
+		ui.start_mode = pair[0]
+		_scene.reset_to_start()
+		_run(0.1)
+		var dv: Dictionary = Airport.ils_deviation(_find_ils(all, pair[1], "ALPHA"), physics.angle_deg_at(_scene.flight.pos), _scene.flight.pos.x, physics.altitude_at(_scene.flight.pos))
+		_expect("最終進入 %s: 脚・フラップを出し、進入速度 %.0f m/s・ILS の指示器が出る" % [pair[1], pair[2]], [_scene.flight.gear_down, _scene.flight.flap_pos > 15.0, absf(_scene.flight.vel.length() - pair[2]) < 3.0, _scene.hud.ils_on], [true, true, true, true])
+		_expect("最終進入 %s: 針がほぼ中央(横 0.1° 以内・縦 0.1° 以内)・接地点の手前 3〜5 km" % pair[1], [absf(float(dv["loc_deg"])) < 0.1, absf(float(dv["gs_deg"])) < 0.1, float(dv["along"]) > 2900.0 and float(dv["along"]) < 5100.0], [true, true, true])
+		_expect("最終進入 %s: 墜落していない" % pair[1], _scene.flight.crashed, false)
+		_key(KEY_U, true)
+		_key(KEY_U, false)
+		_run(0.1)
+		_expect("最終進入 %s: U で自動着陸が始まるのは %s" % [pair[1], pair[3]], _scene._autoland != null, pair[3])
+		if _scene._autoland != null:
+			_run(5.0)
+			var dv5: Dictionary = Airport.ils_deviation(_find_ils(all, pair[1], "ALPHA"), physics.angle_deg_at(_scene.flight.pos), _scene.flight.pos.x, physics.altitude_at(_scene.flight.pos))
+			_expect("最終進入 %s: 5 秒後も、墜落せず、コースに乗っている(横 5 m 以内・パスから縦 0.3° 以内・距離が縮んでいる)" % pair[1], [not _scene.flight.crashed, absf(float(dv5["lateral"])) < 5.0, absf(float(dv5["gs_deg"])) < 0.3, float(dv5["along"]) < float(dv["along"]) - 200.0], [true, true, true, true])
+			_key(KEY_U, true)
+			_key(KEY_U, false)
+	ui.start_mode = 0
+	_scene.reset_to_start()
+	_scene.flight.gear_down = true                                 # 以降の検査は、脚を出して進入する
 	# もう一度 U: 開始 → U で解除
 	_place_on_final(ap36, 4000.0)
 	_run(0.1)

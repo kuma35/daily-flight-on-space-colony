@@ -44,14 +44,18 @@ var target_button := 2
 ## F-16 の遊び方(GameMode の値)。メニューで選ぶ。保存しない(起動のたびに通常飛行。ユーザー指示 2026-11-21。同日に一度保存にしたが、取りやめた)。
 enum GameMode { NORMAL, AIR_RACE, GUNNERY, VERSUS }
 var game_mode := GameMode.NORMAL
-## F-16 の出発(空港 段階 3): 0 = 空中(今までどおり)、1 = 滑走路 36、2 = 18、3 = 27、4 = 09(空港がある陸のとき)。メニューで選ぶ。user://ui.cfg に保存する。
-const START_NAMES := ["", "36", "18", "27", "09"]
+## F-16 の出発(空港 段階 3): 0 = 空中(今までどおり)、1 = 滑走路 36、2 = 18、3 = 27、4 = 09、5〜7 = 最終進入 36F / 18F / 27F(空港がある陸のとき)。メニューで選ぶ。user://ui.cfg に保存する。
+## 5〜7 は「最終進入」(F): 36 / 18 / 27 の進入パス(3°)の上、接地点の手前から、脚・フラップを出し、進入速度で出る(手動の練習・36 / 18 は U の自動着陸)。
+const START_NAMES := ["", "36", "18", "27", "09", "36F", "18F", "27F"]
 var start_mode := 0
 ## 着陸の練習の補助(F-16。メニュー。user://ui.cfg に保存。既定はすべて off = 通常の条件)。
 ## approach_rings = 進入パスの連続リングを出す。relaxed_tail = 尻もちを緩める(約 14° → 約 18.7°)。relaxed_sink = 接地の沈下の上限を 4.5 → 6 m/s に。
 var approach_rings := false
 var relaxed_tail := false
 var relaxed_sink := false
+## 円周方向(27)の ILS の範囲(接地点の手前の距離 m)。メニュー。6 km(既定)か 9 km。9 km を超えると、コロニーの半周(約 9.4 km)を超える。軸方向(36 / 18)は 12 km のまま。
+const ILS_RANGE_CIRC_OPTIONS := [6000.0, 9000.0]
+var ils_range_circ := 0
 ## 自機の外観のフォルダ名(`user://models/<名前>/`。AircraftVisual.create_rigged)。空 = 自作のジェット機。user://ui.cfg に保存する。
 ## JP: 既定は `k_f16`(ユーザー指示 2026-11-20。ui.cfg にこの項目が無いときだけ。メニューで「自作」を選ぶと、空が保存されて空のまま)。
 ## モデルはリポジトリに入れない。**フォルダが無ければ(新しく clone した環境など)、名前が残っていても自作のジェット機に戻る**ので、既定を名前にしても安全。
@@ -95,6 +99,7 @@ func _ready() -> void:
 		approach_rings = bool(file.get_value("ui", "approach_rings", false))
 		relaxed_tail = bool(file.get_value("ui", "relaxed_tail", false))
 		relaxed_sink = bool(file.get_value("ui", "relaxed_sink", false))
+		ils_range_circ = clampi(int(file.get_value("ui", "ils_range_circ", 0)), 0, ILS_RANGE_CIRC_OPTIONS.size() - 1)
 		var av := str(file.get_value("ui", "aircraft_visual", DEFAULT_AIRCRAFT_VISUAL))
 		aircraft_visual = av if AircraftVisual.is_valid_name(av) else ""
 	InputActions.set_airbrake_button(airbrake_button)
@@ -117,6 +122,16 @@ func set_relaxed_tail(value: bool) -> void:
 	relaxed_tail = value
 	_save()
 	changed.emit()
+
+
+func set_ils_range_circ(value: int) -> void:
+	ils_range_circ = clampi(value, 0, ILS_RANGE_CIRC_OPTIONS.size() - 1)
+	_save()
+	changed.emit()
+
+
+func ils_range_circ_m() -> float:
+	return ILS_RANGE_CIRC_OPTIONS[ils_range_circ]
 
 
 func set_relaxed_sink(value: bool) -> void:
@@ -212,6 +227,7 @@ func _save() -> void:
 	file.set_value("ui", "approach_rings", approach_rings)
 	file.set_value("ui", "relaxed_tail", relaxed_tail)
 	file.set_value("ui", "relaxed_sink", relaxed_sink)
+	file.set_value("ui", "ils_range_circ", ils_range_circ)
 	var err := file.save(cfg_path)
 	if err != OK:
 		push_warning("UI 設定を保存できない: %s (%d)" % [cfg_path, err])

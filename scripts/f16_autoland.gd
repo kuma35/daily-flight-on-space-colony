@@ -35,12 +35,17 @@ const K_BANK := 0.05
 ## スロットルの PI(速度の差 m/s → スロットル)と、積分の範囲
 const K_SPEED := 0.02
 const K_SPEED_I := 0.004
-## 接地後: ブレーキを始めるまでの時間(s)・前輪を下ろす操縦桿(押す)・前輪の操向のゲイン
+## 接地後: ブレーキを始めるまでの時間(s)・機首の角度の目標(度。前輪が地面について、主脚と同じ高さ = 約 0°。少し下げて、前輪を押さえる)と、操縦桿のゲイン・前輪の操向のゲイン
+## ブレーキは、速さに応じて段階的に: BRAKE_FULL_BELOW 以下で全量、BRAKE_ZERO_ABOVE 以上でゼロ(高速の全ブレーキは、主脚のブレーキ力で機首が下がり、前輪が底づきして、機首が接地面に触れて墜落した。試験で発見)。
 const BRAKE_DELAY := 1.0
-const NOSE_DOWN_STICK := -0.25
-const NOSE_DOWN_TIME := 3.0
+const BRAKE_ZERO_ABOVE := 60.0
+const BRAKE_FULL_BELOW := 35.0
+const STEER_BRAKE_MIN := 0.3
+const NOSE_PITCH_TARGET := -0.5
+const K_NOSE_PITCH := 0.08
+const NOSE_STICK_MAX := 0.4
 const K_STEER_HDG := 0.06
-const K_STEER_LAT := 0.006
+const K_STEER_LAT := 0.012
 const STOP_SPEED := 1.5
 
 var phase := PHASE_APPROACH
@@ -73,8 +78,8 @@ func reset(initial_throttle: float) -> void:
 
 
 ## 1 ステップ。dev = `Airport.ils_deviation` の結果、course = コースの HUD の方位(度)、heading = 機首の HUD の方位(度)、bank = バンク角(度。右翼下げが正)、
-## vs = 垂直速度(m/s。上昇が正)、speed = 速さ(m/s)、agl = 電波高度(m)、wow = 接地中か、felt_g = 体感の重力(G)。完了したら true。
-func update(dev: Dictionary, course: float, heading: float, bank: float, vs: float, speed: float, agl: float, wow: bool, felt_g: float, dt: float) -> bool:
+## vs = 垂直速度(m/s。上昇が正)、speed = 速さ(m/s)、agl = 電波高度(m)、wow = 接地中か、felt_g = 体感の重力(G)、pitch_deg = 機首の角度(度。上が正)。完了したら true。
+func update(dev: Dictionary, course: float, heading: float, bank: float, vs: float, speed: float, agl: float, wow: bool, felt_g: float, dt: float, pitch_deg: float) -> bool:
 	if phase == PHASE_DONE:
 		return true
 	var along: float = dev["along"]
@@ -93,10 +98,11 @@ func update(dev: Dictionary, course: float, heading: float, bank: float, vs: flo
 		throttle = 0.0
 		airbrake = true                                                                    # 接地後は、エアブレーキ(体感の重力が小さい向きで、浮き上がらない・減速)
 		stick_roll = 0.0
-		stick_pitch = NOSE_DOWN_STICK if _t_rollout < NOSE_DOWN_TIME else 0.0              # 前輪を下ろす(押す)
-		brake = 1.0 if _t_rollout > BRAKE_DELAY else 0.0
+		stick_pitch = clampf(K_NOSE_PITCH * (NOSE_PITCH_TARGET - pitch_deg), -NOSE_STICK_MAX, NOSE_STICK_MAX)   # 機首の角度を保つ(前輪が底づきしない・浮かない)
+		brake = clampf((BRAKE_ZERO_ABOVE - speed) / (BRAKE_ZERO_ABOVE - BRAKE_FULL_BELOW), 0.0, 1.0) if _t_rollout > BRAKE_DELAY else 0.0
 		var herr := wrapf(heading - course, -180.0, 180.0)
 		pedal = clampf(-K_STEER_HDG * herr - K_STEER_LAT * float(dev["lateral"]), -1.0, 1.0)    # コースの上を走る(右へ外れたら左ペダル)
+		brake = maxf(brake, STEER_BRAKE_MIN * absf(pedal))          # 高速でも、差動ブレーキで中心線へ戻れるよう、ペダルに応じた弱いブレーキは入れる(全ブレーキは、機首が下がる)
 		if speed < STOP_SPEED:
 			phase = PHASE_DONE
 			brake = 1.0
