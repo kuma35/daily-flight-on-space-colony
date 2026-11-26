@@ -25,6 +25,32 @@ const MANEUVER_GAIN := 0.5           # 機動のレートの先行入力の係�
 ## 地上モード(接地中。空港 段階 3): スティックを、水平尾翼・エルロンへ直接。ピッチは、滑走中の機首上げ(約 70 m/s で全引き)が強すぎないよう、この割合に。
 const GROUND_PITCH_GAIN := 0.7
 
+## 離陸の滑らかな機首上げ(2026-11-27。user 要望: 離陸速度で、空力で自然に浮く・スティックを押すと地上滑走を続ける。`SPECS/airport.md`)。
+## 地上(接地中。離地して GROUND_LATCH_S(f16_flight.gd。3 s)まで)は、迎角の上限を ALPHA_CAP_GROUND(尻もち 約 12〜14° の手前)・下限を ALPHA_FLOOR_GROUND にし、離地して GROUND_LATCH_S かけて、通常(上限 ALPHA_MAX・下限 ALPHA_MIN)へ移す(脚が下りていて、接地したあとだけ)。
+## r = 「地上の迎角の上限での揚力 ÷ その場の体重」(翼が体重を支えられる度合い。速さ・フラップ・体感の重力で決まる)。
+## 空中の制御則の重み = smoothstep(R_BLEND_LO → R_BLEND_HI)(低い r は、いままでの地上モード = 舵角の直結)。
+## 手放しの基準荷重(体重に対する割合)= smoothstep(R_LIFT_LO → R_LIFT_HI)(r ≈ 1 = 失速速度 + α では、手放しは浮かない・R_LIFT_HI 以上で、自然に浮く)。
+## 地上のスティック: 引き = STICK_LIFT で、基準荷重が体重(1 G)に届く(少しの引きで浮く)。押し = 全量で GROUND_PUSH_G の荷重を減らす(浮かず、水平のまま滑走)。
+const ALPHA_CAP_GROUND := 12.0
+const ALPHA_FLOOR_GROUND := -2.0
+const R_BLEND_LO := 0.3
+const R_BLEND_HI := 0.7
+const R_LIFT_LO := 1.05
+const R_LIFT_HI := 1.6
+## 手放しの基準荷重の最大(体重の何倍か)。1 G ちょうどでは、地面すれすれを浮いたまま滑る(離地しない)ので、少し上(穏やかな上昇)。スティックの引きは、STICK_LIFT で、この荷重が足される。
+const LIFT_REF_MAX := 1.15
+## 離地して(車輪が浮いて)この時間(s)が過ぎたら、手放しで、経路を保つ(基準荷重が 1 G 以上。スロットルを絞っていても、沈まない)。短くすると、スロットルを絞った離陸の中止で、車輪が揚力で浮いた瞬間に、飛び上がる(試験で確認)。
+const AIRBORNE_HOLD_S := 1.0
+## 手放しの基準荷重は、スロットルがアイドル近く(離陸でない = 離陸の中止・着陸後の滑走)のとき 0(自動で浮かない)。THROTTLE_TAKEOFF_LO 以下で 0・THROTTLE_TAKEOFF_HI 以上で全量。スティックを引けば、浮く(パイロットの意思)。
+const THROTTLE_TAKEOFF_LO := 0.2
+const THROTTLE_TAKEOFF_HI := 0.5
+const STICK_LIFT := 0.3
+## 地上(接地中・離地後 GROUND_LATCH_S)の、迎角の指令の変化の速さの上限(度/s)。機首上げが急にならない(離地後、GROUND_LATCH_S かけて、制限を外す)。
+const ALPHA_CMD_RATE_GROUND := 5.0
+## 地上(接地中・離地後 GROUND_LATCH_S)は、ピッチレートのフィードバックを、k_q の何倍か増やす(離陸の機首上げを、急にしない。離地後、GROUND_LATCH_S かけて 0 へ)。
+const K_Q_GROUND_EXTRA := 3.5
+const GROUND_PUSH_G := 4.0
+
 const ROLL_RATE_MAX := 4.0           # rad/s
 const DH_RATE_MAX := 60.0            # 水平尾翼の速度制限(度/s。実機と同程度)
 
@@ -40,6 +66,7 @@ var yaw_washout_tau := 2.0           # s。ヨーレートの washout(高域通�
 
 var r_lp := 0.0                      # ヨーレートの低域通過(washout の基準)
 var integ := 0.0                     # 荷重の誤差の積分(迎角の指令に足す、度)
+var _a_cmd_prev := 0.0                  # 前のステップの迎角の指令(地上の変化率の制限用)
 var engaged := false                 # 起動時に、現在の迎角から滑らかに引き継いだか
 var last := {}                       # 直近の計算結果(HUD やチェックの表示用)
 
@@ -183,8 +210,31 @@ func prepare(f) -> void:
 ## 操縦入力から、機体の操縦入力と水平尾翼のトリムを決める。dt 秒進めるごとに呼ぶ。
 func update(f, stick_pitch: float, stick_roll: float, pedal: float, dt: float) -> void:
 	prepare(f)
-	if f.wow:
-		# 地上モード: 荷重の制御則を切って、スティックを舵面へ直接(離地で wow が false になると、`engaged = false` から、荷重の制御則へ無衝撃で引き継ぐ)。
+	var info: Dictionary = f.evaluate(f.pos, f.vel, f.basis, f.omega)
+	var speed: float = info["speed"]
+	var qbar: float = info["qbar"]
+	var alpha: float = info["alpha"]
+	var beta: float = info["beta"]
+	# --- 地上 → 空中の移行(接地してから離地後 GROUND_LATCH_S まで。脚が下りているとき) ---
+	var gnd := 0.0                                                 # 1 = 接地中。離地後、GROUND_LATCH_S かけて 0 へ
+	if f.ground_latch:
+		gnd = 1.0 - clampf(f.air_time() / f.GROUND_LATCH_S, 0.0, 1.0)
+	var a_hi := lerpf(ALPHA_MAX, ALPHA_CAP_GROUND, gnd)           # 迎角の上限・下限(地上は、尻もちの手前)
+	var a_lo := lerpf(ALPHA_MIN, ALPHA_FLOOR_GROUND, gnd)
+	var n_vec := path_normal(f)
+	var n_hold := hold_load(f, n_vec)
+	var r_lift := 0.0
+	var w_air := 1.0                                               # 空中の制御則の重み(接地中だけ、翼が体重を支えられる度合いで決まる)
+	var s_ref := 1.0                                               # 手放しの基準荷重の割合
+	if gnd > 0.0:
+		r_lift = load_at(f, a_hi, qbar, info["mach"]) / maxf(n_hold, 0.05)
+		s_ref = LIFT_REF_MAX * smoothstep(R_LIFT_LO, R_LIFT_HI, r_lift) * smoothstep(THROTTLE_TAKEOFF_LO, THROTTLE_TAKEOFF_HI, f.throttle)
+		if f.wow:
+			w_air = smoothstep(R_BLEND_LO, R_BLEND_HI, r_lift)
+		elif f.air_time() > AIRBORNE_HOLD_S:                           # 離地して AIRBORNE_HOLD_S たった(確かに飛んでいる)
+			s_ref = maxf(s_ref, 1.0)                                   # 離地した(車輪が浮いた)あとは、手放しで、経路を保つ(体重を支える。沈まない)
+	if f.wow and (w_air < 0.001 or speed < 20.0):
+		# 地上モード(翼がまだ体重を支えられない低速。空中の制御則の重みが 0): 荷重の制御則を切って、スティックを舵面へ直接(離地で wow が false になると、`engaged = false` から、荷重の制御則へ無衝撃で引き継ぐ)。
 		# ペダルは、方向舵と前輪操向(f.yaw をそのまま。前輪の舵角は f16_gear.gd)
 		engaged = false
 		integ = 0.0
@@ -201,11 +251,6 @@ func update(f, stick_pitch: float, stick_roll: float, pedal: float, dt: float) -
 		f.yaw = clampf(pedal - k_yaw_r * (f.omega.z - r_lp), -1.0, 1.0)
 		last = {"ground": true}
 		return
-	var info: Dictionary = f.evaluate(f.pos, f.vel, f.basis, f.omega)
-	var speed: float = info["speed"]
-	var qbar: float = info["qbar"]
-	var alpha: float = info["alpha"]
-	var beta: float = info["beta"]
 	if speed < 20.0:
 		engaged = false                           # 再加速のときに、無衝撃の引き継ぎをやり直す
 		f.pitch = 0.0
@@ -217,16 +262,23 @@ func update(f, stick_pitch: float, stick_roll: float, pedal: float, dt: float) -
 	# JP: 追従させるのは「速度に垂直な鉛直面内の比力」(n 方向)。機体の法線荷重だけ合わせても、迎角が大きいと、
 	# 推力と抗力の軸方向の成分が鉛直成分に入って、経路が保てない。バンクしているときは、揚力が n からその分だけ傾く。
 	var vhat: Vector3 = f.vel.normalized()
-	var n_vec := path_normal(f)
 	var lift_wind: Vector3 = (f.basis.y - vhat * f.basis.y.dot(vhat)).normalized()
 	# バンク補正: 中立で水平旋回の高度を保つには、バンクした分だけ荷重を増やす。60° 以上(補正 2 倍)は頭打ち。
 	# 背面(内積が負)は符号を保つ: 機体の荷重を負にして初めて、揚力が経路の曲がり(n 方向)を支える
 	var bank_dot := lift_wind.dot(n_vec)
 	var bank_c := signf(bank_dot) * clampf(absf(bank_dot), 0.5, 1.0) if bank_dot != 0.0 else 0.5
-	var n_hold := hold_load(f, n_vec)
 	var stick_term := NZ_STICK_BACK * stick_pitch if stick_pitch >= 0.0 else NZ_STICK_FWD * stick_pitch
+	var n_ref := n_hold                                    # 手放しの基準荷重(通常は、経路を保つのに要る荷重)
+	if gnd > 0.0:
+		# 地上(接地中 + 離地後 GROUND_LATCH_S): 手放しの基準荷重は、翼が体重を支えられる度合いに応じて、0 G → 体重(離陸速度を上げると、自然に浮く)。
+		# スティックは、少しの引き(STICK_LIFT)で、基準荷重が体重に届く(失速速度 + α 付近では、少し引くと浮く)。押すと、荷重を減らす(浮かず、水平のまま滑走)。
+		# 離地後は、GROUND_LATCH_S かけて、通常の基準・スティック(8 G / 全量)へ移す(スティックの意味の跳びを無くす)
+		var ref_g := n_hold * s_ref
+		var stick_g := n_hold * LIFT_REF_MAX / STICK_LIFT * stick_pitch if stick_pitch >= 0.0 else GROUND_PUSH_G * stick_pitch
+		n_ref = lerpf(n_hold, ref_g, gnd)
+		stick_term = lerpf(stick_term, stick_g, gnd)
 	# G 制限は絶対値方式: 揚力(機体の荷重)の絶対値に制限する。操縦桿の分は、機体の荷重にそのまま足す
-	var nz_body_cmd := clampf(n_hold / bank_c + stick_term, NZ_MIN, NZ_MAX)
+	var nz_body_cmd := clampf(n_ref / bank_c + stick_term, NZ_MIN, NZ_MAX)
 	var nz_cmd := nz_body_cmd * bank_c
 	var nz: float = measured_load(f, info)
 	var f_world: Vector3 = f.to_world(info["force"], f.basis)
@@ -237,12 +289,15 @@ func update(f, stick_pitch: float, stick_roll: float, pedal: float, dt: float) -
 	var w := clampf((horiz - 0.5) / 0.35, 0.0, 1.0)
 	# n 方向の誤差は、背面(bank_c < 0)では機体の荷重軸と逆向きなので、符号を合わせて機体の荷重の誤差にする
 	var load_err: float = w * (nz_cmd - n_meas) * signf(bank_c) + (1.0 - w) * (nz_body_cmd - nz)
-	var a_load := clampf(alpha_for_load(f, nz_body_cmd, qbar, info["mach"]), ALPHA_MIN, ALPHA_MAX)
+	var a_load := clampf(alpha_for_load(f, nz_body_cmd, qbar, info["mach"]), a_lo, a_hi)
 	if not engaged:
 		# JP: 起動の瞬間に迎角の指令が飛ばないよう、現在の迎角を基準に、積分値を初期化する(無衝撃の引き継ぎ)
 		integ = clampf(alpha - a_load, -10.0, 10.0)
+		_a_cmd_prev = alpha
 		r_lp = f.omega.z                              # washout も無衝撃に(旋回中の再開でダンパーが定常の r を打ち消さない)
 		engaged = true
+	elif f.wow and w_air < 1.0:
+		integ = clampf(alpha - a_load, -10.0, 10.0)   # 接地中で、空中の制御則の重みが 1 未満の間は、積分を現在の迎角に追従させる(重みが増えても、迎角の指令が跳ばない)
 	# 荷重の誤差の積分は、迎角の指令に足す(1G の誤差 ≒ 数度の迎角)。迎角の制限に達しているときは止める
 	# 荷重の制限は、表からの逆算でなく実測の荷重で掛ける(表と実機の応答の差を、積分が埋められるように)。
 	# 制限を超えたら、積分を戻す向きの誤差にする。積分が迎角の指令に足されても、9G・−3G を大きく超えない
@@ -250,8 +305,12 @@ func update(f, stick_pitch: float, stick_roll: float, pedal: float, dt: float) -
 		load_err = minf(load_err, 4.0 * (NZ_MAX - nz))     # 超えたら強く戻す(積分の遅れによる行き過ぎを抑える)
 	elif nz < NZ_MIN:
 		load_err = maxf(load_err, 4.0 * (NZ_MIN - nz))
-	var a_cmd := clampf(a_load + integ, ALPHA_MIN, ALPHA_MAX)
-	var at_limit := (a_cmd >= ALPHA_MAX - 0.01 and load_err > 0.0) or (a_cmd <= ALPHA_MIN + 0.01 and load_err < 0.0)
+	var a_cmd := clampf(a_load + integ, a_lo, a_hi)
+	if gnd > 0.0:
+		var step_a: float = lerpf(1.0e4, ALPHA_CMD_RATE_GROUND, gnd) * dt
+		a_cmd = clampf(a_cmd, _a_cmd_prev - step_a, _a_cmd_prev + step_a)
+	_a_cmd_prev = a_cmd
+	var at_limit := (a_cmd >= a_hi - 0.01 and load_err > 0.0) or (a_cmd <= a_lo + 0.01 and load_err < 0.0)
 	if not at_limit:
 		integ = clampf(integ + k_i * load_err * dt, -10.0, 10.0)
 	var dh_ff := _interp_cfg(_dh_table, _dh_table_flap, a_cmd, f)
@@ -265,9 +324,12 @@ func update(f, stick_pitch: float, stick_roll: float, pedal: float, dt: float) -
 	#   レートが過大になり、迎角の上限 25° を最大 6° 超えた(背面の全引き)。実際の荷重から出せば、定常では指令の荷重のときと一致し、
 	#   過渡では迎角の変化(α̇ = q − 経路のレート)を抑える向きに効く。
 	var s_extra: Vector3 = lift_wind * (nz * G0) - n_vec * (n_hold * G0)
-	var maneuver_rate: Vector3 = vhat.cross(s_extra) * (MANEUVER_GAIN / speed)
+	var maneuver_rate: Vector3 = vhat.cross(s_extra) * (MANEUVER_GAIN / speed) * (1.0 - gnd)       # 接地中は、車輪が荷重を受けるので、機動のレートは無い(離地後 GROUND_LATCH_S かけて通常へ)
 	var q_ref: float = (local_rate(f) + maneuver_rate).dot(f.basis.x)
-	var dh := dh_ff + k_alpha * (alpha - a_cmd) + k_q * rad_to_deg(f.omega.y - q_ref)
+	var dh := dh_ff + k_alpha * (alpha - a_cmd) + k_q * (1.0 + K_Q_GROUND_EXTRA * gnd) * rad_to_deg(f.omega.y - q_ref)
+	if f.wow and w_air < 1.0:
+		# 接地中で、翼が体重を支えきれない速さ: 地上モード(舵角の直結)と空中の制御則を、重みで混ぜる
+		dh = lerpf(-f.DH_MAX * clampf(stick_pitch, -1.0, 1.0) * GROUND_PITCH_GAIN, dh, w_air)
 	# 水平尾翼の速度制限(起動の瞬間などに、舵が飛ばないように)
 	var step_max := DH_RATE_MAX * dt
 	f.pitch = 0.0
@@ -281,4 +343,4 @@ func update(f, stick_pitch: float, stick_roll: float, pedal: float, dt: float) -
 	r_lp += (f.omega.z - r_lp) * clampf(dt / yaw_washout_tau, 0.0, 1.0)
 	f.yaw = clampf(pedal - k_yaw_r * (f.omega.z - r_lp) - k_yaw_b * beta, -1.0, 1.0)
 
-	last = {"q_ref": rad_to_deg(q_ref), "n_hold": n_hold, "nz_cmd": nz_cmd, "nz": nz, "n_meas": n_meas, "load_err": load_err, "nz_body_cmd": nz_body_cmd, "alpha_cmd": a_cmd, "dh": f.pitch_trim_dh, "integ": integ}
+	last = {"q_ref": rad_to_deg(q_ref), "n_hold": n_hold, "nz_cmd": nz_cmd, "nz": nz, "n_meas": n_meas, "load_err": load_err, "nz_body_cmd": nz_body_cmd, "alpha_cmd": a_cmd, "dh": f.pitch_trim_dh, "integ": integ, "r_lift": r_lift, "s_ref": s_ref, "w_air": w_air}

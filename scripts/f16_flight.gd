@@ -100,6 +100,10 @@ const WOW_HOLD_S := 0.3
 ## 主脚の沈み(m。接地していなければ 0)。外観の脚を、車輪の位置に合わせるのに使う(`f16_scene.gd`)。
 var wheel_depth := 0.0
 var _air_time := 0.0                 # 主脚が接地していない時間(s)
+## 接地してから、離地後 GROUND_LATCH_S(3 s)までの間 true(脚を上げても続く)。制御則(f16_fcs.gd)が、地上モードから空中の制御則へ、迎角の上限・スティックの意味を滑らかに移すのに使う(移行の長さも、これ)。
+## 脚を出しただけ(接地していない)・進入では false(進入の操縦感を変えない)。
+var ground_latch := false
+const GROUND_LATCH_S := 3.0
 var _in_contact := false             # 前のステップで、いずれかの主脚が接地していたか
 var _gear_was_down := false          # 前のステップで脚が出ていたか(出した最初のステップの判定)
 var _airborne_sink := 0.0            # 最後に空中だったステップの、車輪の沈下速度の最大
@@ -377,8 +381,13 @@ func _update_contact(dt: float) -> void:
 	if not gear_down:
 		wow = false
 		_in_contact = false
-		_air_time = 0.0
 		_gear_was_down = false
+		if ground_latch:                                       # 離地の直後に脚を上げても、地上 → 空中の移行(GROUND_LATCH_S)は続ける(制御則の跳びを避ける)
+			_air_time += dt
+			if _air_time > GROUND_LATCH_S:
+				ground_latch = false
+		else:
+			_air_time = 0.0
 		return
 	var first_step := not _gear_was_down
 	if first_step:                                             # 脚を出した最初のステップ: 接地していない状態から始める(出した時点で、もう接地していても、ハードランディングの判定をする)
@@ -391,6 +400,8 @@ func _update_contact(dt: float) -> void:
 		_in_contact = false
 		_air_time += dt
 		_airborne_sink = Gear.max_sink(self)
+		if _air_time > GROUND_LATCH_S:                         # 離地して 10 m を超えても、移行(GROUND_LATCH_S)は続ける
+			ground_latch = false
 		return
 	var g := Gear.forces(self, pos, vel, basis, omega)
 	var main_any: bool = g["main_contact"] > 0
@@ -401,12 +412,20 @@ func _update_contact(dt: float) -> void:
 	if main_any:
 		wow = true
 		_air_time = 0.0
+		ground_latch = true
 	else:
 		_air_time += dt
 		if _air_time > WOW_HOLD_S:
 			wow = false
+		if _air_time > GROUND_LATCH_S:
+			ground_latch = false
 		_airborne_sink = Gear.max_sink(self)
 	_in_contact = main_any and not first_step
+
+
+## 主脚が接地していない時間(s)。
+func air_time() -> float:
+	return _air_time
 
 
 ## 飛行状態(HUD などに渡す値)。
