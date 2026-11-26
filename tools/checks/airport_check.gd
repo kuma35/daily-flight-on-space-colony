@@ -21,6 +21,7 @@ func _initialize() -> void:
 	_check_mapping()
 	_check_layout()
 	_check_names()
+	_check_taxi()
 	_check_site()
 	_check_thin()
 	_check_geometry()
@@ -107,7 +108,7 @@ func _check_layout() -> void:
 			continue
 		var cs0: float = AirportScript.CROSS_S - hw
 		var cs1: float = AirportScript.CROSS_S + hw
-		if r["color"] == AirportScript.COLOR_YELLOW and float(r["t1"]) - float(r["t0"]) < 1.0 and float(r["s1"]) > cs0 and float(r["s0"]) < cs1:
+		if r["color"] == AirportScript.COLOR_YELLOW and float(r["t1"]) - float(r["t0"]) < 1.0 and absf(float(r["t0"])) < 1250.0 and float(r["s1"]) > cs0 and float(r["s0"]) < cs1:
 			marks_clean = false                         # 平行誘導路の黄線(細長く t が細い)が、円周方向の滑走路を横切る
 		if r["color"] == AirportScript.COLOR_WHITE and float(r["s1"]) > cs0 and float(r["s0"]) < cs1 and float(r["t1"]) > -hw and float(r["t0"]) < hw:
 			marks_clean = false                         # 交差部の四角の上に、白い標示
@@ -119,6 +120,62 @@ func _check_layout() -> void:
 		if not ar.contains(w.x, w.y):
 			reversed_ok = false
 	_expect("反転: 建物の中心が、敷地の中", reversed_ok, true)
+
+
+func _check_taxi() -> void:
+	print("\n[誘導路網(端への回り込み・高速離脱誘導路・円周方向)]")
+	for rev in [false, true]:
+		var a = _make(2, 0.0, 6000.0, rev)
+		var label := "反転" if rev else "通常"
+		var kind := func(s: float, t: float) -> String:
+			var w: Vector2 = a.to_world(s, t)
+			return str(a.surface_at(w.x, w.y)["kind"])
+		_expect("%s: 軸方向の滑走路の両端の外(転回パッド)が舗装" % label, [kind.call(1530.0, 0.0), kind.call(-1530.0, 0.0)], ["paved", "paved"])
+		_expect("%s: 端の連絡路が舗装(平行誘導路の端から、滑走路の端へ回り込める)" % label, [kind.call(1550.0, 100.0), kind.call(-1550.0, 100.0)], ["paved", "paved"])
+		_expect("%s: 平行誘導路は、滑走路の端の外まで続く(±1560 m)" % label, [kind.call(1555.0, 180.0), kind.call(-1555.0, 180.0)], ["paved", "paved"])
+		_expect("%s: 円周方向の滑走路の両端の外(転回パッド)・端の連絡路・平行誘導路が舗装" % label, [kind.call(-800.0, 1280.0), kind.call(-800.0, -1280.0), kind.call(-710.0, 1298.0), kind.call(-710.0, -1298.0), kind.call(-620.0, 1000.0), kind.call(-620.0, -1000.0)], ["paved", "paved", "paved", "paved", "paved", "paved"])
+		_expect("%s: 円周方向の平行誘導路が、エプロン側(+s)にある(滑走路の反対側 −s は、舗装でない)" % label, kind.call(-980.0, 1000.0) != "paved", true)
+		# 高速離脱誘導路: 始点が滑走路の中心線、終点が平行誘導路の中心線。曲線の上が舗装
+		var paved_paths := 0
+		var ok_ends := true
+		var ok_surface := true
+		for pa in a.paths():
+			if not pa["paved"]:
+				continue
+			paved_paths += 1
+			var pts: PackedVector2Array = pa["pts"]
+			var first: Vector2 = pts[0]
+			var last: Vector2 = pts[pts.size() - 1]
+			var on_axial: bool = absf(first.y) < 0.01 and absf(last.y - 180.0) < 0.01          # 軸方向: 滑走路(t = 0)から、平行誘導路(t = 180)へ
+			var on_circ: bool = absf(first.x - (-800.0)) < 0.01 and absf(last.x - (-620.0)) < 0.01   # 円周方向: s = −800 から s = −620 へ
+			if not (on_axial or on_circ):
+				ok_ends = false
+			for q in pts:
+				var w: Vector2 = a.to_world(q.x, q.y)
+				if a.surface_at(w.x, w.y)["kind"] != "paved":
+					ok_surface = false
+		_expect("%s: 高速離脱誘導路は 4 本(軸方向の 2 方向 + 円周方向の 2 方向)" % label, paved_paths, 4)
+		_expect("%s: 高速離脱誘導路の始点は滑走路の中心線、終点は平行誘導路の中心線" % label, ok_ends, true)
+		_expect("%s: 高速離脱誘導路の上は舗装" % label, ok_surface, true)
+		# 着陸して端まで行かなくても、エプロン(s ±500)へ向かえる: 軸方向の離脱の終点が、エプロンの範囲(±500 m)の中
+		var reach := true
+		for pa in a.paths():
+			if pa["paved"] and absf((pa["pts"] as PackedVector2Array)[0].y) < 0.01:
+				var e: Vector2 = (pa["pts"] as PackedVector2Array)[(pa["pts"] as PackedVector2Array).size() - 1]
+				reach = reach and absf(e.x) <= 500.0
+		_expect("%s: 軸方向の高速離脱誘導路の終点が、エプロンの範囲(±500 m)の中" % label, reach, true)
+		# 敷地(十字の帯)の中に、誘導路網が収まる
+		var inside := true
+		for rc in a.rects():
+			if rc["color"] in [AirportScript.COLOR_TAXIWAY, AirportScript.COLOR_YELLOW, AirportScript.COLOR_RUNWAY, AirportScript.COLOR_APRON]:
+				for st in [Vector2(rc["s0"], rc["t0"]), Vector2(rc["s1"], rc["t1"])]:
+					if not a.contains(a.to_world(st.x, st.y).x, a.to_world(st.x, st.y).y):
+						inside = false
+		for pa in a.paths():
+			for q in (pa["pts"] as PackedVector2Array):
+				if not a.contains(a.to_world(q.x, q.y).x, a.to_world(q.x, q.y).y):
+					inside = false
+		_expect("%s: 舗装・誘導路・標示がすべて敷地の中(芝の外にはみ出さない)" % label, inside, true)
 
 
 func _check_names() -> void:

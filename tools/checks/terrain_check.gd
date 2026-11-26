@@ -152,9 +152,17 @@ func _test_flight(field) -> void:
 	var inside = build.call(angle, axial, 140.0, field)                # 地面(150 m)の 10 m 下
 	inside.step(1.0 / 60.0)
 	_expect("地形の中(地面の 10 m 下)は、墜落する(理由 ground)", inside.crashed and inside.crash_reason == "ground", true)
-	var grazing = build.call(angle, axial, 150.5, field)               # 地面の 0.5 m 上: GROUND_MARGIN = 0 なので、触れるまでは墜落しない
+	var grazing = build.call(angle, axial, 150.5, field)               # 地面の 0.5 m 上: GROUND_MARGIN = 0 なので、触れるまでは墜落しない(脚が上がっているとき = 重心が触れたら墜落)
 	grazing.step(1.0 / 60.0)
 	_expect("地面の 0.5 m 上は、墜落しない(GROUND_MARGIN 0 m。尾根すれすれを飛べる)", grazing.crashed, false)
+	# 脚を出しているときだけ、機体の硬い点(腹は重心の 0.95 m 下。空港 段階 3)が触れたら墜落する
+	var belly = build.call(angle, axial, 150.0 + 0.95 - 0.2, field)    # 腹が地面の 0.2 m 下: 墜落する(重心はまだ地面の 0.75 m 上)
+	belly.gear_down = true
+	belly.step(1.0 / 60.0)
+	_expect("脚を出していると、腹が地面に触れた時点で墜落する(重心はまだ地面の上。理由 ground)", belly.crashed and belly.crash_reason == "ground", true)
+	var belly_up = build.call(angle, axial, 150.0 + 0.95 - 0.2, field)  # 脚が上がっていれば、同じ高さでも墜落しない(アクション寄りの判定。重心が触れるまで)
+	belly_up.step(1.0 / 60.0)
+	_expect("脚が上がっていれば、腹が地面の下でも、重心が上なら墜落しない(従来どおり)", belly_up.crashed, false)
 	var touching = build.call(angle, axial, 149.5, field)              # 地面の 0.5 m 下: 触れた → 墜落
 	touching.step(1.0 / 60.0)
 	_expect("地面の 0.5 m 下は、墜落する(GROUND_MARGIN 0 m)", touching.crashed, true)

@@ -177,6 +177,7 @@ body{margin:0;font:14px/1.4 sans-serif;display:flex;flex-direction:column;height
 <div id="side"><div id="verdict"></div><hr><div id="form"></div><hr>
  <small>操作: 地図をクリックすると、空港の中心がそこへ動く。中心のマーカーはドラッグで動かす。数値でも直せる。<br>
  赤 = 地面が高い、青 = 湖・川、橙の帯 = 端の山。空港の敷地(緑の枠。軸方向の帯 3200 × 430 m と、円周方向の帯 200 × 2700 m の十字)が、これらにかかる・セクタの縁(0.5°)・軸方向の端(600 m)に近いと、置けない(保存できない)。<br>
+ 緑の点線 = 進入路(ILS の 36・18・27。3° の降下。端から、軸方向 12 km・円周方向 6 km まで。隣の陸の地形は見ない)。橙の実線と赤い印 = 地形が進入路に近い所の警告(必須ではない。保存はできる。コンバットピッチなどで進入できる)。<br>
  白 = 滑走路(軸方向 3000 m と、円周方向 2500 m の十字)、灰 = 誘導路、薄い灰 = エプロン、黒 = 格納庫・管制塔。エプロン・格納庫は、「180° 回す」で反対側へ。<br>
  滑走路の番号は、ゲームの HUD の方位に合わせる(+x 向き = 36、−x 向き = 18、スピンワード向き = 09、アンチスピンワード向き = 27)。円周方向は、アンチスピンワード(27)が離陸に有利(軽くなる)。<br>
  地図の横 = 軸方向(右が +x)、縦 = 角度(下がスピンワード側)。</small></div></div>
@@ -185,7 +186,7 @@ body{margin:0;font:14px/1.4 sans-serif;display:flex;flex-direction:column;height
 <script>
 /*DATA*/
 const ARC = 3000 * Math.PI / 180, HALF_AX = 15000, HALF_AN = 30, END_CLEAR = 600, SECTOR_CLEAR = 0.5, MAX_GROUND = 0.1, STEP = 10;
-const RWY_AX = 3000, RWY_CIRC = 2500, CROSS_S = -800, RWY_W = 45, END_MARGIN = 100, ARM_AX_T0 = -100, ARM_AX_T1 = 330, ARM_CIRC_HALF_S = 100, TOWER_S = -560, TOWER_T = 215, CHECK_MARGIN = 30, TW_W = 23, TW_OFF = 180, APRON_DEPTH = 58.5;
+const RWY_AX = 3000, RWY_CIRC = 2500, CROSS_S = -800, RWY_W = 45, END_MARGIN = 100, ARM_AX_T0 = -100, ARM_AX_T1 = 330, ARM_CIRC_S_LO = 100, ARM_CIRC_S_HI = 260, TAXI_END_EXT = 60, EXIT_START = 450, EXIT_LENGTH = 330, CIRC_TW_OFF = 180, TOWER_S = -560, TOWER_T = 215, CHECK_MARGIN = 30, ILS_TD = 300, ILS_GLIDE = 3, ILS_RANGE_AX = 12000, ILS_RANGE_CI = 6000, APPROACH_CLEAR = 30, TW_W = 23, TW_OFF = 180, APRON_DEPTH = 58.5;
 const D = window.DATA;
 let A = D.airport ? Object.assign({}, D.airport) : {version: 2, angle_deg: 0, axial_m: 0, reverse: false};
 let placed = !!D.airport;
@@ -207,7 +208,7 @@ const fromLL = ll => ({axial: ll.lng, angle: -ll.lat / ARC});
 function halfS() { return RWY_AX / 2 + END_MARGIN; }
 // 敷地(十字): 軸方向の帯と、円周方向の帯(airport.gd の arms と同じ)
 function arms() { const hs = halfS(), ht = RWY_CIRC / 2 + END_MARGIN;
-  return [{s0: -hs, s1: hs, t0: ARM_AX_T0, t1: ARM_AX_T1}, {s0: CROSS_S - ARM_CIRC_HALF_S, s1: CROSS_S + ARM_CIRC_HALF_S, t0: -ht, t1: ht}]; }
+  return [{s0: -hs, s1: hs, t0: ARM_AX_T0, t1: ARM_AX_T1}, {s0: CROSS_S - ARM_CIRC_S_LO, s1: CROSS_S + ARM_CIRC_S_HI, t0: -ht, t1: ht}]; }
 // 置けるか(airport.gd の check_site と同じ規則)。置ければ ""、置けなければ理由
 function check() {
   const lim = HALF_AX - END_CLEAR;
@@ -224,6 +225,19 @@ function check() {
     } } }
   return "";
 }
+// 進入路(ILS の 36・18・27。必須にしない = 色と警告だけ。保存はできる)。滑走路の進入側の端から外へ、グライドパス(3°。接地点は端から 300 m 内側)より、地形が 30 m 以上低いか
+function groundAt(axial, angle) { if (Math.abs(angle) > HALF_AN || Math.abs(axial) > HALF_AX) return 0; return GH[cellAt(axial, angle)] / 10; }
+function approaches() {
+  const half = RWY_AX / 2, hc = RWY_CIRC / 2, out = [];
+  const nameAx = A.reverse ? ["36", "18"] : ["18", "36"], nameCi = A.reverse ? ["09", "27"] : ["27", "09"];
+  for (const sg of [-1, 1]) out.push({name: nameAx[sg > 0 ? 1 : 0], range: ILS_RANGE_AX, at: d => toWorld(-sg * (half + d), 0)});
+  const tau = A.reverse ? 1 : -1;
+  out.push({name: nameCi[tau > 0 ? 1 : 0], range: ILS_RANGE_CI, at: d => toWorld(CROSS_S, -tau * (hc + d))});
+  return out.map(ap => { const pts = [], bad = []; let worst = null;
+    for (let d = 100; d <= ap.range; d += 100) { const w = ap.at(d), gh = groundAt(w.axial, w.angle), hp = (d + ILS_TD) * Math.tan(rad(ILS_GLIDE));
+      pts.push(toLL(w.axial, w.angle)); if (gh > 5 && gh > hp - APPROACH_CLEAR) { bad.push(d); if (!worst || gh - hp > worst.gh - worst.hp) worst = {d, gh, hp}; } }
+    return {name: ap.name, pts, bad, worst}; });
+}
 const map = L.map("map", {crs: L.CRS.Simple, minZoom: -6, maxZoom: 4, zoomSnap: 0.25, attributionControl: false});
 const b = [[HALF_AN * ARC, -HALF_AX], [-HALF_AN * ARC, HALF_AX]];
 if (D.photo) L.imageOverlay(D.photo, b).addTo(map);
@@ -239,6 +253,20 @@ function rectPoly(s0, s1, t0, t1, n) {          // 局所座標の長方形の�
   e(s0, s1, s => [s, t0]); e(t0, t1, t => [s1, t]); e(s1, s0, s => [s, t1]); e(t1, t0, t => [s0, t]);
   return pts.map(p => { const w = toWorld(p[0], p[1]); return toLL(w.axial, w.angle); });
 }
+// 誘導路網(airport.gd の _taxi_system・_build_paths と同じ形。ページの絵だけ)。alongT = 円周方向(t の向きに延びる)
+function lm(alongT, center, a0, a1, c0, c1) { return alongT ? [center + c0, center + c1, a0, a1] : [a0, a1, center + c0, center + c1]; }
+function taxiSystem(alongT, center, halfLen, off, withCenter) {
+  const tw = TW_W / 2, hw = RWY_W / 2, ext = halfLen + TAXI_END_EXT, conn = ext - tw, st = {color: "#888", fillColor: "#999"};
+  const rc = (a0, a1, c0, c1) => { const r = lm(alongT, center, a0, a1, c0, c1); addRect(r[0], r[1], r[2], r[3], st); };
+  rc(-ext, ext, off - tw, off + tw);
+  for (const e of [-1, 1]) { rc(Math.min(e * halfLen, e * ext), Math.max(e * halfLen, e * ext), -hw, hw); rc(e * conn - tw, e * conn + tw, -hw, off + tw); }
+  if (withCenter) rc(-tw, tw, hw, off - tw);
+  for (const sg of [-1, 1]) { const a0 = -sg * EXIT_START, a3 = a0 + sg * EXIT_LENGTH, k = EXIT_LENGTH / 2, pts = [];
+    for (let i = 0; i <= 16; i++) { const u = i / 16, b0 = (1 - u) ** 3, b1 = 3 * u * (1 - u) ** 2, b2 = 3 * u * u * (1 - u), b3 = u ** 3;
+      const a = a0 * b0 + (a0 + sg * k) * b1 + (a3 - sg * k) * b2 + a3 * b3, c = off * (b2 + b3);
+      const sT = alongT ? [center + c, a] : [a, center + c], w = toWorld(sT[0], sT[1]); pts.push(toLL(w.axial, w.angle)); }
+    L.polyline(pts, {color: "#999", weight: 3, interactive: false}).addTo(layer); }
+}
 function addRect(s0, s1, t0, t1, style) { L.polygon(rectPoly(s0, s1, t0, t1), Object.assign({weight: 1, fillOpacity: 0.85, interactive: false}, style)).addTo(layer); }
 let marker = null;
 function draw() {
@@ -248,8 +276,8 @@ function draw() {
   for (const a of arms()) addRect(a.s0, a.s1, a.t0, a.t1, {color: why ? "#e22" : "#2c2", fillColor: "#2c2", fillOpacity: 0.15, weight: 3});         // 敷地(十字の 2 本の帯)
   addRect(-half, half, -hw, hw, {color: "#fff", fillColor: "#fff"});                           // 軸方向の滑走路
   addRect(CROSS_S - hw, CROSS_S + hw, -hc, hc, {color: "#fff", fillColor: "#fff"});            // 円周方向の滑走路(十字に交差)
-  addRect(-half, half, TW_OFF - tw, TW_OFF + tw, {color: "#888", fillColor: "#999"});
-  for (const sc of [-half + 100, 0, half - 100]) addRect(sc - tw, sc + tw, hw, TW_OFF - tw, {color: "#888", fillColor: "#999"});
+  taxiSystem(false, 0, half, TW_OFF, true);                                                   // 軸方向の誘導路網(平行・端の連絡路・転回パッド・高速離脱誘導路)
+  taxiSystem(true, CROSS_S, hc, CIRC_TW_OFF, false);                                           // 円周方向の誘導路網
   addRect(-500, 500, TW_OFF + tw, TW_OFF + tw + APRON_DEPTH, {color: "#aaa", fillColor: "#ccc"});
   const farT = TW_OFF + tw + APRON_DEPTH;
   for (const sc of [-300, -100, 100, 300]) addRect(sc - 40, sc + 40, farT, farT + 40, {color: "#222", fillColor: "#333"});
@@ -261,6 +289,8 @@ function draw() {
     L.marker(toLL(w.axial, w.angle), {icon: L.divIcon({className: "", html: '<div class="rw">' + nameOf([n0, n1], neg) + '</div>', iconSize: [24, 14], iconAnchor: [12, 7]}), interactive: false}).addTo(layer); });
   marker = L.marker(toLL(A.axial_m, A.angle_deg), {draggable: true, icon: L.divIcon({className: "", html: '<div style="width:16px;height:16px;border-radius:50%;background:#fc3;border:2px solid #000"></div>', iconSize: [16, 16], iconAnchor: [8, 8]})}).addTo(layer);
   marker.on("dragend", e => { const p = fromLL(e.target.getLatLng()); A.axial_m = Math.round(p.axial * 10) / 10; A.angle_deg = Math.round(p.angle * 10000) / 10000; draw(); });
+  for (const ap of approaches()) { L.polyline(ap.pts, {color: ap.worst ? "#f60" : "#4f4", weight: 3, dashArray: ap.worst ? null : "6 6", interactive: false}).addTo(layer);
+    if (ap.worst) { const w = ap.pts[Math.round(ap.worst.d / 100) - 1]; L.circleMarker(w, {radius: 6, color: "#f00", fillColor: "#f60", fillOpacity: 0.9, interactive: false}).addTo(layer); } }
   renderForm(); renderVerdict();
 }
 function renderVerdict() {
@@ -268,6 +298,7 @@ function renderVerdict() {
   if (!placed) { v.innerHTML = '<span class="ng">空港は置いていない</span>(地図をクリックで置く)'; return; }
   const why = check();
   v.innerHTML = why ? '<span class="ng">置けない: ' + why + '</span>' : '<span class="ok">置ける</span>';
+  for (const ap of approaches()) v.innerHTML += '<div style="color:' + (ap.worst ? "#c50" : "#080") + '">進入 ' + ap.name + ': ' + (ap.worst ? '地形が進入路に近い(距離 ' + (ap.worst.d / 1000).toFixed(1) + ' km。地形 ' + Math.round(ap.worst.gh) + ' m、進入路 ' + Math.round(ap.worst.hp) + ' m。警告だけ。保存はできる)' : 'OK(ILS の範囲 = 軸方向 12 km・円周方向 6 km まで、進入路の下 30 m 以上。5 m 以下の平らな地面は除く)') + '</div>';
 }
 function field(label, key, step) {
   const lab = document.createElement("label"); lab.textContent = label + " ";
@@ -355,9 +386,10 @@ def self_test():
     gd = open(os.path.join(HERE, "..", "..", "scripts", "airport.gd"), encoding="utf-8").read()
     js = PAGE
     pairs = {"RUNWAY_LENGTH_AXIAL": "RWY_AX", "RUNWAY_LENGTH_CIRC": "RWY_CIRC", "CROSS_S": "CROSS_S", "RUNWAY_WIDTH": "RWY_W", "END_MARGIN": "END_MARGIN",
-             "ARM_AXIAL_T0": "ARM_AX_T0", "ARM_AXIAL_T1": "ARM_AX_T1", "ARM_CIRC_HALF_S": "ARM_CIRC_HALF_S", "TAXIWAY_WIDTH": "TW_W", "TAXIWAY_OFFSET": "TW_OFF",
+             "ARM_AXIAL_T0": "ARM_AX_T0", "ARM_AXIAL_T1": "ARM_AX_T1", "ARM_CIRC_S_LO": "ARM_CIRC_S_LO", "ARM_CIRC_S_HI": "ARM_CIRC_S_HI", "TAXI_END_EXT": "TAXI_END_EXT", "EXIT_START": "EXIT_START", "EXIT_LENGTH": "EXIT_LENGTH", "CIRC_TAXIWAY_OFFSET": "CIRC_TW_OFF", "TAXIWAY_WIDTH": "TW_W", "TAXIWAY_OFFSET": "TW_OFF",
              "APRON_DEPTH": "APRON_DEPTH", "END_CLEARANCE": "END_CLEAR", "SECTOR_CLEARANCE_DEG": "SECTOR_CLEAR", "MAX_GROUND": "MAX_GROUND",
-             "SAMPLE_STEP": "STEP", "CHECK_MARGIN": "CHECK_MARGIN", "TOWER_S": "TOWER_S", "TOWER_T": "TOWER_T"}
+             "SAMPLE_STEP": "STEP", "CHECK_MARGIN": "CHECK_MARGIN", "TOWER_S": "TOWER_S", "TOWER_T": "TOWER_T",
+             "ILS_TOUCHDOWN": "ILS_TD", "ILS_GLIDE_DEG": "ILS_GLIDE", "ILS_RANGE_AXIAL": "ILS_RANGE_AX", "ILS_RANGE_CIRC": "ILS_RANGE_CI"}
     bad = []
     for g, j in pairs.items():
         mg = re.search(r"^const %s := (-?[0-9.]+)" % g, gd, re.M)

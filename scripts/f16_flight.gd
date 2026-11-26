@@ -11,6 +11,7 @@ extends RefCounted
 ## 角速度 (p, q, r) は回転座標系(コロニー)に対する値で、機体軸の成分。
 
 const Aero = preload("res://scripts/f16_aero.gd")
+const Gear = preload("res://scripts/f16_gear.gd")
 const Collision = preload("res://scripts/colony_collision.gd")
 
 ## 質量・慣性(NASA TP-1538 の Table I。重量 20,500 lb)
@@ -39,6 +40,8 @@ const MIL_THROTTLE := 0.77           # スロットルのこの位置が軍用�
 const DH_MAX := 25.0
 const DA_MAX := 21.5
 const DR_MAX := 30.0
+## 接地中の方向舵の効き(割合)。ペダルは前輪の操向に使うので、方向舵は弱める(全舵の方向舵で横すべりが付くと、翼が傾く。user の報告 2026-11-26)。
+const RUDDER_GROUND_GAIN := 0.25
 ## エアブレーキが ON のときに足す抗力係数(基準面積 WING_AREA あたり)。開度は固定。大雑把な値で、150 m/s のとき約 0.75 G の減速。
 const AIRBRAKE_CD := 0.25
 ## 脚(主脚・前脚・扉)を出したときに足す抗力係数(基準面積 WING_AREA あたり)。出典なしの近似(AIRCRAFT.md「脚・フラップの近似」。戦闘機の脚の抗力 ΔCD ≈ 0.015〜0.025 の中ほど)。
@@ -66,6 +69,9 @@ var basis := Basis.IDENTITY          # Godot の局所軸: x = 右、y = 上、z
 var omega := Vector3.ZERO            # (p, q, r) 機体軸
 var thrust := 0.0
 var crashed := false
+var crash_detail := ""              # 墜落の詳しい理由(HUD 用): 触れた硬い点の名前("tail"・"wing_l" など。reason が "ground" のとき)。無ければ ""
+var relaxed_tail := false           # 尻もちを緩める(練習用。メニュー。f16_gear.gd の TAIL_Z_RELAXED)
+var hard_landing_sink := 4.5        # ハードランディングの沈下速度の上限(m/s)。メニューで緩める(f16_gear.gd の HARD_LANDING_SINK_RELAXED)
 var crash_reason := ""              # 墜落の理由: "ground"(地面)、"end_wall"(円筒の端の壁)、"building"(建物)
 var terrain = null                  # TerrainField(地形の高さの表)。無ければ(null)、地面は平らな床。場面が、ColonyShell のものをセットする
 var colliders := PackedFloat32Array()   # 建物の判定のデータ(colony_collision.gd)。ColonyProps が作ったものを、場面がセットする
@@ -84,6 +90,19 @@ var gear_down := false
 var alt_flaps := false
 ## 後縁フラップの実際の下げ角(度)。目標(`flap_deflection`)へ、FLAP_RATE_DPS で動く(`step`)。力の計算(`evaluate`)・HUD・外観は、これを使う。
 var flap_pos := 0.0
+## ホイールブレーキ(0〜1。B キー = 押している間 1)。主脚の摩擦。速さ < 0.5 m/s でスロットルがアイドルなら、自動で全ブレーキ(`f16_gear.gd` の駐機の保持)。
+var brake := 0.0
+## 接地している(いずれかの主脚が接地。離地して 0.3 s までは true のまま = ヒステリシス)。FCS が、地上モード(スティックの直接の操舵)に切り替える。
+var wow := false
+## 接地したときの、直前の空中の沈下速度の最大(m/s)。ハードランディングの判定。
+var touchdown_sink := 0.0
+const WOW_HOLD_S := 0.3
+## 主脚の沈み(m。接地していなければ 0)。外観の脚を、車輪の位置に合わせるのに使う(`f16_scene.gd`)。
+var wheel_depth := 0.0
+var _air_time := 0.0                 # 主脚が接地していない時間(s)
+var _in_contact := false             # 前のステップで、いずれかの主脚が接地していたか
+var _gear_was_down := false          # 前のステップで脚が出ていたか(出した最初のステップの判定)
+var _airborne_sink := 0.0            # 最後に空中だったステップの、車輪の沈下速度の最大
 
 var xcg := 0.35
 var aero_enabled := true
@@ -136,7 +155,7 @@ func surfaces() -> Dictionary:
 	return {
 		"dh": clampf(-DH_MAX * pitch + pitch_trim_dh, -DH_MAX, DH_MAX),
 		"da": -DA_MAX * clampf(roll, -1.0, 1.0),
-		"dr": -DR_MAX * clampf(yaw, -1.0, 1.0),
+		"dr": -DR_MAX * clampf(yaw, -1.0, 1.0) * (RUDDER_GROUND_GAIN if wow else 1.0),
 	}
 
 
@@ -242,6 +261,11 @@ func derivative(st: Dictionary) -> Dictionary:
 	var b := Basis(st["q"])
 	var info := evaluate(st["pos"], st["vel"], b, st["w"])
 	var f_world := to_world(info["force"], b)
+	var moment_ground := Vector3.ZERO
+	if gear_down and Gear.height_above_surface_at(self, st["pos"]) <= Gear.NEAR_GROUND:     # 車輪の力(脚を出していて、地面の近くのときだけ。空力とは別に足す = FCS の荷重の測定を汚さない)
+		var g := Gear.forces(self, st["pos"], st["vel"], b, st["w"])
+		f_world += g["force"]
+		moment_ground = g["moment"]
 	var acc: Vector3 = f_world / MASS + physics.acceleration_at(st["pos"], st["vel"])
 
 	# 回転: 慣性系に対する角速度 ω_a = ω + Ω(機体軸の成分)。I dω_a/dt + ω_a × (I ω_a + h) = M
@@ -250,7 +274,7 @@ func derivative(st: Dictionary) -> Dictionary:
 	var wa := w + spin_b
 	var inertia := _inertia()
 	var h := Vector3(ENGINE_H, 0.0, 0.0)
-	var moment: Vector3 = info["moment"]
+	var moment: Vector3 = (info["moment"] as Vector3) + moment_ground
 	var wa_dot: Vector3 = inertia.inverse() * (moment - wa.cross(inertia * wa + h))
 	var w_dot: Vector3 = wa_dot + w.cross(spin_b)       # コロニーの自転の成分が機体軸で回る分
 
@@ -281,6 +305,8 @@ func _add(st: Dictionary, d: Dictionary, h: float) -> Dictionary:
 func step(dt: float) -> void:
 	if crashed:
 		return
+	# 接地の状態(ステップの初めの値)。空中の間は、車輪の沈下速度を持っておく(ハードランディングの判定)
+	_update_contact(dt)
 	# 後縁フラップは、目標へ一定の速さで動く
 	flap_pos = move_toward(flap_pos, flap_deflection((vel as Vector3).length()), FLAP_RATE_DPS * dt)
 	# 推力の一次遅れ
@@ -311,10 +337,18 @@ func step(dt: float) -> void:
 		# 見えている建物の外へ、一番近い面から押し出す。建物の中から見ないように
 		pos = Collision.push_out(colliders, hit, p_before)
 		vel = Vector3.ZERO
-	# 地面(地形があれば、その表面)。GROUND_MARGIN = 0 なら、触れた時点で墜落(colony_collision.gd)
-	elif physics.altitude_at(pos) - ground_height() <= -Collision.GROUND_MARGIN:
+	# ハードランディング: 空中から初めて車輪が接地するとき、直前の沈下速度が大きすぎる
+	elif gear_down and not _in_contact and Gear.forces(self, pos, vel, basis, omega)["main_contact"] > 0 and _record_touchdown() > hard_landing_sink:
+		crashed = true
+		crash_reason = "hard_landing"
+		vel = Vector3.ZERO
+	# 地面(地形があれば、その表面)。**脚を出している(空港の離着陸の形態)ときだけ**、機体の硬い点(重心・機首・尾部・翼端・腹)のどれかが接地面に触れたら墜落(f16_gear.gd。
+	# 尻もち・翼端。user 確認 2026-11-25: 脚を上げた飛行は、これまでどおり、重心が触れたら墜落(CLAUDE.md の決定: 衝突はアクション寄り。尾根すれすれを優先)。GROUND_MARGIN = 0 なら、触れた時点で
+	elif (gear_down and _hit_hard_point()) or (not gear_down and physics.altitude_at(pos) - ground_height() <= -Collision.GROUND_MARGIN):
 		crashed = true
 		crash_reason = "ground"
+		if not gear_down:
+			crash_detail = "belly"
 		vel = Vector3.ZERO
 	# 円筒の両端(x = ±LENGTH/2)は壁(円盤)。ここに達したら衝突。位置は壁の手前へ戻す
 	elif absf(pos.x) >= physics.LENGTH * 0.5:
@@ -322,6 +356,57 @@ func step(dt: float) -> void:
 		crash_reason = "end_wall"
 		pos.x = signf(pos.x) * (physics.LENGTH * 0.5 - 0.5)
 		vel = Vector3.ZERO
+
+
+## 硬い点が接地面に触れたか(触れたら `crash_detail` に点の名前を入れる)。
+func _hit_hard_point() -> bool:
+	crash_detail = Gear.hard_point_hit(self)
+	return crash_detail != ""
+
+
+## 主脚が空中から初めて接地するとき、`touchdown_sink` に、直前の空中の沈下速度を入れて返す(ハードランディングの判定。毎回の接地の値)。
+func _record_touchdown() -> float:
+	touchdown_sink = _airborne_sink
+	return touchdown_sink
+
+
+## 接地の状態を、ステップの初めに更新する(wow・ハードランディングの判定用の沈下速度)。
+## ハードランディングは、**主脚**が空中から初めて接地するときだけ見る(前輪だけが接地したままのポーポイズでも、主脚の接地は見る。
+## 低い所で脚を出したとき(出した最初のステップで、もう接地していても)は、脚を出す前の沈下速度で見る)。
+func _update_contact(dt: float) -> void:
+	if not gear_down:
+		wow = false
+		_in_contact = false
+		_air_time = 0.0
+		_gear_was_down = false
+		return
+	var first_step := not _gear_was_down
+	if first_step:                                             # 脚を出した最初のステップ: 接地していない状態から始める(出した時点で、もう接地していても、ハードランディングの判定をする)
+		_gear_was_down = true
+		_in_contact = false
+		_airborne_sink = Gear.max_sink(self)
+	if Gear.height_above_surface(self) > Gear.NEAR_GROUND:     # 地面から遠い(接地面から 10 m 以上): 車輪も硬い点も、調べない
+		wow = false
+		wheel_depth = 0.0
+		_in_contact = false
+		_air_time += dt
+		_airborne_sink = Gear.max_sink(self)
+		return
+	var g := Gear.forces(self, pos, vel, basis, omega)
+	var main_any: bool = g["main_contact"] > 0
+	wheel_depth = 0.0
+	for ww in g["wheels"]:
+		if ww["name"] != "nose":
+			wheel_depth = maxf(wheel_depth, float(ww["depth"]))
+	if main_any:
+		wow = true
+		_air_time = 0.0
+	else:
+		_air_time += dt
+		if _air_time > WOW_HOLD_S:
+			wow = false
+		_airborne_sink = Gear.max_sink(self)
+	_in_contact = main_any and not first_step
 
 
 ## 飛行状態(HUD などに渡す値)。

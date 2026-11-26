@@ -12,6 +12,7 @@ var _frames := 0
 
 
 func _initialize() -> void:
+	root.get_node("UiState").start_mode = 0                      # 利用者の ui.cfg の「出発」(滑走路)に依らない(空中の出発で検査する)
 	var scene: Node = load("res://scenes/f16.tscn").instantiate()
 	scene.use_dev_cfg = false                                                       # 利用者の dev.cfg に左右されない
 	scene.get_node("ColonyShell").terrain_dir = "user://terrain/__none__"           # 地形なし(これまでと同じ画)

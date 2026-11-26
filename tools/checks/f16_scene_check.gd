@@ -40,6 +40,9 @@ func _process(_delta: float) -> bool:
 	_test_big_buildings()
 	_test_airbrake()
 	_test_gear_flaps()
+	_test_ground_start()
+	_test_ils()
+	_test_autoland()
 	_test_look()
 	_test_joystick()
 	_test_menu()
@@ -273,7 +276,7 @@ func _test_collision() -> void:
 	var gm0: float = col.GROUND_MARGIN
 	_expect("判定の地面の 0.2 m 上を横切る線分は、建物に当たる", col.segment_hit(tiny, Vector3(-5.0, -gm0 + 0.2, 0.0), Vector3(5.0, -gm0 + 0.2, 0.0)), 0)
 	_expect("判定の地面(−GROUND_MARGIN)より 0.5 m 下は、建物の判定ではない", col.segment_hit(tiny, Vector3(-5.0, -gm0 - 0.5, 0.0), Vector3(5.0, -gm0 - 0.5, 0.0)), -1)
-	# 地面: GROUND_MARGIN だけ潜るまでは墜落しない(0 なら、触れるまで)
+	# 地面: GROUND_MARGIN だけ潜るまでは墜落しない(0 なら、触れるまで)。脚が上がっているときは、重心が触れたら(従来どおり。尾根すれすれを優先)
 	var gm: float = col.GROUND_MARGIN
 	_scene.reset_to_start()
 	_scene.flight.pos = physics.surface_position(0.0, 6000.0, 0.5)
@@ -285,6 +288,14 @@ func _test_collision() -> void:
 	_scene.flight.vel = Vector3.ZERO
 	_scene.flight.step(1.0 / 600.0)
 	_expect("地面の判定(−%.1f m)の 0.3 m 手前までは墜落しない" % gm, _scene.flight.crashed, false)
+	# 脚を出しているときは、機体の硬い点(腹は重心の 0.95 m 下。`f16_gear.gd`。空港 段階 3)が触れたら墜落する
+	var belly := 0.95
+	_scene.reset_to_start()
+	_scene.flight.gear_down = true
+	_scene.flight.pos = physics.surface_position(0.0, 6000.0, belly - 0.2)
+	_scene.flight.vel = Vector3.ZERO
+	_scene.flight.step(1.0 / 600.0)
+	_expect("脚を出していて、腹が 0.2 m 地面に潜ると墜落する(理由は ground。重心はまだ地面の上)", _scene.flight.crashed and _scene.flight.crash_reason == "ground", true)
 	_scene.flight.pos = physics.surface_position(0.0, 6000.0, -(gm + 0.3))
 	_scene.flight.step(1.0 / 600.0)
 	_expect("%.1f m を超えて潜ると墜落する" % gm, _scene.flight.crashed, true)
@@ -468,7 +479,7 @@ func _test_crash_restart() -> void:
 	_scene.flight.vel = -physics.up_at(_scene.flight.pos) * 80.0
 	_run(2.0)
 	_expect("地面へ向かうと墜落する", _scene.flight.crashed, true)
-	_expect("HUD が CRASH を出す", _scene.hud.mode_text, "CRASH")
+	_expect("HUD が CRASH を出す(脚を上げた地面への墜落は、理由つき: BELLY)", _scene.hud.mode_text, "CRASH BELLY")
 	_run(_scene.RESTART_DELAY + 0.5)
 	_expect("3 s 後に再開する(墜落でない)", _scene.flight.crashed, false)
 	_expect("再開後の高度が開始の高度", absf(_alt() - _scene.START_ALTITUDE) < 5.0, true)
@@ -592,6 +603,329 @@ func _test_gear_flaps() -> void:
 	ui.aircraft_visual = old_visual
 	_scene.toggle_third_person()
 	_scene.reset_to_start()
+
+
+## 滑走路からの出発(メニューの「出発」。空港 段階 3): 空港のある陸を、合成して差し込む。
+func _test_ground_start() -> void:
+	print("\n[滑走路からの出発]")
+	var ui = root.get_node("UiState")
+	var Field = preload("res://scripts/terrain_field.gd")
+	var TSet = preload("res://scripts/terrain_set.gd")
+	var Airport = preload("res://scripts/airport.gd")
+	var n := 60 * 12
+	var h := PackedFloat32Array()
+	h.resize(n)
+	var fl := PackedByteArray()
+	fl.resize(n)
+	var field = Field.new()
+	field.set_arrays(2, 60, 12, h, fl)
+	var ap = Airport.new()
+	ap.sector = 2
+	ap.angle_deg = 120.0
+	ap.axial_m = 6000.0
+	field.airport = ap
+	var ts = TSet.new()
+	ts.add_field(field)
+	var terrain_before = _scene.shell.terrain
+	_scene.shell.terrain = ts
+	var start_before: int = ui.start_mode
+	ui.start_mode = 0
+	_scene.reset_to_start()
+	_expect("出発が「空中」なら、今までどおり(脚が上がり、速度 150 m/s)", [_scene.flight.gear_down, absf(_scene.flight.vel.length() - 150.0) < 1.0], [false, true])
+	for mode in [1, 2, 3, 4]:
+		ui.start_mode = mode
+		_scene.reset_to_start()
+		var name_rwy: String = ui.START_NAMES[mode]
+		_expect("滑走路 %s: 脚を出し、接地して、静止" % name_rwy, [_scene.flight.gear_down, _scene.flight.wow, _scene.flight.vel.length() < 0.05, _scene.flight.crashed], [true, true, true, false])
+		var local: Vector2 = ap.to_local(root.get_node("ColonyPhysics").angle_deg_at(_scene.flight.pos), _scene.flight.pos.x)
+		var want: Dictionary = ap.start_pose(name_rwy)
+		_expect("滑走路 %s: 位置が進入側の端から 80 m 内側(局所の s・t)" % name_rwy, absf(local.x - float(want["s"])) < 2.0 and absf(local.y - float(want["t"])) < 2.0, true)
+		var nose: Vector3 = _scene.flight.to_world(Vector3.RIGHT, _scene.flight.basis)
+		var want_dir: Vector3 = ap.start_world(name_rwy)["dir"]
+		_expect("滑走路 %s: 機首が滑走路の向き(世界)" % name_rwy, nose.dot(want_dir) > 0.99, true)
+		_run(5.0)
+		_expect("滑走路 %s: 5 s 置いても、動かない・墜落しない" % name_rwy, [_scene.flight.vel.length() < 0.1, _scene.flight.crashed], [true, false])
+	# 軸方向の 36 は +x 向き(HUD の方位 000)、18 は −x 向き(180)
+	ui.start_mode = 1
+	_scene.reset_to_start()
+	_run(0.2)
+	_expect("滑走路 36: HUD の方位が 000(+x 向き)", absf(fposmod(_scene.hud.heading_deg + 180.0, 360.0) - 180.0) < 2.0, true)
+	ui.start_mode = 2
+	_scene.reset_to_start()
+	_run(0.2)
+	_expect("滑走路 18: HUD の方位が 180", absf(_scene.hud.heading_deg - 180.0) < 2.0, true)
+	ui.start_mode = 4
+	_scene.reset_to_start()
+	_run(0.2)
+	_expect("滑走路 09: HUD の方位が 090(スピンワード向き)", absf(_scene.hud.heading_deg - 90.0) < 2.0, true)
+	ui.start_mode = 3
+	_scene.reset_to_start()
+	_run(0.2)
+	_expect("滑走路 27: HUD の方位が 270(アンチスピンワード向き)", absf(_scene.hud.heading_deg - 270.0) < 2.0, true)
+	# 接地中は、G で脚を上げられない。浮いていれば、上げられる
+	_key(KEY_G, true)
+	_key(KEY_G, false)
+	_run(0.2)
+	_expect("接地中は、G を押しても脚が上がらない", [_scene.flight.gear_down, _scene.flight.crashed], [true, false])
+	# 反転した空港でも、番号と HUD の方位が合う(36 = 000、18 = 180、09 = 090、27 = 270)
+	ap.reverse = true
+	for pair in [[1, 0.0], [2, 180.0], [4, 90.0], [3, 270.0]]:
+		ui.start_mode = pair[0]
+		_scene.reset_to_start()
+		_run(0.2)
+		_expect("反転した空港の滑走路 %s: HUD の方位が %03d" % [ui.START_NAMES[pair[0]], int(pair[1])], absf(wrapf(_scene.hud.heading_deg - pair[1], -180.0, 180.0)) < 2.0, true)
+		_expect("反転した空港の滑走路 %s: 静止して、墜落しない" % ui.START_NAMES[pair[0]], [_scene.flight.vel.length() < 0.2, _scene.flight.crashed, _scene.flight.wow], [true, false, true])
+	ap.reverse = false
+	# 射撃練習(バルーン)と滑走路からの出発: バルーンは、滑走路の低空でなく、高度 300 m 付近に、軸方向へ並ぶ
+	var mode_before: int = ui.game_mode
+	ui.game_mode = 2
+	for mode in [1, 3]:
+		ui.start_mode = mode
+		_scene.reset_to_start()
+		var low := 1.0e9
+		for tg in _scene.weapons.targets:
+			low = minf(low, root.get_node("ColonyPhysics").altitude_at(tg["pos"]))
+		_expect("射撃練習 + 滑走路 %s: バルーンが並ぶ(%d 個)・最も低くても 200 m 以上" % [ui.START_NAMES[mode], _scene.weapons.targets.size()], _scene.weapons.targets.size() > 0 and low > 200.0, true)
+	ui.game_mode = mode_before
+	ui.start_mode = 1
+	# 空港のある陸が無いとき(地形なし)は、空中のまま
+	_scene.shell.terrain = null
+	ui.start_mode = 1
+	_scene.reset_to_start()
+	_expect("空港の無い陸では、滑走路を選んでいても、空中の出発(脚は上がり、速度 150 m/s)", [_scene.flight.gear_down, absf(_scene.flight.vel.length() - 150.0) < 1.0], [false, true])
+	_scene.shell.terrain = terrain_before
+	ui.start_mode = start_before
+	_scene.reset_to_start()
+
+
+## ILS 風の進入(HUD): 脚を出すと NAV → ILS。2 つの空港の進入の、自動の切り替えと、I キーの手動(空港 段階 3)。
+func _test_ils() -> void:
+	print("\n[ILS 風の進入(HUD)]")
+	var Field = preload("res://scripts/terrain_field.gd")
+	var TSet = preload("res://scripts/terrain_set.gd")
+	var Airport = preload("res://scripts/airport.gd")
+	var physics = root.get_node("ColonyPhysics")
+	var ts = TSet.new()
+	var airports := []
+	for spec in [[2, 120.0, 6000.0, "alpha"], [4, 240.0, -3000.0, "bravo"]]:
+		var n := 60 * 12
+		var h := PackedFloat32Array()
+		h.resize(n)
+		var fl := PackedByteArray()
+		fl.resize(n)
+		var field = Field.new()
+		field.set_arrays(spec[0], 60, 12, h, fl)
+		field.dir = "user://terrain/%s" % spec[3]
+		var ap = Airport.new()
+		ap.sector = spec[0]
+		ap.angle_deg = spec[1]
+		ap.axial_m = spec[2]
+		field.airport = ap
+		ts.add_field(field)
+		airports.append(ap)
+	var ui = root.get_node("UiState")
+	var terrain_before = _scene.shell.terrain
+	var start_before: int = ui.start_mode
+	_scene.shell.terrain = ts
+	ui.start_mode = 0
+	_scene.reset_to_start()
+	_scene.flight.gear_down = false
+	_run(0.1)
+	_expect("脚が上がっていれば NAV・指示器なし", [_scene.hud.mode_text, _scene.hud.ils_on, _scene.hud.aoa_on], ["NAV", false, false])
+	_scene.flight.gear_down = true
+	_scene.flight.throttle = 0.5
+	var all: Array = ts.ils_approaches()
+	_expect("2 つの空港で、進入が 6 つ(各 3 つ。09 は無い)", all.size(), 6)
+	# 空港 alpha の 36 の最終進入(接地点の手前 4 km、グライドパス上)
+	var ap_a := _find_ils(all, "36", "ALPHA")
+	_place_on_final(ap_a, 4000.0)
+	_run(0.1)
+	_expect("alpha の 36 の最終進入: モードが ILS 36 ALPHA AUTO", _scene.hud.mode_text, "ILS 36 ALPHA AUTO")
+	_expect("指示器が出る・横・縦のずれがほぼ 0・距離 約 4 km", _scene.hud.ils_on and absf(_scene.hud.ils_loc_dev) < 1.0 and absf(_scene.hud.ils_gs_dev) < 1.0 and absf(_scene.hud.ils_dist_m - 4000.0) < 300.0, true)
+	_expect("AOA 指示器・垂直速度の値が HUD に渡る", [_scene.hud.aoa_on, absf(_scene.hud.aoa_deg - float(_scene.flight.flight_data()["alpha"])) < 0.01], [true, true])
+	# 空港 bravo の 18 へ近づくと、自動で切り替わる
+	var ap_b := _find_ils(all, "18", "BRAVO")
+	_place_on_final(ap_b, 4000.0)
+	_run(0.1)
+	_expect("bravo の 18 へ近づくと、自動で ILS 18 BRAVO AUTO に切り替わる", _scene.hud.mode_text, "ILS 18 BRAVO AUTO")
+	# どの進入からも外れた位置: ILS --
+	_scene.flight.pos = physics.surface_position(0.0, -9000.0, 500.0)
+	_run(0.1)
+	_expect("どの進入の範囲でもなければ ILS --(指示器なし)", [_scene.hud.mode_text, _scene.hud.ils_on], ["ILS --", false])
+	# 手動: I キー。近い順に 1 つずつ、最後は自動へ戻る
+	_place_on_final(ap_a, 4000.0)
+	_run(0.1)
+	_key(KEY_I, true)
+	_key(KEY_I, false)
+	_run(0.1)
+	_expect("I キーで手動(MAN)になる。最寄りの進入(alpha の 36)", _scene.hud.mode_text.ends_with("MAN") and _scene.hud.mode_text.begins_with("ILS 36 ALPHA"), true)
+	for k in 5:
+		_key(KEY_I, true)
+		_key(KEY_I, false)
+		_run(0.05)
+	_expect("I キーを続けると、6 つ目まで進んで、MAN のまま", _scene.hud.mode_text.ends_with("MAN"), true)
+	_key(KEY_I, true)
+	_key(KEY_I, false)
+	_run(0.1)
+	_expect("もう一度で、自動(AUTO)へ戻る", _scene.hud.mode_text.ends_with("AUTO") or _scene.hud.mode_text == "ILS --", true)
+	_scene.flight.gear_down = false
+	_run(0.1)
+	_expect("脚を上げると NAV に戻る", _scene.hud.mode_text, "NAV")
+	# 墜落中は、ILS の針・AOA を出さない(直前のフレームの値を残さない)
+	_scene.flight.gear_down = true
+	_place_on_final(ap_a, 4000.0)
+	_run(0.1)
+	_expect("(前提)最終進入では、指示器と AOA が出る", [_scene.hud.ils_on, _scene.hud.aoa_on], [true, true])
+	_scene.flight.crashed = true
+	_run(0.2)
+	_expect("墜落すると、モードは CRASH・ILS の針と AOA は消える", [_scene.hud.mode_text, _scene.hud.ils_on, _scene.hud.aoa_on], ["CRASH", false, false])
+	# 滑走路からの出発: 空港が複数あるときは、屋外から乗った位置に近いほう
+	var router = root.get_node("SceneRouter")
+	var f16_start_before = router.f16_start
+	ui.start_mode = 1
+	router.f16_start = {"angle_deg": 240.0, "axial_m": -3000.0, "heading": 1.0}
+	_scene.reset_to_start()
+	_expect("屋外の位置が bravo(セクタ 4)の近くなら、bravo の滑走路から出る", absf(wrapf(physics.angle_deg_at(_scene.flight.pos) - 240.0, -180.0, 180.0)) < 10.0, true)
+	router.f16_start = {"angle_deg": 120.0, "axial_m": 6000.0, "heading": 1.0}
+	_scene.reset_to_start()
+	_expect("屋外の位置が alpha(セクタ 2)の近くなら、alpha の滑走路から出る", absf(wrapf(physics.angle_deg_at(_scene.flight.pos) - 120.0, -180.0, 180.0)) < 10.0, true)
+	router.f16_start = f16_start_before
+	# 着陸の練習の補助(メニュー): 進入パスのリング(6 進入ぶん)・尻もち・沈下の緩和が、Flight と HUD に渡る(ui.cfg には保存しない: 変数を直接書く)
+	ui.approach_rings = true
+	ui.relaxed_tail = true
+	ui.relaxed_sink = true
+	_scene.reset_to_start()
+	_expect("進入パスのリング: 6 進入ぶんのノードができる", [_scene._approach_nodes.size(), _scene._approach_nodes[0].size() > 20], [6, true])
+	_expect("緩和が、Flight と HUD の VS テープに渡る", [_scene.flight.relaxed_tail, _scene.flight.hard_landing_sink, _scene.hud.sink_limit_ms], [true, 6.0, 6.0])
+	ui.approach_rings = false
+	ui.relaxed_tail = false
+	ui.relaxed_sink = false
+	_scene.reset_to_start()
+	_expect("既定(off)では、リングは作らず、通常の条件(4.5 m/s)", [_scene._approach_nodes.size(), _scene.flight.relaxed_tail, _scene.flight.hard_landing_sink], [0, false, 4.5])
+	# 空港が無い陸では、脚を出しても NAV のまま(ILS は出ない)。AOA は出る
+	var empty_set = TSet.new()
+	var f_empty = Field.new()
+	var n2 := 60 * 12
+	var h2 := PackedFloat32Array()
+	h2.resize(n2)
+	var fl2 := PackedByteArray()
+	fl2.resize(n2)
+	f_empty.set_arrays(2, 60, 12, h2, fl2)
+	empty_set.add_field(f_empty)
+	_scene.shell.terrain = empty_set
+	ui.start_mode = 0
+	_scene.reset_to_start()
+	_scene.flight.gear_down = true
+	_run(0.1)
+	_expect("空港の無い陸: 脚を出しても NAV(ILS は出ない)・AOA は出る", [_scene.hud.mode_text, _scene.hud.ils_on, _scene.hud.aoa_on], ["NAV", false, true])
+	_scene.shell.terrain = terrain_before
+	ui.start_mode = start_before
+	_scene.reset_to_start()
+
+
+## ILS 自動着陸のデモ(U キー): 開始の条件・操縦入力での解除・完了(空港 段階 3)。
+func _test_autoland() -> void:
+	print("\n[ILS 自動着陸のデモ(U)]")
+	var Field = preload("res://scripts/terrain_field.gd")
+	var TSet = preload("res://scripts/terrain_set.gd")
+	var Airport = preload("res://scripts/airport.gd")
+	var n := 60 * 12
+	var h := PackedFloat32Array()
+	h.resize(n)
+	var fl := PackedByteArray()
+	fl.resize(n)
+	var field = Field.new()
+	field.set_arrays(2, 60, 12, h, fl)
+	field.dir = "user://terrain/alpha"
+	var ap = Airport.new()
+	ap.sector = 2
+	ap.angle_deg = 120.0
+	ap.axial_m = 6000.0
+	field.airport = ap
+	var ts = TSet.new()
+	ts.add_field(field)
+	var ui = root.get_node("UiState")
+	var terrain_before = _scene.shell.terrain
+	var start_before: int = ui.start_mode
+	_scene.shell.terrain = ts
+	ui.start_mode = 0
+	_scene.reset_to_start()
+	var all: Array = ts.ils_approaches()
+	var ap36 := _find_ils(all, "36", "ALPHA")
+	_key(KEY_U, true)
+	_key(KEY_U, false)
+	_run(0.1)
+	_expect("進入の範囲外では、U を押しても始まらない(メッセージが出る)", [_scene._autoland == null, _scene._al_msg.begins_with("AUTOLAND: ILS")], [true, true])
+	_scene.flight.gear_down = true
+	_place_on_final(ap36, 4000.0)
+	_run(0.1)
+	_key(KEY_U, true)
+	_key(KEY_U, false)
+	_run(0.1)
+	_expect("進入の範囲内で U を押すと、自動着陸が始まる(HUD: ILS 36 ... A/L APPROACH)", _scene._autoland != null and _scene.hud.mode_text.contains("A/L"), true)
+	_run(1.0)
+	_expect("動いている間は、スティック・ペダルの入力を、自動着陸が決める(スロットルを動かす)", _scene._autoland != null and absf(_scene.stick_pitch) <= 0.5, true)
+	# 操縦入力で、その場で解除
+	_key(KEY_UP, true)
+	_run(0.1)
+	_key(KEY_UP, false)
+	_expect("スティック(↑)を押すと、その場で解除される", [_scene._autoland == null, _scene._al_msg.contains("解除")], [true, true])
+	# もう一度 U: 開始 → U で解除
+	_place_on_final(ap36, 4000.0)
+	_run(0.1)
+	_key(KEY_U, true)
+	_key(KEY_U, false)
+	_run(0.1)
+	_expect("(前提)もう一度、自動着陸が始まる", _scene._autoland != null, true)
+	_key(KEY_U, true)
+	_key(KEY_U, false)
+	_run(0.1)
+	_expect("もう一度 U で、解除される", _scene._autoland == null, true)
+	# スロットルのキー・ブレーキでも解除
+	for k in [[KEY_BRACKETLEFT, "スロットルのキー"], [KEY_B, "ホイールブレーキ"], [KEY_H, "エアブレーキ"], [KEY_COMMA, "ペダル"]]:
+		_place_on_final(ap36, 4000.0)
+		_run(0.1)
+		_key(KEY_U, true)
+		_key(KEY_U, false)
+		_run(0.1)
+		_key(k[0], true)
+		_run(0.1)
+		_key(k[0], false)
+		_expect("%s の入力で、自動着陸が解除される" % k[1], _scene._autoland == null, true)
+	# 墜落すると終わる
+	_place_on_final(ap36, 4000.0)
+	_run(0.1)
+	_key(KEY_U, true)
+	_key(KEY_U, false)
+	_run(0.1)
+	_scene.flight.crashed = true
+	_run(0.1)
+	_expect("墜落すると、自動着陸は終わる", _scene._autoland == null, true)
+	_scene.shell.terrain = terrain_before
+	ui.start_mode = start_before
+	_scene.reset_to_start()
+
+
+func _find_ils(all: Array, name: String, airport: String) -> Dictionary:
+	for ap in all:
+		if ap["name"] == name and ap["airport"] == airport:
+			return ap
+	return {}
+
+
+## 進入 ap の、接地点の手前 along(m)・グライドパス上に、機体を置く(機首はコースの向き。速度 75 m/s)。
+func _place_on_final(ap: Dictionary, along: float) -> void:
+	var physics = root.get_node("ColonyPhysics")
+	var d: Vector2 = ap["dir"]
+	var angle: float = float(ap["td_angle"]) + rad_to_deg((-along * d.y) / 3000.0)
+	var axial: float = float(ap["td_axial"]) - along * d.x
+	var alt: float = along * tan(deg_to_rad(3.0))
+	_scene.flight.pos = physics.surface_position(angle, axial, alt)
+	var up: Vector3 = physics.up_at(_scene.flight.pos)
+	var dirv: Vector3 = Vector3(d.x, 0.0, 0.0) if d.x != 0.0 else (physics.spinward_at(_scene.flight.pos) as Vector3).normalized() * d.y
+	var right: Vector3 = dirv.cross(up).normalized()
+	_scene.flight.basis = Basis(right, up, -dirv)
+	_scene.flight.vel = dirv * 75.0
 
 
 ## 箱形の判定: 向きのある箱の、角の近く(円柱では抜けていた場所)にも当たる。かすめる位置は当たらない。

@@ -26,6 +26,7 @@ var _scene: Node
 
 
 func _initialize() -> void:
+	root.get_node("UiState").start_mode = 0                      # 利用者の ui.cfg の「出発」(滑走路)に依らない(空中の出発で検査する)
 	if OS.get_environment("TERRAIN_FRAMES") != "":
 		_shot_frame = int(OS.get_environment("TERRAIN_FRAMES"))
 	var any := false

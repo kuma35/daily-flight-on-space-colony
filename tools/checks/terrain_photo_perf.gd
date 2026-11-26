@@ -33,6 +33,7 @@ var _mem0 := {}
 
 
 func _initialize() -> void:
+	root.get_node("UiState").start_mode = 0                      # 利用者の ui.cfg の「出発」(滑走路)に依らない(空中の出発で検査する)
 	if OS.get_environment("PHOTO_CASE") != "":
 		CASES = [ALL_CASES[int(OS.get_environment("PHOTO_CASE"))]]
 	for c in CASES:

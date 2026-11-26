@@ -25,6 +25,7 @@ var _start_ms := 0
 
 
 func _initialize() -> void:
+	root.get_node("UiState").start_mode = 0                      # 利用者の ui.cfg の「出発」(滑走路)に依らない(空中の出発で検査する)
 	var land := OS.get_environment("LOD2_LAND") if OS.get_environment("LOD2_LAND") != "" else "kurashiki"
 	var jp := "user://terrain/%s/lod2/lod2.json" % land
 	if not FileAccess.file_exists(jp):

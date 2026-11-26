@@ -17,6 +17,7 @@ var _failed := 0
 
 
 func _process(_delta: float) -> bool:
+	root.get_node("UiState").start_mode = 0                      # 利用者の ui.cfg の「出発」(滑走路)に依らない(空中の出発で検査する)
 	var router = root.get_node("SceneRouter")
 	var gs = root.get_node("GravityState")
 	_wait += 1

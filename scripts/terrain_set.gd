@@ -91,6 +91,29 @@ func in_airport_zone(angle_deg: float, axial: float, extra := 0.0) -> bool:
 	return false
 
 
+## 全空港の ILS の進入(`Airport.ils_approaches`)。空港の名前(陸のフォルダ名を大文字に)を "airport" に足す。セクタの小さい順。
+func ils_approaches() -> Array:
+	var out: Array = []
+	for a in airports():
+		var f = field_for_sector(a.sector)
+		var airport_name: String = f.dir.get_file().to_upper() if f != null else ""
+		for ap in a.ils_approaches():
+			ap["airport"] = airport_name
+			out.append(ap)
+	return out
+
+
+## 角度・軸方向の接地面(車輪の接地・墜落の判定。`f16_gear.gd`): {"kind": "paved" / "grass" / "ground"、"lift": 見えている面の、地面からの重ね高さ(m)}。
+## 空港の敷地の中は、舗装・芝(重ね高さ 0.27 / 0.25 / 0.15 m)。それ以外は、"ground"(重ね 0)。
+func surface_info(angle_deg: float, axial: float) -> Dictionary:
+	for f in fields:
+		if f.airport != null:
+			var s: Dictionary = f.airport.surface_at(angle_deg, axial)
+			if s["kind"] != "":
+				return s
+	return {"kind": "ground", "lift": 0.0}
+
+
 ## 端の山を足す(`ColonyShell` が、読み込んだら呼ぶ)。
 func add_end_mountain(em, end_x: float, inward: float) -> void:
 	end_mountains.append({"em": em, "end_x": end_x, "inward": inward})

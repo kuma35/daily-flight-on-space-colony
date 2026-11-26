@@ -13,6 +13,7 @@ var _frames := 0
 
 
 func _initialize() -> void:
+	root.get_node("UiState").start_mode = 0                      # 利用者の ui.cfg の「出発」(滑走路)に依らない(空中の出発で検査する)
 	OS.set_environment("LOAD_TIMING", "1")
 	root.get_node("UiState").cfg_path = "user://ui_check.cfg"
 	var path := OS.get_environment("LOAD_SCENE") if OS.get_environment("LOAD_SCENE") != "" else "res://scenes/f16.tscn"

@@ -237,6 +237,7 @@ func step(dt: float, player_pos: Vector3) -> float:
 		respawn_count += 1
 		flight.crashed = false
 		flight.crash_reason = ""
+		flight.crash_detail = ""
 		fcs.reset()
 		_start_at(0, 1.0)
 		return 0.0

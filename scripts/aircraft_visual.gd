@@ -37,6 +37,7 @@ static func create(path := DEFAULT_MODEL) -> Dictionary:
 ## JP: フォルダの中身: モデル(`model.glb`、無ければ `model.gltf`・`scene.gltf`・最初に見つかった .glb / .gltf)と、
 ## 舵面の対応表 `rig.json`(aircraft_rig.gd)。**フォルダが無い・名前が空・モデルを読めないときは、自作のジェット機**(動翼は動かない)。
 ## 戻り値: {"node": Node3D, "loaded": bool, "rig": AircraftRig か null, "gear": Array[Node3D]}。rig.json が無いモデルは、静止した外観(rig = null)。
+## "gear_bottom_y" = 脚の最も低い点の、外観の中心からの高さ(m。脚が無ければ INF)。
 ## "gear" = 脚を出したときだけ見えるノード(空港 段階 2。自作のジェット機は、脚の部品をまとめた 1 つ。モデルは rig.json の `gear`)。最初は見えない(脚が上がった姿)。
 ## ユーザーのモデルは、リポジトリに入れない。いつでも消去・差し替えできる(フォルダごと)。
 static func create_rigged(name: String) -> Dictionary:
@@ -63,7 +64,7 @@ static func create_rigged(name: String) -> Dictionary:
 	var gear: Array[Node3D] = []
 	if rig != null:
 		gear = rig.gear_nodes
-	return {"node": holder, "loaded": true, "rig": rig, "gear": gear}
+	return {"node": holder, "loaded": true, "rig": rig, "gear": gear, "gear_bottom_y": gear_bottom_y(holder, gear)}
 
 
 ## 自作のジェット機(脚つき)。脚の部品は「Gear」の 1 つのノードにまとめ、最初は隠す(脚を出したときに見せる)。
@@ -74,7 +75,7 @@ static func _builtin_with_gear() -> Dictionary:
 	if g is Node3D:
 		(g as Node3D).visible = false
 		gear.append(g as Node3D)
-	return {"node": node, "loaded": false, "rig": null, "gear": gear}
+	return {"node": node, "loaded": false, "rig": null, "gear": gear, "gear_bottom_y": gear_bottom_y(node, gear)}
 
 
 ## 機体の名前のフォルダ(存在するときだけ。名前が空・不正・フォルダが無いときは "")。
@@ -155,6 +156,26 @@ static func _load_glb(path: String) -> Node3D:
 	if scene != null:
 		scene.free()                      # 根が Node3D でないモデルは使えない(解放して、自作のジェット機へ)
 	return null
+
+
+## 脚(gear_nodes)の最も低い点の、外観の座標(holder の座標。原点 = 外観の中心)での高さ y(m。負 = 中心より下)。脚が無ければ INF。
+## 脚を出した外観を、車輪の接地点に合わせて動かす(`f16_scene.gd`)ために使う。隠れていても、形から求める。
+static func gear_bottom_y(holder: Node3D, gear_nodes: Array) -> float:
+	if holder == null or holder.get_child_count() == 0 or not (holder.get_child(0) is Node3D):
+		return INF
+	var model := holder.get_child(0) as Node3D
+	var low := INF
+	for g in gear_nodes:
+		if not is_instance_valid(g):
+			continue
+		var parent_xf := model.transform
+		var par: Node = (g as Node).get_parent()
+		if par is Node3D and par != model:
+			parent_xf = model.transform * AircraftRig._xf_in(model, par as Node3D)
+		var box := _bounds(g, parent_xf)
+		if box.size != Vector3.ZERO:
+			low = minf(low, box.position.y)
+	return low
 
 
 ## 全長(Z 方向の大きさ)を TARGET_LENGTH に合わせて、全体の中心を原点にする。

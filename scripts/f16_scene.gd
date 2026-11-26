@@ -15,9 +15,14 @@ const Missile = preload("res://scripts/f16_missile.gd")
 const Radar = preload("res://scripts/f16_radar.gd")
 const Enemy = preload("res://scripts/enemy_f16.gd")
 const Visual = preload("res://scripts/aircraft_visual.gd")
+const AirportScript = preload("res://scripts/airport.gd")
+const Autoland = preload("res://scripts/f16_autoland.gd")
+const ApproachRings = preload("res://scripts/approach_rings.gd")
 
 ## 開始の状態: 軸方向の水平飛行の釣り合い(`f16_flight_check` の軸方向。高度 200 m、V=150 m/s)。
 const START_ALTITUDE := 200.0
+## 脚を出して静止したときの、重心の接地面からの高さ(m)。脚の高さ 1.9 m − 静的な沈み 約 0.16 m(`f16_gear.gd`)。
+const GROUND_REST_ALTITUDE := 1.74
 const START_SPEED := 150.0
 const START_ALPHA := 2.19            # 度
 const START_TRIM_DH := -2.03         # 度
@@ -29,6 +34,54 @@ const STICK_RETURN := 4.0
 const THROTTLE_RATE := 0.4
 ## スロットルのレバーを、基準の位置からこれ(軸の値で 0〜2 の範囲)以上動かしたら、レバーを使う。
 const LEVER_MOVED := 0.05
+## 墜落の理由の表示("CRASH TAIL" など)。詳しい理由は flight.crash_reason・crash_detail。
+func _crash_text() -> String:
+	match flight.crash_reason:
+		"hard_landing":
+			return "CRASH HARD LDG"
+		"building":
+			return "CRASH BLDG"
+		"end_wall":
+			return "CRASH WALL"
+		"ground":
+			match flight.crash_detail:
+				"tail":
+					return "CRASH TAIL"
+				"wing_l", "wing_r":
+					return "CRASH WINGTIP"
+				"nose":
+					return "CRASH NOSE"
+				"belly", "cg":
+					return "CRASH BELLY"
+			return "CRASH GROUND"
+	return "CRASH"
+
+
+## 接地の沈下率の表示(HUD の単位。接地したとき、数秒。ハードランディングで墜落したときも、墜落の間は出す)。
+func _update_touchdown_text() -> void:
+	_td_time = maxf(_td_time - get_process_delta_time(), 0.0)
+	var crash_td: bool = flight.crashed and flight.crash_reason == "hard_landing" and not _td_crash_shown
+	var landed: bool = (flight.wow and not _was_wow) or crash_td
+	_was_wow = flight.wow
+	if crash_td:
+		_td_crash_shown = true
+	if not landed:
+		return
+	var sink: float = flight.touchdown_sink
+	var limit: float = flight.hard_landing_sink
+	if hud.units == 0:
+		_td_text = "TD %d FPM (LIMIT %d)" % [roundi(sink * 196.85), roundi(limit * 196.85)]
+	else:
+		_td_text = "TD %.1f M/S (LIMIT %.1f)" % [sink, limit]
+	_td_time = 6.0
+
+
+## 自動着陸を解除する、ジョイスティックの軸の大きさ(中心付近の小さな値・ノイズでは解除しない)。
+const AUTOLAND_STICK_DEADZONE := 0.15
+## 自動着陸を始められる条件(これより手前・ずれが大きいと、引き起こしが間に合わず墜落する)。接地点の手前の距離(m)・縦・横の針のずれ(度)。
+const AUTOLAND_MIN_ALONG := 1500.0
+const AUTOLAND_MAX_GS_DEV := 1.0
+const AUTOLAND_MAX_LOC_DEV := 2.5
 ## 見回しの最大の角度(度)と、視線が動く速さ(度/秒)。HAT は -1 / 0 / +1 の 3 値なので、速さで滑らかにつなぐ。
 const LOOK_YAW_MAX := 90.0
 const LOOK_PITCH_MAX := 90.0
@@ -50,6 +103,9 @@ const FEET := 0.3048
 const RING_COLOR_NEXT := Color(1.0, 0.85, 0.1)
 const RING_COLOR_OTHER := Color(0.2, 0.8, 1.0)
 const RING_TUBE := 1.5
+## 進入パスのリング(練習用。メニューで出す)の色: 選んでいる進入(明るい)・ほかの進入(薄い)。
+const APPROACH_RING_COLOR_SEL := Color(0.3, 1.0, 0.4, 0.9)
+const APPROACH_RING_COLOR_OTHER := Color(0.3, 1.0, 0.4, 0.25)
 ## 射撃練習のバルーン: 数、出発点からの最初の距離(m)と間隔(m)、半径(m)、耐久(弾の数。ガン 1 発 = 1)。
 const BALLOON_COUNT := 12
 const BALLOON_FIRST := 700.0
@@ -122,6 +178,26 @@ var race                              # AirRace(エアレースのモードの�
 var _race_nodes: Array[MeshInstance3D] = []
 var _rings_root: Node3D
 var _applied_mode := 0
+var _applied_start := 0               # 適用した「出発」(UiState.start_mode)。変わったら、最初からやり直す
+## ILS 風の進入(空港 段階 3。HUD の中の模擬)。全空港の進入の一覧(`TerrainSet.ils_approaches`)・選んでいる進入の番号(-1 = なし)・手動で選んだか(I キー。false = 自動)。
+var _ils_all: Array = []
+var _ils_sel := -1
+var _ils_manual := false
+var _approach_root: Node3D                 # 進入パスのリング(練習用)の親
+var _approach_nodes: Array = []            # 進入ごとの Array[MeshInstance3D](_ils_all と同じ並び)
+var _approach_mats: Array = []             # 進入ごとのマテリアル(共有。色を変える)
+var _approach_sel_shown := -2              # 色に反映した、選択中の進入(変わったら、色を付け直す)
+var _td_text := ""                         # 直近の接地の表示("TD ...")
+var _td_time := 0.0
+var _was_wow := false
+var _td_crash_shown := false
+## ILS 自動着陸のデモ(`f16_autoland.gd`。U キー)。動いていなければ null。動いている間の進入・開始時のレバーの位置・画面に出す短い文(と、残り秒)。
+var _autoland = null
+var _al_approach := {}
+var _al_lever0 := 0.0
+var _al_msg := ""
+var _al_msg_time := 0.0
+var _al_parked := false               # 自動着陸が完了して停止したあと、操縦入力があるまで、全ブレーキ・スロットル 0 で保つ
 var weapons                           # F16Weapons(ガンと標的)
 var damage := 0.0                     # 被弾のダメージ(%)。挙動は変えない。100 % 以上で暗転して初期位置へ戻る
 var _balloon_nodes: Array[MeshInstance3D] = []
@@ -136,6 +212,7 @@ var _missile_body: MeshInstance3D
 var third_person := false             # 追尾視点(三人称)か。保存しない(起動のたびに一人称)
 var _own_visual: Node3D               # 自機の外観(追尾視点のときだけ見える)
 var _own_rig                          # AircraftRig(舵面を動かす。モデルに rig.json が無ければ null)
+var _own_gear_bottom := INF           # 外観の脚の最も低い点の高さ(外観の中心から。INF = 脚なし)
 var _own_gear: Array = []             # 脚を出したときだけ見えるノード(自作のジェット機は「Gear」、モデルは rig.json の gear)。表示を切り替えるだけ
 var _own_visual_name := "\u0001"      # いま作ってある外観のフォルダ名(UiState.aircraft_visual と比べて、変わったら作り直す。最初は必ず作る)
 var enemy_model_path := Visual.DEFAULT_MODEL      # 敵機の外観のファイル(無ければ自作のジェット機)。差し替えるときは、ここか user://models/enemy.glb(AircraftVisual)
@@ -175,6 +252,7 @@ func _exit_tree() -> void:
 func _ready() -> void:
 	hud.vertical_fov_deg = camera.fov   # HUD の画角は、カメラの視野角(縦)と同じでないと、FPM とピッチスケールが景色からずれる
 	_applied_mode = UiState.game_mode
+	_applied_start = UiState.start_mode
 	UiState.changed.connect(_on_ui_changed)
 	_build_overlay()
 	_build_tracers()
@@ -257,7 +335,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"toggle_hud"):
 		hud_layer.visible = not hud_layer.visible
 	elif event.is_action_pressed(&"gear_toggle"):
-		flight.gear_down = not flight.gear_down            # 脚の上げ下げ(即時。アニメーションは無い)。外観・抗力・フラップが変わる
+		if not (flight.gear_down and flight.wow):           # 接地中は、脚を上げられない(実機の WOW スイッチ。上げると、腹が地面に触れて墜落する)
+			flight.gear_down = not flight.gear_down         # 脚の上げ下げ(即時。アニメーションは無い)。外観・抗力・フラップが変わる
+	elif event.is_action_pressed(&"ils_select"):
+		if _autoland == null:                              # 自動着陸の間は、進入の選択を変えない(針と食い違うため)
+			_ils_cycle()
+	elif event.is_action_pressed(&"autoland"):
+		_toggle_autoland()
 	elif event.is_action_pressed(&"flaps_toggle"):
 		flight.alt_flaps = not flight.alt_flaps            # フラップの手動の切り替え(実機の ALT FLAPS)
 	elif event.is_action_pressed(&"target_next"):
@@ -314,6 +398,9 @@ func _start_state() -> Dictionary:
 		start["altitude"] = rs["altitude"]
 		start["heading"] = rs["heading"]
 		return start
+	var ground_start := _ground_start()                      # 滑走路からの出発(メニューの「出発」。空港のある陸のとき)。屋外から乗った位置より優先
+	if not ground_start.is_empty():
+		return ground_start
 	if not from_outdoor.is_empty():
 		start["angle"] = float(from_outdoor["angle_deg"])
 		start["axial"] = clampf(float(from_outdoor["axial_m"]), -14000.0, 14000.0)
@@ -324,6 +411,44 @@ func _start_state() -> Dictionary:
 		start["speed"] = START_SPEED                         # 速度は、dev.cfg の [f16_start] でなく、既定(屋外の位置が優先)
 		start["altitude"] = spawn_altitude(start["angle"], start["axial"], start["heading"])
 	return start
+
+
+## 滑走路からの出発(空港 段階 3): メニューの「出発」が滑走路 36 / 18 / 27 / 09 で、その番号の滑走路がある(空港を置いた陸が読まれている)とき。
+## 脚を出し、スロットル 0、静止して、進入側の端から 80 m 内側に置く。無ければ、空の辞書(空中の出発)。
+func _ground_start() -> Dictionary:
+	var mode: int = UiState.start_mode
+	var terrain = shell.terrain if shell != null else null
+	if mode <= 0 or terrain == null:
+		return {}
+	var rwy: String = UiState.START_NAMES[mode]
+	# 空港が複数あるときは、屋外から乗った位置(あれば)に最も近い空港。無ければ、セクタの小さい順で最初
+	var from_outdoor: Dictionary = SceneRouter.f16_start
+	var best := {}
+	var best_d := INF
+	for a in terrain.airports():
+		var w: Dictionary = a.start_world(rwy)
+		if w.is_empty():
+			continue
+		var d := 0.0
+		if not from_outdoor.is_empty():
+			var da: float = deg_to_rad(wrapf(float(w["angle"]) - float(from_outdoor["angle_deg"]), -180.0, 180.0)) * ColonyPhysics.RADIUS
+			d = Vector2(da, float(w["axial"]) - float(from_outdoor["axial_m"])).length()
+		if best.is_empty() or d < best_d:
+			best_d = d
+			best = {"angle": w["angle"], "axial": w["axial"], "altitude": GROUND_REST_ALTITUDE + float(terrain.surface_info(w["angle"], w["axial"])["lift"]),
+				"speed": 0.0, "heading": 1.0, "fwd": w["dir"], "ground": true}
+	return best
+
+
+## 射撃練習のバルーンの並べ方に渡す出発の情報。滑走路からの出発(高度 1.7 m・円周方向の向き)だと、滑走路の上の低空や後ろに並ぶので、高度 300 m・軸方向の向きにする。
+func _range_start(start: Dictionary) -> Dictionary:
+	if not start.get("ground", false):
+		return start
+	var out := start.duplicate()
+	out["altitude"] = 300.0
+	var fwd: Vector3 = start["fwd"]
+	out["heading"] = -1.0 if fwd.x < -0.5 else 1.0
+	return out
 
 
 ## 出発の高度(m。床から)。絶対高度 2000 ft(609.6 m)。前方(heading の側)3 km の地形の最も高い所の SPAWN_TERRAIN_CLEARANCE 上より低ければ、その高さ。
@@ -342,6 +467,9 @@ func spawn_altitude(angle: float, axial: float, heading: float) -> float:
 
 ## 開始の状態に戻す(メニューの「初期位置に戻す」からも呼ばれる)。
 func reset_to_start() -> void:
+	_autoland = null
+	_al_parked = false
+	_al_msg_time = 0.0
 	_setup_race()
 	flight = Flight.new(ColonyPhysics)
 	# JP: 迎角の表づくり(約 0.2 s)は最初の 1 回だけ。作り直すと、再開のたびに止まる
@@ -359,19 +487,31 @@ func reset_to_start() -> void:
 	if missile == null:
 		missile = Missile.new()
 	_missile_held = false
-	_setup_range(start)
+	_setup_range(_range_start(start))
 	var pos: Vector3 = ColonyPhysics.surface_position(start["angle"], start["axial"], start["altitude"])
 	var up: Vector3 = ColonyPhysics.up_at(pos)
-	var fwd := Vector3(signf(start["heading"]), 0.0, 0.0)
+	_autoland = null
+	_ils_all = shell.terrain.ils_approaches() if shell != null and shell.terrain != null else []
+	_ils_sel = -1
+	_ils_manual = false
+	_td_text = ""
+	_td_time = 0.0
+	_was_wow = false
+	_td_crash_shown = false
+	_apply_practice_options(true)
+	var on_ground: bool = start.get("ground", false)
+	var fwd: Vector3 = start.get("fwd", Vector3(signf(start["heading"]), 0.0, 0.0))
+	fwd = (fwd - up * fwd.dot(up)).normalized()                  # 接地面に平行(円周方向の滑走路は、±x でなく、スピンワードの向き)
 	var right := fwd.cross(up).normalized()
 	flight.pos = pos
 	flight.vel = fwd * start["speed"]
-	flight.basis = Basis(right, deg_to_rad(START_ALPHA)) * Basis(right, up, -fwd)
-	flight.thrust = START_THRUST
+	flight.basis = Basis(right, deg_to_rad(0.0 if on_ground else START_ALPHA)) * Basis(right, up, -fwd)
+	flight.thrust = 0.0 if on_ground else START_THRUST
+	flight.gear_down = on_ground                                  # 滑走路からの出発は、脚を出して、静止
 	flight.colliders = props.colliders       # 建物の判定のデータは、ColonyProps が作ったものをそのまま使う
 	flight.terrain = shell.terrain           # 地形の高さの表(無ければ null = 平らな床)。ColonyShell が読み込んだものをそのまま使う
-	flight.pitch_trim_dh = START_TRIM_DH
-	throttle = _throttle_for_thrust(START_THRUST)
+	flight.pitch_trim_dh = 0.0 if on_ground else START_TRIM_DH
+	throttle = 0.0 if on_ground else _throttle_for_thrust(START_THRUST)
 	flight.throttle = throttle
 	stick_pitch = 0.0
 	stick_roll = 0.0
@@ -397,6 +537,10 @@ func reset_to_start() -> void:
 	if keep_lever:
 		throttle = clampf(0.5 * (1.0 - _joy_throttle_base), 0.0, 1.0)
 		flight.throttle = throttle
+	if on_ground:
+		for k in 6:                                               # 接地の状態(wow)を、最初の 1 ステップ目から有効にする
+			flight.step(1.0 / 60.0)
+	_was_wow = flight.wow                                         # 出発時に接地している(滑走路)のを、「接地した」と表示しない
 	_prev_pos = flight.pos
 	_prev_quat = flight.basis.get_rotation_quaternion()
 	_update_view()
@@ -418,6 +562,8 @@ func _physics_process(delta: float) -> void:
 	if flight.crashed:
 		_crash_time += delta
 		missile.drop_seeker()
+		if _autoland != null:
+			_cancel_autoland("AUTOLAND 終了(墜落)")
 		if missile.step(delta, weapons.targets, ColonyPhysics, flight.terrain, flight.colliders) > 0:     # 飛んでいるミサイルは、墜落中も進める(空中で止めない)
 			_refresh_balloons()
 		if _crash_time >= RESTART_DELAY:
@@ -434,6 +580,15 @@ func _physics_process(delta: float) -> void:
 	pedal = clampf(UiState.shape_stick(InputActions.joy_axis(&"joy_yaw_left", &"joy_yaw_right")) + _key_pedal, -1.0, 1.0)
 	_update_throttle(delta)
 	flight.airbrake = InputActions.pressed(&"airbrake")      # 押している間だけ ON(メニュー中は OFF)
+	flight.brake = 1.0 if InputActions.pressed(&"wheel_brake") else 0.0     # ホイールブレーキ(B。押している間)
+	if _autoland != null:
+		_step_autoland(delta)
+	elif _al_parked:
+		if _user_override():
+			_al_parked = false
+		else:
+			throttle = 0.0
+			flight.brake = 1.0
 	flight.throttle = throttle
 	fcs.update(flight, stick_pitch, stick_roll, pedal, delta)
 	var p_before: Vector3 = flight.pos
@@ -487,6 +642,7 @@ func _update_throttle(delta: float) -> void:
 
 
 func _process(delta: float) -> void:
+	_al_msg_time = maxf(_al_msg_time - delta, 0.0)
 	_update_enemy_visuals()
 	_update_look(delta)
 	_update_zoom(delta)
@@ -556,6 +712,7 @@ func _refresh_own_visual() -> void:
 	_own_visual = made["node"]
 	_own_rig = made["rig"]
 	_own_gear = made["gear"]
+	_own_gear_bottom = float(made.get("gear_bottom_y", INF))
 	_own_visual.name = "OwnVisual"
 	_own_visual.visible = third_person
 	add_child(_own_visual)
@@ -575,6 +732,145 @@ func _apply_own_rig(alpha_deg: float) -> void:
 	_own_rig.apply(s)
 
 
+## ILS 自動着陸のデモ(U キー)。開始: ILS の進入が範囲に入っている(指示器が出ている)とき。脚が上がっていれば、下ろす。
+## 動いている間: 操縦入力(スティック・ペダル・スロットルのキー・レバー・ホイールブレーキ・エアブレーキ)があれば、その場で解除する。完了(停止)で終わる。
+func _toggle_autoland() -> void:
+	if _autoland != null:
+		_cancel_autoland("AUTOLAND 解除")
+		return
+	if flight.crashed:
+		return
+	if not hud.ils_on or _ils_sel < 0 or _ils_sel >= _ils_all.size():
+		_say_autoland("AUTOLAND: ILS の進入が範囲に入っていない(脚を出して、進入路へ)")
+		return
+	_al_approach = _ils_all[_ils_sel]
+	var dev0: Dictionary = AirportScript.ils_deviation(_al_approach, ColonyPhysics.angle_deg_at(flight.pos), flight.pos.x, float(flight.flight_data()["altitude_abs"]))
+	if float(dev0["along"]) < AUTOLAND_MIN_ALONG or absf(float(dev0["gs_deg"])) > AUTOLAND_MAX_GS_DEV or absf(float(dev0["loc_deg"])) > AUTOLAND_MAX_LOC_DEV:
+		_say_autoland("AUTOLAND: 進入路に乗ってから(接地点の手前 %d m 以上・針がほぼ中央)" % int(AUTOLAND_MIN_ALONG))
+		return
+	_al_parked = false
+	flight.gear_down = true
+	_autoland = Autoland.new()
+	_autoland.reset(throttle)
+	_al_lever0 = _lever()
+	_say_autoland("AUTOLAND 開始(ILS %s)。操縦入力で解除" % _al_approach["name"])
+
+
+## 自動着陸が終わったとき、レバーを使っていても、スロットルがレバーの位置へ跳ばないようにする(レバーを動かすまで、今のスロットルを保つ)。
+func _release_lever() -> void:
+	_joy_throttle_active = false
+	_joy_throttle_base = _lever()
+
+
+func _say_autoland(text: String) -> void:
+	_al_msg = text
+	_al_msg_time = 5.0
+
+
+func _cancel_autoland(text: String) -> void:
+	_autoland = null
+	_release_lever()
+	_say_autoland(text)
+
+
+## 自動着陸の 1 ステップ(`_physics_process` から。操縦入力をここで上書きする)。
+func _step_autoland(delta: float) -> void:
+	if flight.crashed or _user_override() or not flight.gear_down:
+		_cancel_autoland("AUTOLAND 解除(操縦入力)" if not flight.crashed else "AUTOLAND 終了(墜落)")
+		return
+	var d: Dictionary = flight.flight_data()
+	var dev: Dictionary = AirportScript.ils_deviation(_al_approach, ColonyPhysics.angle_deg_at(flight.pos), flight.pos.x, float(d["altitude_abs"]))
+	var vs: float = flight.vel.dot(ColonyPhysics.up_at(flight.pos))
+	var done: bool = _autoland.update(dev, float(_al_approach["heading"]), heading_deg(), float(d["roll_deg"]), vs, flight.vel.length(), float(d["altitude"]), flight.wow, float(d["felt_g"]), delta)
+	stick_pitch = _autoland.stick_pitch
+	stick_roll = _autoland.stick_roll
+	pedal = _autoland.pedal
+	throttle = _autoland.throttle
+	flight.brake = _autoland.brake
+	flight.airbrake = _autoland.airbrake
+	if done:
+		_autoland = null
+		_al_parked = true
+		_release_lever()
+		_say_autoland("AUTOLAND 完了(停止)")
+
+
+## 操縦入力があるか(自動着陸を、その場で解除する)。キー・ジョイスティックのスティック・ペダル・スロットルのキー・レバーの動き・ブレーキ。
+func _user_override() -> bool:
+	if _axis(&"stick_push", &"stick_pull") != 0.0 or _axis(&"stick_left", &"stick_right") != 0.0 or _axis(&"pedal_left", &"pedal_right") != 0.0:
+		return true
+	if _axis(&"throttle_down", &"throttle_up") != 0.0:
+		return true
+	if absf(InputActions.joy_axis(&"joy_push", &"joy_pull")) > AUTOLAND_STICK_DEADZONE or absf(InputActions.joy_axis(&"joy_left", &"joy_right")) > AUTOLAND_STICK_DEADZONE:
+		return true
+	if absf(InputActions.joy_axis(&"joy_yaw_left", &"joy_yaw_right")) > AUTOLAND_STICK_DEADZONE:
+		return true
+	if absf(_lever() - _al_lever0) > LEVER_MOVED:
+		return true
+	return InputActions.pressed(&"wheel_brake") or InputActions.pressed(&"airbrake")
+
+
+## ILS 風の進入(HUD の中の模擬。空港 段階 3)。脚を出していると、HUD は NAV から ILS になる。進入(36 / 18 / 27)の自動の選択と、偏差・VS・AOA の値を HUD に渡す。
+## 自動: 範囲に入った進入(横のずれ角が最小)を選び、範囲から外れるまで保つ(別の空港に近づいて、そちらの範囲に入れば、今のが外れたときに切り替わる)。
+## 手動(I キー): 近い順に 1 つずつ。範囲外でも、選んだままにする(`ILS 36 -- MAN` と出る)。戻り値 = HUD のモードの文字("NAV" か "ILS ...")。
+func _update_ils(d: Dictionary) -> String:
+	hud.ils_on = false
+	hud.vs_ms = flight.vel.dot(ColonyPhysics.up_at(flight.pos))
+	hud.aoa_deg = float(d["alpha"])
+	hud.aoa_on = flight.gear_down
+	if not flight.gear_down or _ils_all.is_empty():           # 空港が無い陸では、ILS は出ない(NAV のまま)
+		return "NAV"
+	var angle: float = ColonyPhysics.angle_deg_at(flight.pos)
+	var devs: Array = []
+	for ap in _ils_all:
+		devs.append(AirportScript.ils_deviation(ap, angle, flight.pos.x, float(d["altitude_abs"])))
+	var heading: float = hud.heading_deg
+	if not _ils_manual:
+		if _ils_sel < 0 or _ils_sel >= _ils_all.size() or not AirportScript.ils_in_capture(_ils_all[_ils_sel], devs[_ils_sel], heading):
+			_ils_sel = -1
+			var best := INF
+			for i in _ils_all.size():
+				if AirportScript.ils_in_capture(_ils_all[i], devs[i], heading) and absf(float(devs[i]["loc_deg"])) < best:
+					best = absf(float(devs[i]["loc_deg"]))
+					_ils_sel = i
+	if _ils_sel < 0 or _ils_sel >= _ils_all.size():
+		return "ILS --"
+	var sel: Dictionary = _ils_all[_ils_sel]
+	var dev: Dictionary = devs[_ils_sel]
+	var tag := "MAN" if _ils_manual else "AUTO"
+	var in_range: bool = float(dev["along"]) >= AirportScript.ILS_MIN_ALONG and float(dev["along"]) <= float(sel["range"])
+	if not in_range or (_ils_manual and absf(float(dev["loc_deg"])) > 60.0):
+		return "ILS %s %s -- %s" % [sel["name"], sel["airport"], tag]
+	hud.ils_on = true
+	hud.ils_loc_dev = float(dev["loc_deg"])
+	hud.ils_gs_dev = float(dev["gs_deg"])
+	hud.ils_dist_m = float(dev["along"])
+	return "ILS %s %s %s" % [sel["name"], sel["airport"], tag]
+
+
+## I キー: ILS の進入の選択。自動 → 近い順に手動で 1 つずつ → 自動。
+func _ils_cycle() -> void:
+	if _ils_all.is_empty():
+		return
+	var angle: float = ColonyPhysics.angle_deg_at(flight.pos)
+	var order: Array = range(_ils_all.size())
+	var dist := {}
+	for i in _ils_all.size():
+		var dv: Dictionary = AirportScript.ils_deviation(_ils_all[i], angle, flight.pos.x, 0.0)
+		dist[i] = Vector2(float(dv["along"]), float(dv["lateral"])).length()          # 接地点までの、床に沿った距離
+	order.sort_custom(func(a, b): return dist[a] < dist[b])
+	if not _ils_manual:
+		_ils_manual = true
+		_ils_sel = order[0]
+		return
+	var idx: int = order.find(_ils_sel) + 1
+	if idx >= order.size():
+		_ils_manual = false
+		_ils_sel = -1
+	else:
+		_ils_sel = order[idx]
+
+
 ## カメラと HUD を、機体の状態に合わせる。
 ## JP: カメラは、直前と現在の物理ステップの間を補う(150 m/s では 1 ステップで 2.5 m 進み、描画の周期と合わないと、ガクつく)。
 func _update_view() -> void:
@@ -587,7 +883,11 @@ func _update_view() -> void:
 		# JP: 追尾: 見回しの向きに合わせて、機体のまわりを回る(機体の局所で、後ろ = +z、上 = +y)。HUD は機体の向きの前方が画面中央の約束なので、見回さない間は合う
 		var cam_basis := Basis(q) * look
 		camera.global_transform = Transform3D(cam_basis, pos + cam_basis * Vector3(0.0, CHASE_UP, CHASE_BACK) * chase_zoom)
-		_own_visual.transform = Transform3D(Basis(q), pos)
+		# 脚を出しているときは、外観の脚の底が、実際に接地した車輪の位置(重心の WHEEL_Z − 沈み の下)に来るよう、外観を上下に動かす(外観の中心 = 重心でなく、脚を含めた形の中心。沈み込んで見えるのを防ぐ)
+		var gear_shift := 0.0
+		if flight.gear_down and _own_gear_bottom < 1.0e8:
+			gear_shift = -(flight.Gear.WHEEL_Z - flight.wheel_depth) - _own_gear_bottom
+		_own_visual.transform = Transform3D(Basis(q), pos + Basis(q) * Vector3(0.0, gear_shift, 0.0))
 	else:
 		camera.global_transform = Transform3D(Basis(q) * look, pos)
 	var d: Dictionary = flight.flight_data()
@@ -610,8 +910,18 @@ func _update_view() -> void:
 	hud.gear_down = flight.gear_down
 	hud.gear_warn = flight.gear_overspeed(float(d["speed"]))
 	hud.flap_deg = flight.flap_pos
+	hud.wheel_brake = flight.brake > 0.5
+	hud.parked = flight.wow and flight.vel.length() < 0.5 and flight.throttle < 0.1
 	hud.stall_speed = _stall_speed(d, g)
-	hud.mode_text = "CRASH" if flight.crashed else "NAV"      # 理由は flight.crash_reason
+	var ils_mode := _update_ils(d)
+	if _autoland != null:
+		ils_mode = "ILS %s A/L %s" % [_al_approach["name"], _autoland.phase]
+	if _approach_sel_shown != _ils_sel:
+		_refresh_approach_colors()
+	hud.mode_text = _crash_text() if flight.crashed else ils_mode      # 理由は flight.crash_reason。脚を出していれば ILS(進入の選択つき)、上げていれば NAV(自動着陸中は A/L とフェーズ)
+	if flight.crashed:
+		hud.ils_on = false
+		hud.aoa_on = false
 	hud.race_text = "RING %d/%d" % [race.passed, race.total()] if race != null else ""
 	var lines := PackedStringArray(["GUN %d MSL %d DMG %d%%" % [weapons.ammo, missile.count, mini(floori(damage), 100)]])
 	if UiState.game_mode == UiState.GameMode.VERSUS:
@@ -622,6 +932,11 @@ func _update_view() -> void:
 		lines.append("MSL FLY" if missile.guided else "MSL LOST")
 	elif missile.result != "":
 		lines.append("MSL " + missile.result)
+	if _al_msg_time > 0.0:
+		lines.append(_al_msg)
+	_update_touchdown_text()
+	if _td_time > 0.0:
+		lines.append(_td_text)
 	hud.extra_lines = lines
 	_update_sight_hud()
 
@@ -688,9 +1003,72 @@ func _throttle_for_thrust(thrust: float) -> float:
 ## メニューでモードが変わったら、最初からやり直す(モードの切り替えで、リングが出る・消える)。
 func _on_ui_changed() -> void:
 	_refresh_own_visual()
-	if UiState.game_mode != _applied_mode:
+	_apply_practice_options()
+	if UiState.game_mode != _applied_mode or UiState.start_mode != _applied_start:
 		_applied_mode = UiState.game_mode
+		_applied_start = UiState.start_mode
 		reset_to_start()
+
+
+## 着陸の練習の補助(メニュー)を反映する: 尻もち・沈下の緩和(Flight と HUD の VS テープ)、進入パスのリング。
+## force = リングを必ず作り直す(最初からやり直すとき)。そうでなければ、リングの on/off が変わったときだけ(関係のない設定の変更で、作り直さない)。
+func _apply_practice_options(force := false) -> void:
+	if flight != null:
+		flight.relaxed_tail = UiState.relaxed_tail
+		flight.hard_landing_sink = flight.Gear.HARD_LANDING_SINK_RELAXED if UiState.relaxed_sink else flight.Gear.HARD_LANDING_SINK
+		if hud != null:
+			hud.sink_limit_ms = flight.hard_landing_sink
+	var want: bool = UiState.approach_rings and not _ils_all.is_empty()
+	if force or want != (_approach_root != null):
+		_setup_approach_rings()
+
+
+## 進入パスのリングを作り直す(メニューで off、または空港の無い陸なら、作らない)。
+func _setup_approach_rings() -> void:
+	if _approach_root != null:
+		_approach_root.queue_free()
+		_approach_root = null
+	_approach_nodes.clear()
+	_approach_mats.clear()
+	_approach_sel_shown = -2
+	if not UiState.approach_rings or _ils_all.is_empty():
+		return
+	_approach_root = Node3D.new()
+	_approach_root.name = "ApproachRings"
+	add_child(_approach_root)
+	var torus := TorusMesh.new()                                   # メッシュは全リングで共有。マテリアルは進入ごと(色が 2 種類)
+	torus.inner_radius = ApproachRings.RADIUS_M
+	torus.outer_radius = ApproachRings.RADIUS_M + 2.0 * RING_TUBE
+	torus.rings = 24
+	torus.ring_segments = 8
+	for ap in _ils_all:
+		var mat := StandardMaterial3D.new()
+		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		_approach_mats.append(mat)
+		var nodes: Array = []
+		for ring in ApproachRings.build(ColonyPhysics, ap):
+			var mi := MeshInstance3D.new()
+			mi.mesh = torus
+			mi.material_override = mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var y: Vector3 = ring["normal"]
+			var x := y.cross(ColonyPhysics.up_at(ring["pos"]))
+			if x.length() < 0.01:
+				x = y.cross(Vector3.RIGHT)
+			x = x.normalized()
+			mi.transform = Transform3D(Basis(x, y, x.cross(y)), ring["pos"])
+			_approach_root.add_child(mi)
+			nodes.append(mi)
+		_approach_nodes.append(nodes)
+	_refresh_approach_colors()
+
+
+## 選んでいる進入のリングを明るく、ほかを薄く(選択が変わったときだけ)。
+func _refresh_approach_colors() -> void:
+	_approach_sel_shown = _ils_sel
+	for i in _approach_mats.size():
+		(_approach_mats[i] as StandardMaterial3D).albedo_color = APPROACH_RING_COLOR_SEL if i == _ils_sel else APPROACH_RING_COLOR_OTHER
 
 
 ## モードに合わせて、リングを作り直す(通常飛行なら消す)。reset_to_start の先頭で呼ぶ。

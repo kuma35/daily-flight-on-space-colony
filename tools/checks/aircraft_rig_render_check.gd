@@ -14,6 +14,7 @@ var _scene: Node
 
 
 func _initialize() -> void:
+	root.get_node("UiState").start_mode = 0                      # 利用者の ui.cfg の「出発」(滑走路)に依らない(空中の出発で検査する)
 	var args := OS.get_cmdline_user_args()
 	root.get_node("UiState").cfg_path = "user://ui_check.cfg"       # 利用者の ui.cfg を書き換えない
 	if args.size() > 0:

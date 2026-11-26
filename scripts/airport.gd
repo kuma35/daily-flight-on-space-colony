@@ -22,11 +22,13 @@ const RUNWAY_WIDTH := 45.0
 ## 円周方向の滑走路の、s の位置(m)。軸方向の滑走路の中心から、北へ寄せる(エプロン・管制塔に触れない)。
 const CROSS_S := -800.0
 ## 敷地(footprint)も十字(2026-11-25 user 指示): 軸方向の帯(滑走路・誘導路・エプロン・格納庫・管制塔を含む)と、円周方向の帯(円周方向の滑走路の周り)の和。
-## 軸方向の帯: s は滑走路の両端 + END_MARGIN、t は ARM_AXIAL_T0〜T1(t > 0 の側に、誘導路・エプロン・格納庫)。円周方向の帯: s は CROSS_S ± ARM_CIRC_HALF_S、t は円周方向の滑走路の両端 + END_MARGIN。
+## 軸方向の帯: s は滑走路の両端 + END_MARGIN、t は ARM_AXIAL_T0〜T1(t > 0 の側に、誘導路・エプロン・格納庫)。円周方向の帯: s は CROSS_S − ARM_CIRC_S_LO 〜 + ARM_CIRC_S_HI(平行誘導路を含む)、t は円周方向の滑走路の両端 + END_MARGIN。
 const END_MARGIN := 100.0
 const ARM_AXIAL_T0 := -100.0
 const ARM_AXIAL_T1 := 330.0
-const ARM_CIRC_HALF_S := 100.0
+## 円周方向の帯の s の範囲: 円周方向の滑走路(s = CROSS_S)から、−S_LO 〜 +S_HI(平行誘導路がある +s 側が広い)。
+const ARM_CIRC_S_LO := 100.0
+const ARM_CIRC_S_HI := 260.0
 ## 管制塔の位置(局所の s・t。m)。円周方向の滑走路の中心線から 150 m(着陸帯の半幅)以上離す。
 const TOWER_S := -560.0
 const TOWER_T := 215.0
@@ -35,6 +37,14 @@ const TAXIWAY_WIDTH := 23.0
 ## 平行誘導路の中心線の、軸方向の滑走路の中心線からの距離(m)。
 const TAXIWAY_OFFSET := 180.0
 const APRON_DEPTH := 58.5
+## 誘導路網(2026-11-26。user 指示): 平行誘導路は、滑走路の両端の外(TAXI_END_EXT)まで延ばして、端へ回り込める(端の連絡路 + 滑走路の延長の舗装 = 転回パッド)。
+## 滑走路から平行誘導路へ分岐する高速離脱誘導路(曲線。進行方向ごとに 1 本。接地して止まる前に、エプロンへ向かえる)と、中央の連絡路。
+const TAXI_END_EXT := 60.0
+## 高速離脱誘導路の始点(滑走路の中心から、進入側へ。m)と、曲線の長さ(m。a 方向)。接地点(端から 300 m)+ 停止の途中で、エプロンの前(エプロンは中心から ±500 m)に着く
+const EXIT_START := 450.0
+const EXIT_LENGTH := 330.0
+## 円周方向の平行誘導路の、円周方向の滑走路の中心線からの距離(m。エプロンのある +s 側)。軸方向の TAXIWAY_OFFSET と同じ
+const CIRC_TAXIWAY_OFFSET := 180.0
 ## 軸方向の端(±LENGTH/2)から、空港の範囲を離す距離(m。端の壁・山から)。
 const END_CLEARANCE := 600.0
 ## セクタの縁から、空港の範囲を離す角度(度)。
@@ -45,6 +55,8 @@ const ZONE_MARGIN := 40.0
 const CHECK_MARGIN := 30.0
 const SAMPLE_STEP := 10.0
 const MAX_GROUND := 0.1
+## 滑走路からの出発の位置: 進入側の端から内側へ(m)。
+const START_INSET := 80.0
 
 ## 曲がる方向(t)のメッシュの刻み(m)。弦と弧の差(3000 m の円筒で、20 m なら約 0.017 m)が、重ねる高さより十分小さくなるように。
 const CURVED_STEP := 20.0
@@ -70,6 +82,8 @@ var sector := 0
 var angle_deg := 0.0
 var axial_m := 0.0
 var reverse := false
+var _paved_cache: Array = []
+var _paths_cache: Array = []
 
 
 ## `<dir>/airport.json` を読む。無い・壊れているとき・「置かない」(none)のときは null。`sector` = その陸のセクタ。
@@ -123,7 +137,7 @@ func half_t() -> float:
 func arms() -> Array:
 	return [
 		{"s0": -half_s(), "s1": half_s(), "t0": ARM_AXIAL_T0, "t1": ARM_AXIAL_T1},
-		{"s0": CROSS_S - ARM_CIRC_HALF_S, "s1": CROSS_S + ARM_CIRC_HALF_S, "t0": -half_t(), "t1": half_t()},
+		{"s0": CROSS_S - ARM_CIRC_S_LO, "s1": CROSS_S + ARM_CIRC_S_HI, "t0": -half_t(), "t1": half_t()},
 	]
 
 
@@ -163,15 +177,154 @@ func to_pos(s: float, t: float, alt := 0.0) -> Vector3:
 ## 敷地(十字の 2 本の帯の和)に、(角度, 軸方向)が入るか。margin(m)だけ広げる。
 func contains(angle: float, axial: float, margin := 0.0) -> bool:
 	var st := to_local(angle, axial)
-	for a in arms():
-		if st.x >= float(a["s0"]) - margin and st.x <= float(a["s1"]) + margin and st.y >= float(a["t0"]) - margin and st.y <= float(a["t1"]) + margin:
-			return true
-	return false
+	# 軸方向の帯(arms()[0])と円周方向の帯(arms()[1])。辞書を作らずに判定する(車輪・硬い点から、毎ステップ呼ばれる)
+	var hs := half_s() + margin
+	if st.x >= -hs and st.x <= hs and st.y >= ARM_AXIAL_T0 - margin and st.y <= ARM_AXIAL_T1 + margin:
+		return true
+	var ht := half_t() + margin
+	return st.x >= CROSS_S - ARM_CIRC_S_LO - margin and st.x <= CROSS_S + ARM_CIRC_S_HI + margin and st.y >= -ht and st.y <= ht
 
 
 ## 建物を隠す範囲か(`contains` に余裕を付けたもの)。extra = 建物の大きさの半分(底の中心だけで決めると、大きな建物が縁にはみ出して残る)。
 func in_zone(angle: float, axial: float, extra := 0.0) -> bool:
 	return contains(angle, axial, ZONE_MARGIN + extra)
+
+
+# --- 滑走路からの出発(空港 段階 3) ---------------------------------------------
+
+## 出発の位置: 滑走路の番号("36" / "18" / "27" / "09")で、進入側の端から START_INSET(m)内側。{"s", "t"(局所の位置)、"ds", "dt"(局所の進む向き。±1 / 0)}。無い番号は {}。
+## 円周方向は、27 と 09 のどちらも出発できる(09 = スピンワードは、離陸が難しい。user 決定)。
+func start_pose(rwy: String) -> Dictionary:
+	var names := runway_names()
+	var half_axial := RUNWAY_LENGTH_AXIAL * 0.5
+	var half_circ := RUNWAY_LENGTH_CIRC * 0.5
+	var axial: Array = names["axial"]                  # [局所の s が負の向きへ進む番号, 正の向きへ進む番号]
+	var circ: Array = names["circ"]
+	if rwy == axial[0]:
+		return {"s": half_axial - START_INSET, "t": 0.0, "ds": -1.0, "dt": 0.0}
+	if rwy == axial[1]:
+		return {"s": -half_axial + START_INSET, "t": 0.0, "ds": 1.0, "dt": 0.0}
+	if rwy == circ[0]:
+		return {"s": CROSS_S, "t": half_circ - START_INSET, "ds": 0.0, "dt": -1.0}
+	if rwy == circ[1]:
+		return {"s": CROSS_S, "t": -half_circ + START_INSET, "ds": 0.0, "dt": 1.0}
+	return {}
+
+
+## 出発の、世界の位置と向き: {"angle", "axial"(コロニーの座標)、"dir"(世界の単位ベクトル。接地面に平行)}。無い番号は {}。
+func start_world(rwy: String) -> Dictionary:
+	var sp := start_pose(rwy)
+	if sp.is_empty():
+		return {}
+	var s: float = sp["s"]
+	var t: float = sp["t"]
+	var p0 := to_pos(s, t)
+	var p1 := to_pos(s + 20.0 * float(sp["ds"]), t + 20.0 * float(sp["dt"]))
+	var up := -Vector3(0.0, p0.y, p0.z).normalized()
+	var d := p1 - p0
+	d = (d - up * d.dot(up)).normalized()
+	var w := to_world(s, t)
+	return {"angle": w.x, "axial": w.y, "dir": d}
+
+
+# --- ILS 風の進入(HUD の中の模擬。地上の設備は無い。空港 段階 3) ---------------------------
+
+## グライドパスの角度(度)・接地点(進入側の端から内側へ。m)・進入の範囲(接地点の手前。m。軸方向・円周方向。円周は 1 周が約 18.8 km なので短い)。
+const ILS_GLIDE_DEG := 3.0
+const ILS_TOUCHDOWN := 300.0
+const ILS_RANGE_AXIAL := 12000.0
+const ILS_RANGE_CIRC := 6000.0
+const ILS_MIN_ALONG := 500.0
+## 自動で選ぶ範囲: 横のずれ角・縦(仰角)・機首の方位とコースの差(度)。
+const ILS_CAPTURE_LOC_DEG := 20.0
+const ILS_CAPTURE_ELEV_DEG := 10.0
+const ILS_CAPTURE_HEADING_DEG := 40.0
+## 指示器の満点(度): 横 ±2.5°、縦 ±0.7°。
+const ILS_FULL_LOC_DEG := 2.5
+const ILS_FULL_GS_DEG := 0.7
+
+
+## この空港の ILS の進入(HUD の方位に合わせた番号): 軸方向の 36 と 18(両方向)・円周方向の 27(アンチスピンワード向き)だけ。**09(スピンワード向き)は、航法支援なし**(user 決定)。
+## 各進入: {"name", "kind"("axial" / "circ")、"td_angle", "td_axial"(接地点。コロニーの座標)、"dir"(Vector2。世界の進む向き (軸方向, スピンワード)。単位)、"heading"(度。HUD の方位)、"range"(m)}。
+func ils_approaches() -> Array:
+	var names := runway_names()
+	var half_axial := RUNWAY_LENGTH_AXIAL * 0.5
+	var half_circ := RUNWAY_LENGTH_CIRC * 0.5
+	var out: Array = []
+	for sigma in [-1.0, 1.0]:                       # 局所の s の進む向き。names["axial"][0] = s が負の向きへ進む番号
+		var name: String = names["axial"][1 if sigma > 0.0 else 0]
+		var td := to_world(-sigma * (half_axial - ILS_TOUCHDOWN), 0.0)
+		# 世界の向き: 局所の +s は、reverse でなければ +x(軸方向)、reverse なら −x
+		var dx: float = sigma * (-1.0 if reverse else 1.0)
+		out.append({"name": name, "kind": "axial", "td_angle": td.x, "td_axial": td.y, "dir": Vector2(dx, 0.0), "heading": fposmod(float(name) * 10.0, 360.0), "range": ILS_RANGE_AXIAL})
+	# 円周方向: アンチスピンワード向きだけ。世界のスピンワードへ進む向きが +、アンチスピンワードは −1
+	var tau := 1.0 if reverse else -1.0             # 局所の t の進む向き(アンチスピンワード向き)
+	var cname: String = names["circ"][1 if tau > 0.0 else 0]
+	var ctd := to_world(CROSS_S, -tau * (half_circ - ILS_TOUCHDOWN))
+	out.append({"name": cname, "kind": "circ", "td_angle": ctd.x, "td_axial": ctd.y, "dir": Vector2(0.0, -1.0), "heading": fposmod(float(cname) * 10.0, 360.0), "range": ILS_RANGE_CIRC})
+	return out
+
+
+## 進入 ap(`ils_approaches` の要素)に対する、位置(角度・軸方向・床からの高さ alt)の偏差:
+## {"along"(接地点までの、進入に沿う距離 m。手前が正)、"lateral"(コースから右へ m)、"loc_deg"(横のずれ角。右が正)、"elev_deg"(仰角)、"gs_deg"(グライドパスからの縦のずれ。上が正)}。
+## 床に沿った座標で計算する(軸方向 = x、円周方向 = 半径 3000 m の弧)。
+static func ils_deviation(ap: Dictionary, angle: float, axial: float, alt: float) -> Dictionary:
+	var dx: float = axial - float(ap["td_axial"])
+	var dy: float = deg_to_rad(wrapf(angle - float(ap["td_angle"]), -180.0, 180.0)) * RADIUS
+	var d: Vector2 = ap["dir"]
+	var along: float = -(dx * d.x + dy * d.y)
+	var lateral: float = dx * (-d.y) + dy * d.x
+	var a: float = maxf(along, 1.0)
+	var elev := rad_to_deg(atan2(maxf(alt, 0.0), a))
+	return {"along": along, "lateral": lateral, "loc_deg": rad_to_deg(atan2(lateral, a)), "elev_deg": elev, "gs_deg": elev - ILS_GLIDE_DEG}
+
+
+## 進入 ap が、自動で選べる範囲か(接地点の手前 ILS_MIN_ALONG〜range、横 ±20°、仰角 ≤ 10°、機首の方位がコースと ±40° 以内)。heading_deg = 機首の HUD の方位。
+static func ils_in_capture(ap: Dictionary, dev: Dictionary, heading_deg: float) -> bool:
+	if float(dev["along"]) < ILS_MIN_ALONG or float(dev["along"]) > float(ap["range"]):
+		return false
+	if absf(float(dev["loc_deg"])) > ILS_CAPTURE_LOC_DEG or float(dev["elev_deg"]) > ILS_CAPTURE_ELEV_DEG:
+		return false
+	return absf(wrapf(heading_deg - float(ap["heading"]), -180.0, 180.0)) <= ILS_CAPTURE_HEADING_DEG
+
+
+# --- 接地面(車輪・墜落の判定。`f16_gear.gd`) ---------------------------------------
+
+## 舗装(滑走路・誘導路・エプロン)の長方形(局所座標)。{"s0","s1","t0","t1","lift"}。標示・芝は含まない。最初に 1 回だけ作る。
+func paved_rects() -> Array:
+	if _paved_cache.is_empty():
+		for rc in rects():
+			if rc["color"] in [COLOR_RUNWAY, COLOR_TAXIWAY, COLOR_APRON]:
+				_paved_cache.append(rc)
+	return _paved_cache
+
+
+## 角度・軸方向の接地面: {"kind": "paved" / "grass" / ""(敷地の外)、"lift": 床からの重ね高さ(m。見えている面の高さ)}。
+func surface_at(angle: float, axial: float) -> Dictionary:
+	if not contains(angle, axial):
+		return {"kind": "", "lift": 0.0}
+	var st := to_local(angle, axial)
+	var lift := -1.0
+	for rc in paved_rects():
+		if st.x >= float(rc["s0"]) and st.x <= float(rc["s1"]) and st.y >= float(rc["t0"]) and st.y <= float(rc["t1"]):
+			lift = maxf(lift, float(rc["lift"]))
+	if lift >= 0.0:
+		return {"kind": "paved", "lift": lift}
+	for path in paths():                                       # 高速離脱誘導路(曲線)の上も舗装
+		if not path["paved"]:
+			continue
+		var pts: PackedVector2Array = path["pts"]
+		var half := float(path["width"]) * 0.5
+		for i in pts.size() - 1:
+			if _dist_to_segment(st, pts[i], pts[i + 1]) <= half:
+				return {"kind": "paved", "lift": float(path["lift"])}
+	return {"kind": "grass", "lift": LIFT_GRASS}
+
+
+static func _dist_to_segment(p: Vector2, a: Vector2, b: Vector2) -> float:
+	var ab := b - a
+	var u := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 1e-9), 0.0, 1.0)
+	return p.distance_to(a + ab * u)
 
 
 # --- 置けるかの判定 -----------------------------------------------------------
@@ -197,7 +350,7 @@ func check_site(field) -> String:
 					return "セクタの縁に近い(角度 %.1f°)" % field.relative_deg(w.x)
 				if absf(w.y) > limit:
 					return "軸方向の端に近い(x = %.0f m)" % w.y
-				if field.ground_altitude(w.x, w.y) > MAX_GROUND:
+				if absf(field.ground_altitude(w.x, w.y)) > MAX_GROUND:
 					return "地面が高い(%.1f m。s = %.0f, t = %.0f)" % [field.ground_altitude(w.x, w.y), s, t]
 				if (field.flags_at(w.x, w.y) & (field.FLAG_LAKE | field.FLAG_RIVER)) != 0:
 					return "湖か川にかかる(s = %.0f, t = %.0f)" % [s, t]
@@ -217,18 +370,75 @@ func rects() -> Array:
 	var half_axial := RUNWAY_LENGTH_AXIAL * 0.5
 	for arm in arms():                                                                         # 芝 = 敷地(十字)
 		out.append(_r(float(arm["s0"]), float(arm["s1"]), float(arm["t0"]), float(arm["t1"]), LIFT_GRASS, COLOR_GRASS))
-	out.append(_r(-half_axial, half_axial, ty - tw, ty + tw, LIFT_PAVED, COLOR_TAXIWAY))       # 平行誘導路
-	for sc in [-half_axial + 100.0, 0.0, half_axial - 100.0]:                                  # 取り付けの誘導路
-		out.append(_r(sc - tw, sc + tw, hw, ty - tw, LIFT_PAVED, COLOR_TAXIWAY))
+	_taxi_system(out, false, 0.0, half_axial, ty, 1.0, true, [[CROSS_S - hw, CROSS_S + hw]])                                   # 軸方向の滑走路の誘導路網(平行・端の連絡路・転回パッド・中央の連絡路)
+	_taxi_system(out, true, CROSS_S, RUNWAY_LENGTH_CIRC * 0.5, CIRC_TAXIWAY_OFFSET, 1.0, false, [[-hw, hw]])  # 円周方向の滑走路の誘導路網(+s 側。中央の連絡路は、軸方向の滑走路の上になるので無し)
 	out.append(_r(-500.0, 500.0, ty + tw, ty + tw + APRON_DEPTH, LIFT_PAVED, COLOR_APRON))     # エプロン
 	_runway(out, false, 0.0, RUNWAY_LENGTH_AXIAL * 0.5, CROSS_S - hw, CROSS_S + hw)            # 軸方向の滑走路(t = 0 の線。円周方向の滑走路との交差部の標示は省く)
 	_runway(out, true, CROSS_S, RUNWAY_LENGTH_CIRC * 0.5, -hw, hw)                              # 円周方向の滑走路(s = CROSS_S の線。同)
-	# 誘導路の中心線(黄)。円周方向の滑走路の上は描かない(滑走路の標示が優先)
-	out.append(_r(-half_axial, CROSS_S - hw, ty - 0.15, ty + 0.15, LIFT_MARK, COLOR_YELLOW))
-	out.append(_r(CROSS_S + hw, half_axial, ty - 0.15, ty + 0.15, LIFT_MARK, COLOR_YELLOW))
-	for sc in [-half_axial + 100.0, 0.0, half_axial - 100.0]:
-		out.append(_r(sc - 0.15, sc + 0.15, hw, ty - 0.15, LIFT_MARK, COLOR_YELLOW))
 	return out
+
+
+## 滑走路 1 本ぶんの誘導路網(長方形の部分)を out に足す。曲線(高速離脱誘導路)は `paths()`。
+## 滑走路に沿う座標 a(along_t = true なら t、false なら s)・横の座標 c(中心線からの距離。誘導路のある側が side × 正)。center = 滑走路の中心線の位置(もう一方の座標)。
+## - 平行誘導路: c = off。a は、滑走路の両端の外 TAXI_END_EXT まで。
+## - 転回パッド: 滑走路の両端の外 TAXI_END_EXT の舗装(滑走路の幅)。
+## - 端の連絡路: 平行誘導路の端から、転回パッドへ(a = ±(H + TAXI_END_EXT − 12))。端へ回り込める。
+## - 中央の連絡路(with_center): a = 0 で、滑走路の縁から平行誘導路へ。
+## 黄の中心線も足す(路面の標示)。
+func _taxi_system(out: Array, along_t: bool, center: float, half_len: float, off: float, side: float, with_center: bool, skips: Array) -> void:
+	var hw := RUNWAY_WIDTH * 0.5
+	var tw := TAXIWAY_WIDTH * 0.5
+	var ext := half_len + TAXI_END_EXT
+	var conn := ext - tw                                                                 # 端の連絡路の中心(a)
+	var c_lo := minf(side * (-hw), side * (off + tw))
+	var c_hi := maxf(side * (-hw), side * (off + tw))
+	out.append(_m(along_t, center, -ext, ext, side * (off - tw), side * (off + tw), LIFT_PAVED, COLOR_TAXIWAY) if side > 0.0 else _m(along_t, center, -ext, ext, side * (off + tw), side * (off - tw), LIFT_PAVED, COLOR_TAXIWAY))
+	for e in [-1.0, 1.0]:
+		var a0: float = minf(e * half_len, e * ext)
+		var a1: float = maxf(e * half_len, e * ext)
+		out.append(_m(along_t, center, a0, a1, -hw, hw, LIFT_RUNWAY, COLOR_RUNWAY))                                  # 転回パッド
+		out.append(_m(along_t, center, e * conn - tw, e * conn + tw, c_lo, c_hi, LIFT_PAVED, COLOR_TAXIWAY))         # 端の連絡路
+		out.append(_m(along_t, center, e * conn - 0.15, e * conn + 0.15, minf(0.0, side * (off + 0.15)), maxf(0.0, side * (off + 0.15)), LIFT_MARK, COLOR_YELLOW))
+	if with_center:
+		out.append(_m(along_t, center, -tw, tw, minf(side * hw, side * (off - tw)), maxf(side * hw, side * (off - tw)), LIFT_PAVED, COLOR_TAXIWAY))
+		out.append(_m(along_t, center, -0.15, 0.15, minf(side * hw, side * off), maxf(side * hw, side * off), LIFT_MARK, COLOR_YELLOW))
+	# 平行誘導路の中心線(skips = 別の滑走路を横切る範囲(a)は、描かない = 滑走路の標示が優先)
+	var a_cur := -conn
+	for sk in skips:
+		if float(sk[0]) > a_cur:
+			out.append(_m(along_t, center, a_cur, minf(float(sk[0]), conn), side * off - 0.15, side * off + 0.15, LIFT_MARK, COLOR_YELLOW))
+		a_cur = maxf(a_cur, float(sk[1]))
+	if a_cur < conn:
+		out.append(_m(along_t, center, a_cur, conn, side * off - 0.15, side * off + 0.15, LIFT_MARK, COLOR_YELLOW))
+
+
+## 曲線の舗装(高速離脱誘導路): {"pts": PackedVector2Array(局所の (s, t) の折れ線)、"width", "lift", "color"}。最初に 1 回だけ作る。
+## 進行方向 σ(+1 = a が増える向き)ごとに、滑走路の中心線(c = 0)から、平行誘導路(c = off)へ、a 方向 EXIT_LENGTH で、なめらかに(3 次ベジェ。両端は a 方向に接する)移る。始点は、進入側へ EXIT_START。
+func paths() -> Array:
+	if _paths_cache.is_empty():
+		_build_paths(_paths_cache, false, 0.0, RUNWAY_LENGTH_AXIAL * 0.5, TAXIWAY_OFFSET, 1.0)
+		_build_paths(_paths_cache, true, CROSS_S, RUNWAY_LENGTH_CIRC * 0.5, CIRC_TAXIWAY_OFFSET, 1.0)
+	return _paths_cache
+
+
+func _build_paths(out: Array, along_t: bool, center: float, half_len: float, off: float, side: float) -> void:
+	for sigma in [-1.0, 1.0]:
+		var a0: float = -sigma * EXIT_START                                  # 進行方向 σ の機が、進入側(−σ 側)の EXIT_START から離脱する
+		var a3: float = a0 + sigma * EXIT_LENGTH
+		var k := 0.5 * EXIT_LENGTH
+		var pts := PackedVector2Array()
+		var yel := PackedVector2Array()
+		for i in 17:
+			var u := float(i) / 16.0
+			var p0 := Vector2(a0, 0.0)
+			var p1 := Vector2(a0 + sigma * k, 0.0)
+			var p2 := Vector2(a3 - sigma * k, side * off)
+			var p3 := Vector2(a3, side * off)
+			var q := p0 * pow(1.0 - u, 3.0) + p1 * 3.0 * u * pow(1.0 - u, 2.0) + p2 * 3.0 * u * u * (1.0 - u) + p3 * pow(u, 3.0)
+			var st := Vector2(center + q.y, q.x) if along_t else Vector2(q.x, center + q.y)       # (a, c) → 局所の (s, t)
+			pts.append(st)
+		out.append({"pts": pts, "width": TAXIWAY_WIDTH, "lift": LIFT_PAVED + 0.01, "color": COLOR_TAXIWAY, "paved": true})
+		out.append({"pts": pts, "width": 0.3, "lift": LIFT_MARK, "color": COLOR_YELLOW, "paved": false})
 
 
 ## 滑走路 1 本(舗装 + 白の標示)を out に足す。along_t = true なら t の向きに延びる(円周方向。s = center が中心線)、false なら s の向き(軸方向。t = center が中心線)。half_len = 長さの半分。
@@ -298,6 +508,8 @@ func build_mesh() -> ArrayMesh:
 	var indices := PackedInt32Array()
 	for rc in rects():
 		_add_rect(vertices, normals, colors, indices, rc)
+	for path in paths():
+		_add_path(vertices, normals, colors, indices, path)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
@@ -328,6 +540,32 @@ func _add_rect(vertices: PackedVector3Array, normals: PackedVector3Array, colors
 			var v2 := v0 + nt + 1
 			var v3 := v2 + 1
 			indices.append_array(PackedInt32Array([v0, v1, v2, v1, v3, v2]))
+
+
+## 曲線の舗装(`paths()` の 1 本)を、折れ線に沿った帯として足す(幅 width。局所の (s, t) の平面で、折れ線の左右に半分ずつ)。
+func _add_path(vertices: PackedVector3Array, normals: PackedVector3Array, colors: PackedColorArray, indices: PackedInt32Array, path: Dictionary) -> void:
+	var pts: PackedVector2Array = path["pts"]
+	var half: float = float(path["width"]) * 0.5
+	var base := vertices.size()
+	for i in pts.size():
+		var d: Vector2
+		if i == 0:
+			d = pts[1] - pts[0]
+		elif i == pts.size() - 1:
+			d = pts[i] - pts[i - 1]
+		else:
+			d = pts[i + 1] - pts[i - 1]
+		d = d.normalized()
+		var n := Vector2(-d.y, d.x) * half
+		for sg in [-1.0, 1.0]:
+			var q: Vector2 = pts[i] + n * sg
+			var p := to_pos(q.x, q.y, float(path["lift"]))
+			vertices.append(p)
+			normals.append(-Vector3(0.0, p.y, p.z).normalized())
+			colors.append(path["color"])
+	for i in pts.size() - 1:
+		var v0 := base + i * 2
+		indices.append_array(PackedInt32Array([v0, v0 + 1, v0 + 2, v0 + 1, v0 + 3, v0 + 2]))
 
 
 ## 箱の、ワールドでの向き: {"base"(底の中心), "up", "right"(s の向き), "depth_dir"(t の向き)}。

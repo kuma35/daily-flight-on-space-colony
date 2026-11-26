@@ -41,6 +41,10 @@ const VEHICLE_F16 := 3
 @onready var mountain_check: CheckBox = $Panel/Margin/Items/MountainCheck
 @onready var game_mode_option: OptionButton = $AircraftPanel/Margin/Items/F16Page/GameModeRow/GameModeOption
 @onready var aircraft_row: HBoxContainer = $AircraftPanel/Margin/Items/F16Page/AircraftRow
+@onready var rings_check: CheckBox = $AircraftPanel/Margin/Items/F16Page/RingsCheck
+@onready var tail_check: CheckBox = $AircraftPanel/Margin/Items/F16Page/TailCheck
+@onready var sink_check: CheckBox = $AircraftPanel/Margin/Items/F16Page/SinkCheck
+@onready var start_option: OptionButton = $AircraftPanel/Margin/Items/F16Page/StartRow/StartOption
 @onready var aircraft_option: OptionButton = $AircraftPanel/Margin/Items/F16Page/AircraftRow/AircraftOption
 @onready var stick_feel_option: OptionButton = $AircraftPanel/Margin/Items/F16Page/StickFeelRow/StickFeelOption
 @onready var hud_color_option: OptionButton = $AircraftPanel/Margin/Items/F16Page/HudColorRow/HudColorOption
@@ -72,6 +76,10 @@ func _ready() -> void:
 	detail_check.toggled.connect(UiState.set_building_detail)
 	mountain_check.toggled.connect(UiState.set_end_mountain)
 	game_mode_option.item_selected.connect(UiState.set_game_mode)
+	start_option.item_selected.connect(UiState.set_start_mode)
+	rings_check.toggled.connect(UiState.set_approach_rings)
+	tail_check.toggled.connect(UiState.set_relaxed_tail)
+	sink_check.toggled.connect(UiState.set_relaxed_sink)
 	for name in UiState.STICK_FEEL_NAMES:
 		stick_feel_option.add_item(name)
 	stick_feel_option.item_selected.connect(UiState.set_stick_feel)
@@ -108,6 +116,10 @@ func _ready() -> void:
 	detail_check.set_pressed_no_signal(UiState.building_detail)
 	mountain_check.set_pressed_no_signal(UiState.end_mountain)
 	game_mode_option.select(UiState.game_mode)
+	start_option.select(UiState.start_mode)
+	rings_check.set_pressed_no_signal(UiState.approach_rings)
+	tail_check.set_pressed_no_signal(UiState.relaxed_tail)
+	sink_check.set_pressed_no_signal(UiState.relaxed_sink)
 	stick_feel_option.select(UiState.stick_feel)
 	hud_color_option.select(UiState.hud_color_preset)
 	hud_units_option.select(UiState.hud_units)

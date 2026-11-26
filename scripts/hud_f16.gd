@@ -35,6 +35,15 @@ const PRESET_COLORS := {
 	ColorPreset.RED: Color(1.0, 0.3, 0.25, 0.95),
 }
 
+## ILS の指示器の満点(度。`airport.gd` の ILS_FULL_LOC_DEG・ILS_FULL_GS_DEG と同じ)と、AOA 指示器の進入の迎角の帯(度。F-16 の進入は 13°)。
+const ILS_FULL_LOC_DEG := 2.5
+const ILS_FULL_GS_DEG := 0.7
+const AOA_BAND_LOW := 11.0
+const AOA_BAND_HIGH := 15.0
+## 接地の沈下速度の上限(m/s。`f16_gear.gd` の HARD_LANDING_SINK と同じ)と、ILS のグライドパスの角度(度。`airport.gd` の ILS_GLIDE_DEG と同じ)。VS のテープの許容範囲・目印に使う。
+## (メニューで緩めたときは、場面が `sink_limit_ms` を書き換える)
+var sink_limit_ms := 4.5
+const ILS_GLIDE_DEG := 3.0
 const MS_TO_KT := 1.943844
 const M_TO_FT := 3.280840
 const MS_TO_KMH := 3.6
@@ -109,6 +118,18 @@ const MS_TO_KMH := 3.6
 @export var gear_down := false
 @export var gear_warn := false
 @export var flap_deg := 0.0
+## ホイールブレーキを押している(WB)・駐機の保持(PARK。停止して、スロットルがアイドル)。
+@export var wheel_brake := false
+@export var parked := false
+## ILS 風の進入の指示器(脚を出しているとき。空港 段階 3)。ils_on = 指示器を出す(進入が範囲内)、ils_loc_dev = 横のずれ角(度。コースの右が正)、ils_gs_dev = 縦のずれ(度。グライドパスの上が正)、ils_dist_m = 接地点までの距離(m)。
+@export var ils_on := false
+@export var ils_loc_dev := 0.0
+@export var ils_gs_dev := 0.0
+@export var ils_dist_m := 0.0
+## 垂直速度(m/s。上昇が正。ILS のとき表示)・迎角(度)・AOA 指示器を出すか(脚を出しているとき)。
+@export var vs_ms := 0.0
+@export var aoa_deg := 0.0
+@export var aoa_on := false
 
 var _font: Font
 var hud_color := Color()  # 今描いている色。color_preset から決める
@@ -186,6 +207,11 @@ func _draw() -> void:
 	_draw_heading_tape()
 	_draw_bank_scale()
 	_draw_data_block()
+	if ils_on:
+		_draw_ils(fpm)
+	if aoa_on:
+		_draw_vs()
+		_draw_aoa()
 
 
 # --- ピッチスケールと速度ベクトル -----------------------------------------
@@ -507,7 +533,7 @@ func _draw_data_block() -> void:
 		var vs := stall_speed * (MS_TO_KT if units == Units.IMPERIAL else MS_TO_KMH)
 		_text(Vector2(left, y + step * 4.0), "STL %d%s" % [roundi(vs), "kt" if units == Units.IMPERIAL else "km/h"], HORIZONTAL_ALIGNMENT_LEFT)
 	var row := 5
-	var gear_text := gear_text_for(gear_down, gear_warn, flap_deg)
+	var gear_text := gear_text_for(gear_down, gear_warn, flap_deg, wheel_brake, parked)
 	if gear_text != "":                                          # 脚・フラップは、STL の下の 1 行(横に並べると、小さい窓や km/h 表示で重なる)
 		_text(Vector2(left, y + step * float(row)), gear_text, HORIZONTAL_ALIGNMENT_LEFT)
 		row += 1
@@ -519,19 +545,99 @@ func _draw_data_block() -> void:
 		row += 1
 
 
-## 脚・フラップの表示。脚が下りていれば "GEAR"(制限速度超過は "GEAR!")、フラップが下がっていれば " FLAP 20"。どちらも無ければ ""。
-static func gear_text_for(down: bool, warn: bool, flap: float) -> String:
+## 脚・フラップ・ブレーキの表示。脚が下りていれば "GEAR"(制限速度超過は "GEAR!")、フラップが下がっていれば " FLAP 20"、駐機の保持なら " PARK"、ブレーキを押していれば " WB"。何も無ければ ""。
+static func gear_text_for(down: bool, warn: bool, flap: float, brake := false, park := false) -> String:
 	var t := ""
 	if down:
 		t = "GEAR!" if warn else "GEAR"
 	if flap >= 1.0:
 		t += (" " if t != "" else "") + "FLAP %d" % roundi(flap)
+	if park:
+		t += (" " if t != "" else "") + "PARK"
+	elif brake:
+		t += (" " if t != "" else "") + "WB"
 	return t
 
 
 ## 機軸から角度 deg だけ離れた方向が、画面の中央から何 px 離れて見えるか。
 func _project(deg: float) -> float:
 	return _focal * tan(deg_to_rad(deg))
+
+
+# --- ILS 風の進入の指示器・垂直速度・AOA(脚を出しているとき。空港 段階 3) -------------------
+
+## ILS の十字: 縦の針(横のずれ)と横の針(縦のずれ)。FPM(速度ベクトル)を中心に、針の交点を出す。針の交点が FPM に重なれば、コース・グライドパス上。
+## 針は、「進む先」を示す(右へずれていれば、針は左。高ければ、針は下)。満点(横 ±2.5°・縦 ±0.7°)を超えたら、端で止める。
+func _draw_ils(fpm: Vector2) -> void:
+	var full := _s * 0.12
+	var dx := clampf(-ils_loc_dev / ILS_FULL_LOC_DEG, -1.0, 1.0) * full
+	var dy := clampf(ils_gs_dev / ILS_FULL_GS_DEG, -1.0, 1.0) * full
+	var c := fpm + Vector2(dx, dy)
+	draw_line(Vector2(c.x, fpm.y - full * 1.15), Vector2(c.x, fpm.y + full * 1.15), hud_color, _lw * 1.5, true)      # 縦の針(横のずれ)
+	draw_line(Vector2(fpm.x - full * 1.15, c.y), Vector2(fpm.x + full * 1.15, c.y), hud_color, _lw * 1.5, true)      # 横の針(縦のずれ)
+	for k in [-1.0, -0.5, 0.5, 1.0]:                                                                                 # 満点の目盛り(横・縦)
+		draw_line(fpm + Vector2(k * full, -_s * 0.008), fpm + Vector2(k * full, _s * 0.008), hud_color, _lw, true)
+		draw_line(fpm + Vector2(-_s * 0.008, k * full), fpm + Vector2(_s * 0.008, k * full), hud_color, _lw, true)
+	var dist_text := "D %.1f%s" % [ils_dist_m / (1852.0 if units == Units.IMPERIAL else 1000.0), "nm" if units == Units.IMPERIAL else "km"]
+	_text(fpm + Vector2(0.0, full * 1.15 + _fs * 1.4), dist_text, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## 垂直速度(VS)のテープ(実機の VVI と同様に、ピッチスケールと高度テープの間。2026-11-26 user 指示)。
+## 目盛り: imperial = ±2000 ft/min(500 ごと)、metric = ±10 m/s(2.5 ごと)。三角 = 現在の VS。太い線 = **許容される降下速度の範囲**(接地の沈下速度の上限 `AOA_...`/`SINK_LIMIT_MS`
+## = 4.5 m/s まで。超えて接地するとハードランディング)。◁ = ILS のグライドパス(3°)を保つ降下速度(速度 × sin 3°。ILS の進入のとき)。数値は下に(10 ft/min・0.1 m/s 単位)。
+func _draw_vs() -> void:
+	var imperial := units == Units.IMPERIAL
+	var unit_k := 196.85 if imperial else 1.0                     # m/s → 表示の単位
+	var full := 2000.0 if imperial else 10.0                      # 目盛りの端(± 表示の単位)
+	var x := _rect.end.x - _s * 0.255
+	var cy := _rect.position.y + _s * 0.5
+	var half_h := _s * 0.21
+	var y_of := func(v: float) -> float: return cy - clampf(v * unit_k, -full, full) / full * half_h
+	draw_line(Vector2(x, cy - half_h), Vector2(x, cy + half_h), hud_color, _lw, true)
+	for k in range(-4, 5):
+		var tick_v: float = float(k) * full / 4.0
+		var major := (k % 2 == 0)
+		var ty: float = cy - tick_v / full * half_h
+		draw_line(Vector2(x - _s * (0.012 if major else 0.007), ty), Vector2(x, ty), hud_color, _lw, true)
+		if major and k != 0:
+			_text(Vector2(x - _s * 0.018, ty + _fs * 0.35), "%d" % absi(roundi(tick_v / (1000.0 if imperial else 1.0))), HORIZONTAL_ALIGNMENT_RIGHT)
+	_text(Vector2(x - _s * 0.018, cy + _fs * 0.35), "0", HORIZONTAL_ALIGNMENT_RIGHT)
+	# 許容される降下速度(接地の沈下速度の上限まで): 0 から −SINK_LIMIT_MS
+	draw_line(Vector2(x + _s * 0.008, y_of.call(0.0)), Vector2(x + _s * 0.008, y_of.call(-sink_limit_ms)), hud_color, _lw * 3.0, true)
+	if ils_on:                                                      # ILS のグライドパス(3°)を保つ降下速度
+		var gy: float = y_of.call(-airspeed * sin(deg_to_rad(ILS_GLIDE_DEG)))
+		draw_line(Vector2(x + _s * 0.016, gy), Vector2(x + _s * 0.034, gy - _s * 0.008), hud_color, _lw, true)
+		draw_line(Vector2(x + _s * 0.016, gy), Vector2(x + _s * 0.034, gy + _s * 0.008), hud_color, _lw, true)
+	var py: float = y_of.call(vs_ms)
+	var tri := PackedVector2Array([Vector2(x + _s * 0.004, py), Vector2(x + _s * 0.026, py - _s * 0.011), Vector2(x + _s * 0.026, py + _s * 0.011)])
+	draw_colored_polygon(tri, hud_color)
+	var text: String
+	if imperial:
+		text = "%d" % (roundi(vs_ms * 196.85 / 10.0) * 10)
+	else:
+		text = "%.1f" % vs_ms
+	_text(Vector2(x, cy + half_h + _fs * 1.6), "VS " + text, HORIZONTAL_ALIGNMENT_CENTER)
+
+
+## AOA 指示器: 画面の左下の縦の目盛り(0〜25°)。進入の迎角(13°。帯 11〜15°)を太く。いまの迎角を、右側の三角と数値で。
+func _draw_aoa() -> void:
+	var gx := maxf(_s * 0.04, _rect.position.x - _s * 0.10)
+	var top := size.y * 0.52
+	var bottom := size.y * 0.90
+	var h := bottom - top
+	var a_max := 25.0
+	draw_line(Vector2(gx, top), Vector2(gx, bottom), hud_color, _lw, true)
+	for a in [0.0, 5.0, 10.0, 15.0, 20.0, 25.0]:
+		var y: float = bottom - float(a) / a_max * h
+		draw_line(Vector2(gx - _s * 0.012, y), Vector2(gx + _s * 0.012, y), hud_color, _lw, true)
+		_text(Vector2(gx - _s * 0.05, y + _fs * 0.35), "%d" % a, HORIZONTAL_ALIGNMENT_RIGHT)
+	var y_lo := bottom - AOA_BAND_LOW / a_max * h
+	var y_hi := bottom - AOA_BAND_HIGH / a_max * h
+	draw_line(Vector2(gx + _s * 0.012, y_lo), Vector2(gx + _s * 0.012, y_hi), hud_color, _lw * 3.0, true)             # 進入の迎角の帯(11〜15°)
+	var ay := bottom - clampf(aoa_deg, 0.0, a_max) / a_max * h
+	var tri := PackedVector2Array([Vector2(gx + _s * 0.02, ay), Vector2(gx + _s * 0.045, ay - _s * 0.013), Vector2(gx + _s * 0.045, ay + _s * 0.013)])
+	draw_colored_polygon(tri, hud_color)
+	_text(Vector2(gx, top - _fs * 0.8), "AOA %.1f" % aoa_deg, HORIZONTAL_ALIGNMENT_CENTER)
 
 
 # --- 文字 -------------------------------------------------------------------

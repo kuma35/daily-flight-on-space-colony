@@ -22,6 +22,7 @@ var _results := []
 
 
 func _initialize() -> void:
+	root.get_node("UiState").start_mode = 0                      # 利用者の ui.cfg の「出発」(滑走路)に依らない(空中の出発で検査する)
 	if not FileAccess.file_exists("user://terrain/okutama/meta.json"):
 		print("地形のデータが無いので、飛ばす")
 		quit()

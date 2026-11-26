@@ -22,6 +22,9 @@ const ALPHA_MAX := 25.0              # 度
 const ALPHA_MIN := -10.0
 const MANEUVER_GAIN := 0.5           # 機動のレートの先行入力の係数(1 = 実際の荷重が要求するレートの全部。1.0 は中速の全引きで迎角が上限を最大 2.5° 超えた。0 = 入れない)
 
+## 地上モード(接地中。空港 段階 3): スティックを、水平尾翼・エルロンへ直接。ピッチは、滑走中の機首上げ(約 70 m/s で全引き)が強すぎないよう、この割合に。
+const GROUND_PITCH_GAIN := 0.7
+
 const ROLL_RATE_MAX := 4.0           # rad/s
 const DH_RATE_MAX := 60.0            # 水平尾翼の速度制限(度/s。実機と同程度)
 
@@ -85,26 +88,44 @@ func measured_load(f, info: Dictionary) -> float:
 const TABLE_STEP := 0.5
 var _dh_table := PackedFloat64Array()
 var _cn_table := PackedFloat64Array()
+## 着陸形態(後縁フラップ最大 + 脚)の表。後縁フラップの下げ角の割合(flap_pos / FLAP_MAX_DEG)で、クリーンの表との間を補間する(空港 段階 3)。
+var _dh_table_flap := PackedFloat64Array()
+var _cn_table_flap := PackedFloat64Array()
 
 
 func _build_tables(f) -> void:
 	_dh_table.clear()
 	_cn_table.clear()
+	_dh_table_flap.clear()
+	_cn_table_flap.clear()
 	var a := ALPHA_MIN
 	while a <= ALPHA_MAX + 1e-9:
-		var dh := _solve_trim_dh(f, a)
-		var c: Dictionary = f.aero.coefficients(a, 0.0, dh, 0.0, 0.0, f.lef_deflection(a), 0.0, 0.0, 0.0, 150.0, f.xcg)
-		_dh_table.append(dh)
-		_cn_table.append(-c["CZ"])
+		for with_flap in [false, true]:
+			var dh := _solve_trim_dh(f, a, with_flap)
+			var c: Dictionary = f.aero.coefficients(a, 0.0, dh, 0.0, 0.0, f.lef_deflection(a), 0.0, 0.0, 0.0, 150.0, f.xcg)
+			var cn: float = -c["CZ"]
+			if with_flap:                                  # f16_flight.gd の evaluate と同じ増分(後縁フラップ最大・脚)
+				var ca := cos(deg_to_rad(a))
+				var sa := sin(deg_to_rad(a))
+				var d_cl: float = f.FLAP_CL * clampf((30.0 - a) / 10.0, 0.0, 1.0)
+				cn += d_cl * ca + (f.FLAP_CD + f.GEAR_CD) * sa
+			if with_flap:
+				_dh_table_flap.append(dh)
+				_cn_table_flap.append(cn)
+			else:
+				_dh_table.append(dh)
+				_cn_table.append(cn)
 		a += TABLE_STEP
 
 
-func _solve_trim_dh(f, alpha: float) -> float:
+func _solve_trim_dh(f, alpha: float, with_flap := false) -> float:
 	var lo := -25.0
 	var hi := 25.0
 	for k in 24:
 		var mid := 0.5 * (lo + hi)
 		var cm: float = f.aero.coefficients(alpha, 0.0, mid, 0.0, 0.0, f.lef_deflection(alpha), 0.0, 0.0, 0.0, 150.0, f.xcg)["Cm"]
+		if with_flap:
+			cm += f.FLAP_CM
 		# δh を大きくする(後縁を下げる)と機首下げ → Cm が減る。Cm > 0 なら δh を増やす
 		if cm > 0.0:
 			lo = mid
@@ -122,7 +143,14 @@ func _interp(table: PackedFloat64Array, alpha: float) -> float:
 ## 迎角 alpha(度)での荷重倍数(釣り合いの水平尾翼角のとき)。
 func load_at(f, alpha: float, qbar: float, mach: float) -> float:
 	var thrust_z: float = f.thrust * sin(deg_to_rad(alpha))
-	return (_interp(_cn_table, alpha) * f.lift_scale(mach) * qbar * Aero.WING_AREA + thrust_z) / (f.MASS * G0)
+	return (_interp_cfg(_cn_table, _cn_table_flap, alpha, f) * f.lift_scale(mach) * qbar * Aero.WING_AREA + thrust_z) / (f.MASS * G0)
+
+
+## クリーンの表と着陸形態の表を、後縁フラップの下げ角の割合で補間した値。
+func _interp_cfg(clean: PackedFloat64Array, flap: PackedFloat64Array, alpha: float, f) -> float:
+	var frac := clampf(f.flap_pos / f.FLAP_MAX_DEG, 0.0, 1.0)
+	var c := _interp(clean, alpha)
+	return c if frac <= 0.0 else lerpf(c, _interp(flap, alpha), frac)
 
 
 ## 荷重 nz を出す迎角(度)を、表から逆算する。
@@ -142,6 +170,8 @@ func alpha_for_load(f, nz: float, qbar: float, mach: float) -> float:
 func share_tables_from(other) -> void:
 	_dh_table = other._dh_table
 	_cn_table = other._cn_table
+	_dh_table_flap = other._dh_table_flap
+	_cn_table_flap = other._cn_table_flap
 
 
 ## 迎角の表を作る(最初の update() で約 0.2 s かかる。飛行の開始前に呼ぶとカクつかない)。
@@ -153,6 +183,24 @@ func prepare(f) -> void:
 ## 操縦入力から、機体の操縦入力と水平尾翼のトリムを決める。dt 秒進めるごとに呼ぶ。
 func update(f, stick_pitch: float, stick_roll: float, pedal: float, dt: float) -> void:
 	prepare(f)
+	if f.wow:
+		# 地上モード: 荷重の制御則を切って、スティックを舵面へ直接(離地で wow が false になると、`engaged = false` から、荷重の制御則へ無衝撃で引き継ぐ)。
+		# ペダルは、方向舵と前輪操向(f.yaw をそのまま。前輪の舵角は f16_gear.gd)
+		engaged = false
+		integ = 0.0
+		# 水平尾翼の指令は、速度制限(DH_RATE_MAX)で、スティックの指令へ動く(離地・接地の切り替えで、指令が 1 ステップで跳ばない。critic の実測: 17.5° → 1° の跳び)。
+		# 現在の舵角を `pitch_trim_dh` に移して、`pitch` は 0 にする(空中の法則と同じ形)
+		var dh_now: float = clampf(-f.DH_MAX * f.pitch + f.pitch_trim_dh, -f.DH_MAX, f.DH_MAX)
+		var dh_target: float = -f.DH_MAX * clampf(stick_pitch, -1.0, 1.0) * GROUND_PITCH_GAIN
+		f.pitch = 0.0
+		f.pitch_trim_dh = clampf(dh_now + clampf(dh_target - dh_now, -DH_RATE_MAX * dt, DH_RATE_MAX * dt), -f.DH_MAX, f.DH_MAX)
+		# 横・方向は、空中と同じ法則(ロールレートの指令 + ヨーダンパー)。ダンパーが無いと、接地直後の翼がほとんど荷重を受けない速度で、ロールが発散する
+		# 地上のバンクは、前輪の舵角の制限・方向舵の弱めで抑える。**エルロンで翼を水平に保つ制御は、入れない**(ブレーキ中に、ロールとヨーが発散した。試験で確認 2026-11-26)
+		f.roll = clampf(k_p * (ROLL_RATE_MAX * clampf(stick_roll, -1.0, 1.0) - f.omega.x), -1.0, 1.0)
+		r_lp += (f.omega.z - r_lp) * clampf(dt / yaw_washout_tau, 0.0, 1.0)
+		f.yaw = clampf(pedal - k_yaw_r * (f.omega.z - r_lp), -1.0, 1.0)
+		last = {"ground": true}
+		return
 	var info: Dictionary = f.evaluate(f.pos, f.vel, f.basis, f.omega)
 	var speed: float = info["speed"]
 	var qbar: float = info["qbar"]
@@ -206,7 +254,7 @@ func update(f, stick_pitch: float, stick_roll: float, pedal: float, dt: float) -
 	var at_limit := (a_cmd >= ALPHA_MAX - 0.01 and load_err > 0.0) or (a_cmd <= ALPHA_MIN + 0.01 and load_err < 0.0)
 	if not at_limit:
 		integ = clampf(integ + k_i * load_err * dt, -10.0, 10.0)
-	var dh_ff := _interp(_dh_table, a_cmd)
+	var dh_ff := _interp_cfg(_dh_table, _dh_table_flap, a_cmd, f)
 	# ピッチレートのフィードバックは、経路に沿うのに必要なレート(円周方向の飛行では約 3°/s)との差にかける。
 	# 差でなく絶対値にかけると、この正常な回転を打ち消す水平尾翼のずれが常に出る。
 	# JP: 機動のレートも含める。**いま実際に出ている**揚力(機体の揚力軸方向に nz·g)が、基準(経路の法線方向に n_hold·g)

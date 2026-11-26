@@ -206,6 +206,27 @@ popup/item_2/id = 2
 popup/item_3/text = "対戦(敵機)"
 popup/item_3/id = 3
 
+[node name="StartRow" type="HBoxContainer" parent="AircraftPanel/Margin/Items/F16Page"]
+
+[node name="StartLabel" type="Label" parent="AircraftPanel/Margin/Items/F16Page/StartRow"]
+layout_mode = 2
+text = "出発"
+
+[node name="StartOption" type="OptionButton" parent="AircraftPanel/Margin/Items/F16Page/StartRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+item_count = 5
+popup/item_0/text = "空中(今までどおり)"
+popup/item_0/id = 0
+popup/item_1/text = "滑走路 36(+x 向き。空港のある陸)"
+popup/item_1/id = 1
+popup/item_2/text = "滑走路 18(−x 向き)"
+popup/item_2/id = 2
+popup/item_3/text = "滑走路 27(アンチスピンワード向き。短くて離陸できる)"
+popup/item_3/id = 3
+popup/item_4/text = "滑走路 09(スピンワード向き。難しい)"
+popup/item_4/id = 4
+
 [node name="AircraftRow" type="HBoxContainer" parent="AircraftPanel/Margin/Items/F16Page"]
 
 [node name="AircraftLabel" type="Label" parent="AircraftPanel/Margin/Items/F16Page/AircraftRow"]
@@ -285,6 +306,25 @@ size_flags_horizontal = 3
 min_value = 0.0
 max_value = 6.0
 value = 2.0
+
+[node name="PracticeLabel" type="Label" parent="AircraftPanel/Margin/Items/F16Page"]
+layout_mode = 2
+text = "着陸の練習"
+
+[node name="RingsCheck" type="CheckBox" parent="AircraftPanel/Margin/Items/F16Page"]
+layout_mode = 2
+tooltip_text = "空港の進入(36 / 18 / 27)の、3° のグライドパスに沿って、輪を並べる。輪の中を通ると、ILS の針が中央になる。衝突しない"
+text = "進入パスのリング"
+
+[node name="TailCheck" type="CheckBox" parent="AircraftPanel/Margin/Items/F16Page"]
+layout_mode = 2
+tooltip_text = "尻もちの限界を、機首上げ 約 14° から 約 18.7° に上げる(AOA 11〜15° のまま引き起こしても、尾部が触れにくい)"
+text = "尻もちを緩める(約 18°)"
+
+[node name="SinkCheck" type="CheckBox" parent="AircraftPanel/Margin/Items/F16Page"]
+layout_mode = 2
+tooltip_text = "ハードランディングの沈下速度の上限を、4.5 m/s から 6 m/s に上げる(VS テープの許容の線も)"
+text = "沈下の上限を 6 m/s に"
 
 [node name="EditPanel" type="PanelContainer" parent="."]
 visible = false
