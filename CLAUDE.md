@@ -106,7 +106,7 @@ tools/snapshot.sh hud-f16 "F-16 風 HUD を追加"    # 第2引数の一行説�
 - ユーザーデータ(`user://`。設定・チェックの PNG・ログ)は `~/.local/share/godot/app_userdata/Daily Flight on Space Colony/`。
   プロジェクト名 `config/name` から決まる(2026-10-30 に元プロジェクトの `Daily Life on Space Colony` から変更。元の保存先とは別で、元のデータは移していない。引き継ぐべきものが無かったため)。
 - 挙動を触ったら `tools/checks/*.gd` を回す。`--script` で検証できる。
-- **描画するチェックは headless では動かない**。`render_check.gd` と `aircraft_models_check.gd` が確認済み(`hud_check.gd` もテクスチャを取るので同様の可能性が高い。`aircraft_check.gd` は 2026-11-13 に削除)。
+- **描画するチェックは headless では動かない**。`render_check.gd` と `aircraft_models_check.gd` が確認済み(`hud_check.gd` もテクスチャを取るので同様の可能性が高い)。
   `DISPLAY=:0 godot4 --path . --script res://tools/checks/render_check.gd --resolution 800x500` のように実行する。見た目に関わる修正をしたらこれを回す。
 
 ### 作業上の教訓
