@@ -106,3 +106,8 @@ Releases で配る方針に、公開リポジトリが要る。2 つのリポジ
   `tools/checks/standalone_check.sh` が OK。
 - 別の場所へ `git clone` して、README の手順(データ無しの起動)
   が動く。
+
+
+## 配布データ(2026-11-27)
+
+`tools/pack_release_data.py` が、枠の都市(A)・+ ツール(B)・個別の都市を、zip と `manifest.json`・`SHA256SUMS` にする。出典を作れないデータは詰めない。機体モデル k_f16 は、CC BY 4.0 の表示つきで同梱(user の決定)。GitHub Releases への登録と、リポジトリを public にするのは、user の指示で別に行う。README.md は、日本語(2026-11-27)。

@@ -1,0 +1,5 @@
+# 地形の追加・編集(tools/)に必要な Python ライブラリ。遊ぶだけなら不要。
+# 確認した版: Python 3.12 / numpy 1.26 / scipy 1.11 / Pillow 10.2
+numpy>=1.26
+scipy>=1.11
+Pillow>=10.2

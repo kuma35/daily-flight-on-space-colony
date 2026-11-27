@@ -47,6 +47,12 @@ https://maps.gsi.go.jp/development/ichiran.html
 
 機体(航空機)の外観は、本作で作成したモデルです。機体には、他者の素材を使っていません(建物の 3D モデルは、上の「建物と地形」のとおりです)。
 
+配布データに含まれる、追尾視点の機体の外観モデル(任意。無ければ、本作で作成した粗いジェット機)は、次のとおりです。
+
+This work is based on "F-16 Fighting Falcon" (https://sketchfab.com/3d-models/f-16-fighting-falcon-f4a4568d8a624026a675090852fb9546) by k.botond431 (https://sketchfab.com/k.botond431) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+
+このモデルの元の出所は、完全には確認できていません。権利者から求めがあれば、配布から外します。
+
 ## 空力データ
 
 F-16 の空力係数は NASA TP-1538 (Nguyen et al., 1979, "Simulator Study of Stall/Post-Stall Characteristics of a Fighter Airplane With Relaxed Longitudinal Static Stability") の風洞データをもとに作成しました。
