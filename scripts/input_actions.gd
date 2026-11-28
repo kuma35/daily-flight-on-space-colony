@@ -42,9 +42,9 @@ const BINDINGS := {
 	&"debug_hit_missile": [KEY_F10],
 	# エアブレーキ: 押している間だけ ON(開度は固定)(ジョイスティックのボタンは既定 JOY_BUTTON_AIRBRAKE、メニューで変更)
 	&"airbrake": [KEY_H],
-	# 脚の上げ下げ = G、フラップの手動の切り替え(実機の ALT FLAPS)= L(F-16 の場面。G は屋外のロボット⇔ビークル、L は他の場面では未使用。場面が別。空港 段階 2。SPECS/airport.md)
+	# 脚の上げ下げ = G、フラップの手動の切り替え(実機の ALT FLAPS)= L(F-16 の場面。G は屋外のビークルの走行⇔飛行、L は他の場面では未使用。場面が別。空港 段階 2。SPECS/airport.md)
 	&"gear_toggle": [KEY_G],
-	# ホイールブレーキ = B(押している間。F-16 の場面。屋外・屋内の B = F-16 に乗る、とは場面が別)(空港 段階 3)
+	# ホイールブレーキ = B(押している間。F-16 の場面。旧「F-16 に乗る」の B は、2026-11-28 に Alt+4 へ移した)(空港 段階 3)
 	&"wheel_brake": [KEY_B],
 	# ILS の進入の選択 = I(自動 → 近い順に手動 → 自動。脚を出しているときの HUD。屋外の I = ホームの窓の向き、とは場面が別)(空港 段階 3)
 	&"ils_select": [KEY_I],
@@ -60,20 +60,18 @@ const BINDINGS := {
 	# F-16 の場面: 視点を 一人称 ⇔ 追尾(三人称。機体の外観が見える)に切り替える = V(toggle_view。歩行・ビークルでは別の意味)、HUD の表示・非表示 = Y
 	&"toggle_hud": [KEY_Y],
 	&"center_view": [KEY_C],
-	# ビークルとシーン
-	&"toggle_flight_mode": [KEY_F],
-	&"swap_vehicle": [KEY_G],
-	&"enter_exit": [KEY_O],
+	# ビークルとシーン。走行 ⇔ 飛行 = G(2026-11-28 ユーザー指示。F-16 の脚と意味を合わせた。F は廃止)。
+	# ロボット ⇔ ビークルのキー(旧 G)は廃止(Alt+2 / Alt+3。ジョイスティックのボタンは残す)。出入り(旧 O)・F-16 に乗る(旧 B)も廃止(Alt+1〜4 = ALT_BINDINGS)
+	&"toggle_flight_mode": [KEY_G],
+	&"swap_vehicle": [],
 	&"menu_escape": [KEY_ESCAPE],
 	# メニュー(左上のアイコンと同じ): F1 = ☰ メニュー、F2 = ✈ 機体選択・機体の設定、F3 = ✎ エディット(押すたびに開閉)
 	&"menu_main": [KEY_F1],
 	&"menu_aircraft": [KEY_F2],
 	&"menu_edit": [KEY_F3],
 	# 屋内の重力切替(通常 / 低 / 無重力)のキーは、2026-11-21 に削除(ユーザー指示)。✈ メニューの「室内」にある
-	# F-16 に乗る(屋外・屋内から。F-16 の場面から屋外へは enter_exit = O)
-	&"board_f16": [KEY_B],
-	# ホームの選択(メニューの「ホームを選ぶ」から入る。開始のキーは無い)。屋外の選択モード: 照準の建物を選ぶ = 右クリックか Enter、やめる = Q か O。
-	# 屋内の試行: 窓の向き = U/I(15°。O は出入り(enter_exit)に使うので I)、床の高さ = N/M(3 m)、決定 = Enter、取消 = Q。右クリックの割り当ては、下の MOUSE_BINDINGS
+	# ホームの選択(メニューの「ホームを選ぶ」から入る。開始のキーは無い)。屋外の選択モード: 照準の建物を選ぶ = 右クリックか Enter、やめる = Q。
+	# 屋内の試行: 窓の向き = U/I(15°)、床の高さ = N/M(3 m)、決定 = Enter、取消 = Q。右クリックの割り当ては、下の MOUSE_BINDINGS
 	&"home_pick": [KEY_ENTER, KEY_KP_ENTER],
 	&"home_confirm": [KEY_ENTER, KEY_KP_ENTER],
 	&"home_cancel": [KEY_Q],
@@ -88,7 +86,7 @@ const BINDINGS := {
 	&"bldg_lower": [KEY_N],
 	&"bldg_reset": [KEY_K],
 	# コース作成モード(屋外。メニューの「コースを作る」から入る)。置く = home_pick(右クリック・Enter)、高さ = M/N(bldg_raise/lower。10 m。押し続けると繰り返す)、
-	# 方位 = U/I(home_yaw_left/right。15°)、最後に置いた 1 つを取り消す = K(bldg_reset)、やめる = Q/O。種類の切り替え(リング → バルーン → 選択・編集)= Tab、リングのピッチ = PageUp/PageDown(5°。
+	# 方位 = U/I(home_yaw_left/right。15°)、最後に置いた 1 つを取り消す = K(bldg_reset)、やめる = Q。種類の切り替え(リング → バルーン → 選択・編集)= Tab、リングのピッチ = PageUp/PageDown(5°。
 	# PageUp/PageDown のまま。スロットルは @ [ に移した(2026-11-21)ので、F-16 の場面とも重ならない)
 	&"course_kind": [KEY_TAB],
 	&"course_pitch_up": [KEY_PAGEUP],
@@ -103,6 +101,15 @@ const BINDINGS := {
 	&"time_slower": [KEY_MINUS],
 	&"time_faster": [KEY_EQUAL],
 	&"time_next_phase": [KEY_T],
+}
+
+## 機体の選択(Alt + 数字。物理キー。2026-11-28 ユーザー指示)。メニュー(✈)が閉じていれば、メニューを開かず即座に切り替える。開いていれば、トグルを押したのと同じ。
+## 1 = 室内、2 = ロボット(室外)、3 = ビークル、4 = F-16(`menu_ui.gd` の VEHICLE_*)。
+const ALT_BINDINGS := {
+	&"select_indoor": KEY_1,
+	&"select_robot": KEY_2,
+	&"select_vehicle": KEY_3,
+	&"select_f16": KEY_4,
 }
 
 ## アクション名 -> 追加で割り当てるマウスのボタン(BINDINGS のキーに足す)。
@@ -174,6 +181,14 @@ func register() -> void:
 			var event := InputEventKey.new()
 			event.physical_keycode = keycode
 			InputMap.action_add_event(action, event)
+	for action in ALT_BINDINGS:
+		if InputMap.has_action(action):
+			InputMap.erase_action(action)
+		InputMap.add_action(action)
+		var alt_event := InputEventKey.new()
+		alt_event.physical_keycode = ALT_BINDINGS[action]
+		alt_event.alt_pressed = true
+		InputMap.action_add_event(action, alt_event)
 	for action in MOUSE_BINDINGS:
 		for button in MOUSE_BINDINGS[action]:
 			var click := InputEventMouseButton.new()
@@ -192,6 +207,13 @@ func register() -> void:
 		hat.device = JOY_DEVICE
 		hat.button_index = JOY_LOOK_BUTTONS[action]
 		InputMap.action_add_event(action, hat)
+	# JP: メニューの項目選択(ui_*)はキーボード専用にする。Godot 既定では、HAT・左スティック・トリガー(ボタン 0)が ui_* に入っていて、
+	# メニュー中にジョイスティックへ触れるとフォーカスが動き、トリガーで項目が押される(2026-11-28 critic)
+	for ui_action in InputMap.get_actions():
+		if ui_action.begins_with("ui_"):
+			for ui_event in InputMap.action_get_events(ui_action):
+				if ui_event is InputEventJoypadButton or ui_event is InputEventJoypadMotion:
+					InputMap.action_erase_event(ui_action, ui_event)
 	set_airbrake_button(airbrake_button)
 	set_target_button(target_button)
 	for action in JOY_BINDINGS:

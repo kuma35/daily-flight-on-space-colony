@@ -158,6 +158,44 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"menu_edit"):
 		_toggle_panel(PANEL_EDIT)
 		get_viewport().set_input_as_handled()
+	else:
+		var index := _select_action_index(event)
+		if index >= 0:
+			_on_select_key(index)
+			get_viewport().set_input_as_handled()
+
+
+## 機体選択のキー(Alt+1〜4。`InputActions.ALT_BINDINGS`)なら、機体の番号(VEHICLE_*)。違えば -1。
+func _select_action_index(event: InputEvent) -> int:
+	var names := [&"select_indoor", &"select_robot", &"select_vehicle", &"select_f16"]
+	for i in names.size():
+		if event.is_action_pressed(names[i]):
+			return i
+	return -1
+
+
+## 機体選択のキー(2026-11-28)。✈ の枠が開いていれば、トグルを押したのと同じ(開いたまま・場面が変わるときは移った先で開き直す)。
+## 閉じていれば、メニューを開かず、すぐ切り替える(出発・設定は、前に決めたまま。移った先もそのまま始まる)。メイン・エディットの枠・クレジットを開いている間は、何もしない。
+func _on_select_key(index: int) -> void:
+	if credits != null and credits.visible:
+		return
+	var open := _open_index()
+	if open == PANEL_AIRCRAFT:
+		_on_vehicle_toggle(index)
+	elif open < 0:
+		_switch_now(index)
+
+
+## ✈ の枠を開かずに、機体 index へ切り替える。いまの機体なら何もしない。ホームの試行中なら、試行は取り消す(`_on_vehicle_toggle` と同じ)。
+func _switch_now(index: int) -> void:
+	var current := _current_vehicle()
+	if index == current or SceneRouter.busy:
+		return
+	if SceneRouter.previewing:
+		SceneRouter.cancel_preview()
+		SceneRouter.home_select_return = {}
+	SceneRouter.reopen_aircraft_menu = false
+	_switch_vehicle(current, index)
 
 
 ## 開いている枠の番号(PANEL_*)。どれも開いていなければ -1。
@@ -197,8 +235,37 @@ func _show_panel(index: int) -> void:
 		_refresh_aircraft_panel()
 	elif index == PANEL_EDIT:
 		_refresh_edit_panel()
+	if index >= 0:
+		_focus_first(panels[index])                          # キーボード操作: Tab・矢印で項目を選び、Enter で決定(Godot のフォーカス)
 	UiState.set_menu_open(index >= 0)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if index >= 0 else Input.MOUSE_MODE_CAPTURED       # P の静止中も、メニューが無ければキャプチャ(見回しを続ける。ユーザー指示 2026-11-21)
+
+
+## 枠の中の、キーボードで操作できる最初の項目にフォーカスを置く。機体の枠は、いまの機体のトグルから(押されている = いまの機体)。
+func _focus_first(root: Control) -> void:
+	var first: Control = null
+	for c in _focusables(root):
+		if c in vehicle_toggles and (c as BaseButton).button_pressed:        # 機体の枠: いまの機体(押されているトグル)から
+			c.grab_focus()
+			return
+		if first == null:
+			first = c
+	if first != null:
+		first.grab_focus()
+
+
+## node の下で、見えていて、フォーカスを受ける操作項目(画面の上から下の順)。
+func _focusables(node: Node) -> Array[Control]:
+	var out: Array[Control] = []
+	for child in node.get_children():
+		if child is Control:
+			var ctrl := child as Control
+			if not ctrl.visible:
+				continue
+			if ctrl.focus_mode == Control.FOCUS_ALL and not (ctrl is BaseButton and (ctrl as BaseButton).disabled):
+				out.append(ctrl)
+		out.append_array(_focusables(child))
+	return out
 
 
 ## いまの場面の機体の番号(VEHICLE_*)。屋内 = 0、屋外 = ロボット 1 / ビークル 2、F-16 = 3。
@@ -243,7 +310,7 @@ func _on_vehicle_toggle(index: int) -> void:
 
 
 ## 機体 from から to へ切り替える。位置は、いまいる場所を引き継ぐ(屋内からは、屋外の出現位置)。
-## JP: ロボット ⇔ ビークルは G と同じ(制限なし。空中でも降り、遠くてもビークルのいる所で乗る)。
+## JP: ロボット ⇔ ビークルは、旧 G と同じ(制限なし。空中でも降り、遠くてもビークルのいる所で乗る)。
 func _switch_vehicle(from: int, to: int) -> void:
 	var scene := get_tree().current_scene
 	if scene == null:
@@ -297,7 +364,7 @@ func _refresh_edit_panel() -> void:
 	for button in _edit_buttons():
 		button.modulate = Color.WHITE if allowed else Color(1, 1, 1, 0.4)
 	edit_note.visible = not allowed
-	edit_note.text = "エディットは、屋外のビークルに乗っているときに使う。部屋・F-16 からは O で屋外へ、ロボットなら G でビークルに乗ってから開く。"
+	edit_note.text = "エディットは、屋外のビークルに乗っているときに使う。部屋・F-16 からは Alt+3 で屋外のビークルに乗ってから開く。"
 
 
 func _edit_buttons() -> Array[Button]:
@@ -435,7 +502,9 @@ func _on_credits() -> void:
 	if credits == null:
 		credits = preload("res://scenes/credits_ui.tscn").instantiate()
 		add_child(credits)
-		credits.closed.connect(func() -> void: panel.visible = true)
+		credits.closed.connect(func() -> void:
+			panel.visible = true
+			_focus_first(panel))
 	panel.visible = false
 	credits.open()
 

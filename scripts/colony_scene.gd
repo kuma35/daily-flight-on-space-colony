@@ -146,17 +146,12 @@ func reset_home() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not UiState.accepts_input():
 		return
+	# JP: ロボット ⇔ ビークルのキーは無い(ジョイスティックのボタンだけ)。部屋・F-16 へは、メニューの機体選択(Alt+1 / Alt+4。2026-11-28 に O・B から変更)
 	if event.is_action_pressed(&"swap_vehicle"):
 		_toggle_ride()
-	elif event.is_action_pressed(&"board_f16"):
-		board_f16()
-	elif event.is_action_pressed(&"enter_exit"):
-		# JP: 部屋の出口は描画しない方針なので、場所を問わず O だけで切り替える。
-		if not SceneRouter.busy:
-			SceneRouter.go_indoor()
 
 
-## F-16 に乗る(B キー・メニューの機体選択)。
+## F-16 に乗る(メニューの機体選択・Alt+4)。
 ## JP: ロボット・ビークルのいた場所の上空から、F-16 で始める(絶対高度 2000 ft。地形・建物と干渉しない高さ)。
 func board_f16() -> void:
 	if SceneRouter.busy:
@@ -165,7 +160,7 @@ func board_f16() -> void:
 	SceneRouter.go_f16_from(body.global_position, -body.global_transform.basis.z)
 
 
-## ビークルに乗る・降りる(メニューの機体選択)。すでにその状態なら何もしない。降りる・乗る条件は G(`_toggle_ride`)と同じ。
+## ビークルに乗る・降りる(メニューの機体選択)。すでにその状態なら何もしない。降りる・乗る条件は `_toggle_ride`(ジョイスティックのボタン)と同じ。
 func request_riding(value: bool) -> void:
 	if riding != value:
 		_toggle_ride()

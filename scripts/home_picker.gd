@@ -1,7 +1,7 @@
 extends Node
 ## ホームの選択モード・建物の表示/非表示の選択モード(屋外)。画面中央の照準で建物を狙い、右クリック(または Enter)で選ぶ。
 ##
-## JP(表示/非表示 = HIDE): 狙った建物を、右クリック(か Enter)で、非表示 ⇔ 表示に切り替える(`ColonyProps.toggle_hidden`。保存する)。連続して選べる(Q か O でやめる)。
+## JP(表示/非表示 = HIDE): 狙った建物を、右クリック(か Enter)で、非表示 ⇔ 表示に切り替える(`ColonyProps.toggle_hidden`。保存する)。連続して選べる(Q でやめる)。
 ## モードの間は、非表示の建物の位置に青い半透明の箱が出る(再表示のため)。照準は、非表示にした建物も拾う(`pick_colliders` は原本)。
 ## 底の高さの調節(丘・斜面の建物のめり込み・浮き): J = 基準の切り替え(中心 → フットプリントの最低・平均・最高 → 周囲の平均・最高)、
 ## M / N = 1 m 上げる・下げる(Shift で 5 m。地形の高さの範囲の中だけ)、K = 元に戻す。非表示の建物は調節できない。
@@ -108,11 +108,11 @@ func set_active(on: bool, m := Mode.HOME) -> void:
 		_show_hit()                              # 最初の数フレームも、文字が空にならないように
 	if _guide != null and on:
 		if m == Mode.COLLIDER:
-			_guide.show_line("LOD2 の衝突判定: 照準を LOD2 の建物に合わせて、右クリック(か Enter)で、複数の箱に分割(もう一度で元の 1 つの箱)。緑の箱 = 分割した建物。U / I = 方式(段で分割 → 内接長方形 → 輪郭の凸多角柱)、J = 細かさ、M / N = 外周の寄せ(0.5 m)、K = 元に戻す。Q か O でやめる。")
+			_guide.show_line("LOD2 の衝突判定: 照準を LOD2 の建物に合わせて、右クリック(か Enter)で、複数の箱に分割(もう一度で元の 1 つの箱)。緑の箱 = 分割した建物。U / I = 方式(段で分割 → 内接長方形 → 輪郭の凸多角柱)、J = 細かさ、M / N = 外周の寄せ(0.5 m)、K = 元に戻す。Q でやめる。")
 		elif m == Mode.HIDE:
-			_guide.show_line("建物の表示・非表示: 照準を建物に合わせて、右クリック(か Enter)で切り替え。青い箱 = 非表示の建物。底の高さ: J = 基準の切り替え、M / N = 上げる・下げる(Shift で 5 m)、K = 戻す。Q か O でやめる。")
+			_guide.show_line("建物の表示・非表示: 照準を建物に合わせて、右クリック(か Enter)で切り替え。青い箱 = 非表示の建物。底の高さ: J = 基準の切り替え、M / N = 上げる・下げる(Shift で 5 m)、K = 戻す。Q でやめる。")
 		else:
-			_guide.show_line("ホームを選ぶ: 照準を建物に合わせて、右クリック(か Enter)。Q か O でやめる。")
+			_guide.show_line("ホームを選ぶ: 照準を建物に合わせて、右クリック(か Enter)。Q でやめる。")
 
 
 func _process(_delta: float) -> void:
@@ -177,7 +177,7 @@ func _set_hit_text() -> void:
 		return
 	if mode == Mode.HIDE:
 		var hid: bool = _props.is_hidden(_hit)
-		_label.text = "%s の %d 番  約 %.0f x %.0f m、高さ約 %.0f m  [%s]\n右クリック(か Enter)で%s / Q か O でやめる  (非表示 %d 棟)" % [
+		_label.text = "%s の %d 番  約 %.0f x %.0f m、高さ約 %.0f m  [%s]\n右クリック(か Enter)で%s / Q でやめる  (非表示 %d 棟)" % [
 			row_info[0], int(row_info[1]), hw * 2.0, hd * 2.0, h,
 			"非表示中" if hid else "表示中", "表示に戻す" if hid else "非表示にする", _props.hidden_count()]
 		if not hid:
@@ -189,7 +189,7 @@ func _set_hit_text() -> void:
 		_label.text = "%s の %d 番  高さ約 %.0f m: 低すぎて選べない" % [row_info[0], int(row_info[1]), h]
 		return
 	var fits := minf(hw, hd) * 2.0 >= HomeLocation.ROOM_SIZE
-	_label.text = "%s の %d 番  約 %.0f x %.0f m、高さ約 %.0f m  %s\n右クリック(か Enter)で選ぶ / Q か O でやめる" % [
+	_label.text = "%s の %d 番  約 %.0f x %.0f m、高さ約 %.0f m  %s\n右クリック(か Enter)で選ぶ / Q でやめる" % [
 		row_info[0], int(row_info[1]), hw * 2.0, hd * 2.0, h,
 		"部屋が入る" if fits else "部屋が入らない(はみ出す。選べる)"]
 
@@ -203,7 +203,7 @@ func _set_collider_text(row_info: Array, w: float, d: float, h: float) -> void:
 	var info: Dictionary = _props.split_info(_hit)
 	if info.is_empty():
 		_set_extra_boxes([])
-		_label.text = "%s の %d 番  約 %.0f x %.0f m、高さ約 %.0f m  [衝突判定: 1 つの箱]\n右クリック(か Enter)で、複数の箱に分割 / Q か O でやめる  (分割した建物 %d 棟)" % [
+		_label.text = "%s の %d 番  約 %.0f x %.0f m、高さ約 %.0f m  [衝突判定: 1 つの箱]\n右クリック(か Enter)で、複数の箱に分割 / Q でやめる  (分割した建物 %d 棟)" % [
 			row_info[0], int(row_info[1]), w, d, h, _props.split_count()]
 		return
 	var xfs: Array = _props.split_box_transforms(_hit)
@@ -253,7 +253,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return                                   # マウスを放しているときの右クリックは、捕まえ直しに流す
-	if event.is_action_pressed(&"home_cancel") or event.is_action_pressed(&"enter_exit"):       # Q か O でやめる(O は、ふだんの「部屋へ戻る」より先に受ける。屋内の試行の取消と同じ)
+	if event.is_action_pressed(&"home_cancel"):       # Q でやめる
 		set_active(false)
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed(&"home_pick"):

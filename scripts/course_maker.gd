@@ -6,7 +6,7 @@ extends Node
 ##   高さ(agl。その地点の地面からの高さ)= ビークルの床からの高度 − 狙った地点の地面の高さ(`COURSE_MIN_AGL` = 15 m 未満は 15 m)、
 ##   方位 = いま見ている向き(カメラの前方を、その地点の水平面へ射影した方位。0 = +x、90 = スピンワード)、ピッチ = 0。
 ## 置く前に、M / N(高さ。10 m。押し続けると繰り返す)・U / I(方位。15°)・PageUp / PageDown(ピッチ。5°。リングのみ)で、既定からずらせる(置いたら 0 に戻る)。
-## Tab で リング → バルーン → 選択・編集 の順に切り替える。K で、このモードで最後に置いた 1 つを取り消す。Q か O でやめる。置く・取り消すたびに、`course.json` を書く(下)。
+## Tab で リング → バルーン → 選択・編集 の順に切り替える。K で、このモードで最後に置いた 1 つを取り消す。Q でやめる。置く・取り消すたびに、`course.json` を書く(下)。
 ##
 ## 選択・編集(ユーザー要望 2026-11-19): 飛んでいる最中に、高さ・向きまで決めながら狙うのは難しいので、**置いたあとで直す**。Tab で「選択・編集」にして、リング・バルーンの印を狙い、
 ## 右クリック(か Enter)で選ぶ(もう一度で解除)。選んだものを、M / N(高さ。10 m)・U / I(方位。15°)・PageUp / PageDown(ピッチ。5°。リングのみ)で直す(押すたびに保存)。
@@ -332,7 +332,7 @@ func set_active(on: bool) -> void:
 		_update_hit()
 		_show_info()
 		if _guide != null:
-			_guide.show_line("コース作成: 照準を地面に合わせて、右クリック(か Enter)で置く。高さ・向きの既定は、いまのビークルの高度・向き。Tab = リング → バルーン → 選択・編集(置いたものを選んで、高さ・向きを直す)、M / N = 高さ、U / I = 方位、PageUp / PageDown = ピッチ、K = 取り消す(選択・編集では削除)、Q か O でやめる。")
+			_guide.show_line("コース作成: 照準を地面に合わせて、右クリック(か Enter)で置く。高さ・向きの既定は、いまのビークルの高度・向き。Tab = リング → バルーン → 選択・編集(置いたものを選んで、高さ・向きを直す)、M / N = 高さ、U / I = 方位、PageUp / PageDown = ピッチ、K = 取り消す(選択・編集では削除)、Q でやめる。")
 
 
 ## 枠(ゲームが読む所)の各地形の course.json を読む。無ければ空のコース。
@@ -720,7 +720,7 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return                                   # マウスを放しているときの右クリックは、捕まえ直しに流す
-	if event.is_action_pressed(&"home_cancel") or event.is_action_pressed(&"enter_exit"):
+	if event.is_action_pressed(&"home_cancel"):
 		set_active(false)
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed(&"home_pick"):

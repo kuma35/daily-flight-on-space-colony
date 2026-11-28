@@ -385,9 +385,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if third_person and event.is_action_pressed(&"zoom_out"):
 		apply_zoom(-_wheel_notches(event))
 		return
-	if event.is_action_pressed(&"enter_exit"):
-		leave_to_outdoor(false)
-	elif event.is_action_pressed(&"toggle_view"):
+	if event.is_action_pressed(&"toggle_view"):
 		toggle_third_person()
 	elif event.is_action_pressed(&"toggle_hud"):
 		hud_layer.visible = not hud_layer.visible
@@ -413,7 +411,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
 
-## F-16 から屋外へ出る(O キー・メニューの機体選択)。初期位置へ戻さず、F-16 のいた位置(機首の向き)に、ビークル(as_robot なら、ロボット)で出る。
+## F-16 から屋外へ出る(メニューの機体選択・Alt+1〜3)。初期位置へ戻さず、F-16 のいた位置(機首の向き)に、ビークル(as_robot なら、ロボット)で出る。
 func leave_to_outdoor(as_robot: bool) -> void:
 	if SceneRouter.busy:
 		return

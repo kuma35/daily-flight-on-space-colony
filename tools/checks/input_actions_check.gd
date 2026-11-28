@@ -8,7 +8,7 @@ extends SceneTree
 ## 同じ物理キーを2つのアクションへ割り当てていないかも見る(意図せぬ衝突を防ぐ)。
 ## ただし、場面が別で同時に使わない組は許す(F-16 の武器とロボット・ビークルの上昇・ブースト。2026-11-06 ユーザー判断)。
 const SHARED_ACROSS_SCENES := [[&"fire_gun", &"ascend"], [&"fire_missile", &"boost"], [&"home_pick", &"home_confirm"],
-		[&"bldg_raise", &"home_floor_up"], [&"bldg_lower", &"home_floor_down"], [&"move_forward", &"stick_push"], [&"move_back", &"stick_pull"], [&"turn_left", &"stick_left"], [&"turn_right", &"stick_right"], [&"swap_vehicle", &"gear_toggle"], [&"board_f16", &"wheel_brake"], [&"home_yaw_right", &"ils_select"], [&"home_yaw_left", &"autoland"]]   # G: 屋外のロボット ⇔ ビークル = F-16 の脚(場面が別。2026-11-25)。F-16 の操縦桿 = 屋外の前進・旋回と同じ矢印キー(場面が別。2026-11-21)
+		[&"bldg_raise", &"home_floor_up"], [&"bldg_lower", &"home_floor_down"], [&"move_forward", &"stick_push"], [&"move_back", &"stick_pull"], [&"turn_left", &"stick_left"], [&"turn_right", &"stick_right"], [&"toggle_flight_mode", &"gear_toggle"], [&"home_yaw_right", &"ils_select"], [&"home_yaw_left", &"autoland"]]   # G: 屋外のビークルの走行 ⇔ 飛行(旧 F。2026-11-28)= F-16 の脚(場面が別。2026-11-25)。F-16 の操縦桿 = 屋外の前進・旋回と同じ矢印キー(場面が別。2026-11-21)
 
 var _failed := 0
 
@@ -43,6 +43,20 @@ func _process(_delta: float) -> bool:
 		ui.set_menu_open(false)
 		_send(keycode, false)
 		_expect("%s: 離すと false" % action, actions.pressed(action), false)
+
+	# JP: 機体選択(Alt + 1〜4。2026-11-28): Alt つきで押したときだけ反応する。1〜4 だけでは反応しない
+	for action in actions.ALT_BINDINGS:
+		_expect("アクション %s が登録されている" % action, InputMap.has_action(action), true)
+		var number: Key = actions.ALT_BINDINGS[action]
+		_send(number, true)
+		_expect("%s: Alt なしでは反応しない" % action, Input.is_action_pressed(action), false)
+		_send(number, false)
+		_send(number, true, true)
+		_expect("%s: Alt+数字で反応する" % action, Input.is_action_pressed(action), true)
+		_send(number, false, true)
+		_expect("%s: 離すと false" % action, Input.is_action_pressed(action), false)
+	_expect("旧キー O / B / F の割り当ては無い(O = 出入り、B = F-16 に乗る、F = 走行⇔飛行)",
+		[actions.BINDINGS.has(&"enter_exit"), actions.BINDINGS.has(&"board_f16"), actions.BINDINGS[&"toggle_flight_mode"]], [false, false, [KEY_G]])
 
 	# JP: ジョイスティックの軸のアクション。軸の値を送ると、向きに合ったアクションだけが反応する(F-16 の操縦)
 	for action in actions.JOY_BINDINGS:
@@ -247,9 +261,10 @@ func _send_axis(axis: int, value: float) -> void:
 	Input.flush_buffered_events()
 
 
-func _send(keycode: Key, pressed: bool) -> void:
+func _send(keycode: Key, pressed: bool, alt := false) -> void:
 	var event := InputEventKey.new()
 	event.physical_keycode = keycode
+	event.alt_pressed = alt
 	event.pressed = pressed
 	Input.parse_input_event(event)
 	# JP: parse_input_event() の結果は即時に is_action_pressed() へ反映される。

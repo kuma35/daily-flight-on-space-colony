@@ -195,7 +195,7 @@ func _build_home() -> void:
 	add_child(home)
 
 	# JP: 部屋は10m立方なので、外から見た家もそれに合わせる。
-	# 玄関は描かない。屋内へは場所を問わず O で切り替える方針のため(元プロジェクトの SPEC.md 8.13)。
+	# 玄関は描かない。屋内へは場所を問わずメニューの機体選択(Alt+1。旧 O)で切り替える方針のため(元プロジェクトの SPEC.md 8.13)。
 	# 屋根だけ色を変えて、上空から自分の家がどれか見分けられるようにしている。
 	home.add_child(_box("Walls", Vector3(11.0, 6.0, 11.0), Vector3(0, 3.0, 0), _home_material, true))
 	home.add_child(_box("Roof", Vector3(12.4, 0.8, 12.4), Vector3(0, 6.4, 0), _home_roof_material, true))

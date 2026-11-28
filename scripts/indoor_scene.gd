@@ -65,15 +65,9 @@ func _build_world() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not UiState.accepts_input():
 		return
+	# JP: 部屋から外・F-16 へは、メニューの機体選択(Alt+3 / Alt+4。2026-11-28 に O・B から変更)。ここで受けるのは、ホームの試行だけ
 	if SceneRouter.previewing:
 		_preview_input(event)
-		return
-	# JP: 部屋の出口は描画しない方針なので、場所を問わず O だけで外へ出る。
-	# 外へ出るとビークルに乗って部屋の上空に現れる(元プロジェクトの SPEC.md 8.13)。
-	if event.is_action_pressed(&"enter_exit") and not SceneRouter.busy:
-		SceneRouter.go_outdoor()
-	elif event.is_action_pressed(&"board_f16") and not SceneRouter.busy:
-		SceneRouter.go_f16()                              # 部屋の中からも、直接 F-16 へ(ユーザー指示 2026-11-21。飛行の場面の既定の出発)
 
 
 ## 部屋の高さを変える(最上階の部屋は、天井が屋根の高さ。`HomeLocation.home_from_values` の `room_height`)。床の上面が y = 0、天井の下面が y = height。
@@ -185,7 +179,7 @@ func _make_preview_label() -> void:
 func _update_preview_label() -> void:
 	if _preview_label == null:
 		return
-	_preview_label.text = "ホームの試行: %s の %d 番(高さ %.0f m)  窓の向き %.0f°  床 %.0f m%s\nU/I 向き(15°)  N/M 階(3 m)  Enter で決定(保存)  Q か O で取消(選ぶ前の屋外へ戻る)" % [
+	_preview_label.text = "ホームの試行: %s の %d 番(高さ %.0f m)  窓の向き %.0f°  床 %.0f m%s\nU/I 向き(15°)  N/M 階(3 m)  Enter で決定(保存)  Q で取消(選ぶ前の屋外へ戻る)" % [
 		home.terrain, home.index, home.height, home.yaw_offset_deg, home.floor_offset,
 		"" if home.fits else "  (部屋が建物からはみ出す)"]
 
@@ -211,7 +205,7 @@ func _preview_input(event: InputEvent) -> void:
 		else:
 			$GuideUI.show_line("ホームの設定(home.cfg)を書けなかった。")
 		return
-	elif event.is_action_pressed(&"home_cancel") or event.is_action_pressed(&"enter_exit"):
+	elif event.is_action_pressed(&"home_cancel"):
 		_cancel_preview()
 		return
 	else:

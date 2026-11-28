@@ -92,7 +92,7 @@ func mode_name() -> String:
 
 ## 乗り換えてよいか。空中で降りると落下してしまうので接地時に限る。
 ## JP: 飛行モードのまま着地している場合も許し、降りるときに走行モードへ戻す。
-## F を押してから G を押させるのは手間なだけなので。
+## 走行 ⇔ 飛行の切り替えをしてから乗り換えさせるのは手間なだけなので。
 func can_dismount() -> bool:
 	return on_ground and ColonyPhysics.clearance_at(global_position) < LANDED_ALTITUDE
 

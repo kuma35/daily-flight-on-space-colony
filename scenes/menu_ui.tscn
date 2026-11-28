@@ -142,22 +142,22 @@ theme_override_constants/separation = 6
 [node name="IndoorToggle" type="Button" parent="AircraftPanel/Margin/Items/Selector"]
 toggle_mode = true
 size_flags_horizontal = 3
-text = "室内"
+text = "室内 (Alt+1)"
 
 [node name="RobotToggle" type="Button" parent="AircraftPanel/Margin/Items/Selector"]
 toggle_mode = true
 size_flags_horizontal = 3
-text = "ロボット(室外)"
+text = "ロボット(室外) (Alt+2)"
 
 [node name="VehicleToggle" type="Button" parent="AircraftPanel/Margin/Items/Selector"]
 toggle_mode = true
 size_flags_horizontal = 3
-text = "ビークル"
+text = "ビークル (Alt+3)"
 
 [node name="F16Toggle" type="Button" parent="AircraftPanel/Margin/Items/Selector"]
 toggle_mode = true
 size_flags_horizontal = 3
-text = "F-16"
+text = "F-16 (Alt+4)"
 
 [node name="Separator" type="HSeparator" parent="AircraftPanel/Margin/Items"]
 

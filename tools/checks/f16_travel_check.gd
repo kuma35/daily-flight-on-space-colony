@@ -1,9 +1,9 @@
 extends SceneTree
-## JP: 屋外 ⇄ F-16 の行き来を、実際のキー(B、E)で確かめる(headless で動く)。
+## JP: 屋外 ⇄ F-16 の行き来を、実際のキー(Alt+4 = F-16、Alt+3 = ビークル)で確かめる(headless で動く)。
 ##
 ##   godot4 --headless --path . --script res://tools/checks/f16_travel_check.gd
 ##
-## 屋外へ出る → B で F-16 → O で屋外へ戻る → もう一度 B。場面の名前、重力ソース、
+## 屋外へ出る → Alt+4 で F-16 → Alt+3 で屋外へ戻る → もう一度 Alt+4。✈ メニューを開かずに切り替わる(移った先でもメニューは閉じたまま)ことも見る。場面の名前、重力ソース、
 ## F-16 が開始の状態で飛んでいること、屋外でビークルに乗った状態で現れることを見る。
 
 ## 段階。各段階は、条件(場面の名前と、ルーターが暗転中でないこと)が揃うまで待つ。待つ上限(フレーム数)を超えたら NG。
@@ -36,12 +36,13 @@ func _process(_delta: float) -> bool:
 			if _name() != "Colony":
 				return false
 			_expect("屋外の場面", _name(), "Colony")
-			_key(KEY_B)
+			_key(KEY_4, true)
 			_advance()
 		"to_outdoor":
 			if _name() != "F16Scene":
 				return false
-			_expect("B で F-16 の場面", _name(), "F16Scene")
+			_expect("Alt+4 で F-16 の場面", _name(), "F16Scene")
+			_expect("メニューは開かない(移った先でも閉じたまま)", root.get_node("UiState").menu_open, false)
 			_expect("F-16 の重力ソースがコロニー", gs.source, gs.Source.COLONY)
 			var f = current_scene.flight
 			_expect("F-16 が飛んでいる(墜落していない)", f.crashed, false)
@@ -49,23 +50,24 @@ func _process(_delta: float) -> bool:
 			_expect("カメラが現在のカメラ", current_scene.camera.current, true)
 			_expect("建物の判定のデータが場面に渡っている", (f.colliders as PackedFloat32Array).size() > 0, true)
 			_leave_pos = f.pos
-			_key(KEY_O)
+			_key(KEY_3, true)
 			_advance()
 		"to_f16_again":
 			if _name() != "Colony":
 				return false
-			_expect("O で屋外へ戻る", _name(), "Colony")
+			_expect("Alt+3 で屋外へ戻る", _name(), "Colony")
+			_expect("メニューは開かない", root.get_node("UiState").menu_open, false)
 			_expect("屋外ではビークルに乗って現れる", current_scene.riding, true)
 			var vp: Vector3 = current_scene.vehicle.global_position
 			# JP: 初期位置(部屋の上空)ではなく、F-16 のいた位置(軸方向 数十 m 以内。高度は地面より上へ補正されうる)
 			_expect("F-16 を降りた位置は、初期位置に戻らない(軸方向が F-16 の位置)", absf(vp.x - _leave_pos.x) < 30.0, true)
 			_expect("屋外の重力ソースがコロニー", gs.source, gs.Source.COLONY)
-			_key(KEY_B)
+			_key(KEY_4, true)
 			_advance()
 		"finish":
 			if _name() != "F16Scene":
 				return false
-			_expect("もう一度 B で F-16(2 回目)", _name(), "F16Scene")
+			_expect("もう一度 Alt+4 で F-16(2 回目)", _name(), "F16Scene")
 			_expect("2 回目も飛んでいる", current_scene.flight.crashed, false)
 			print("F-16 行き来チェック: %s" % ("OK" if _failed == 0 else "NG %d 件" % _failed))
 			quit(0 if _failed == 0 else 1)
@@ -85,10 +87,11 @@ func _name() -> String:
 	return current_scene.name if current_scene != null else "(なし)"
 
 
-func _key(keycode: Key) -> void:
+func _key(keycode: Key, alt := false) -> void:
 	for pressed in [true, false]:
 		var event := InputEventKey.new()
 		event.physical_keycode = keycode
+		event.alt_pressed = alt
 		event.pressed = pressed
 		Input.parse_input_event(event)
 		Input.flush_buffered_events()
