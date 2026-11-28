@@ -19,7 +19,7 @@ extends RefCounted
 ## - nodes: 動かすノードの名前(Godot が付けた名前。glTF の名前の「.」は「_」に変わる)。
 ## - pivot: 回転の中心。"node_origin" = そのノードの原点、または [x, y, z]。
 ## - source: 舵角の元(dh = 水平尾翼、da = エルロン、dr = ラダー、lef = 前縁フラップ、flap = 後縁フラップ、airbrake = スピードブレーキ(開 = 1))。
-##   値は F16Flight.surfaces() の度数(airbrake は 0 / 1)。flap = 後縁フラップの下げ角(度。F16Flight.flap_deflection)。
+##   値は F16Flight.surfaces() の度数(airbrake は 0〜1 の開度 = F16Flight.airbrake_pos。全閉 0、全開 1。脚を出している間の上限は 0.7)。flap = 後縁フラップの下げ角(度。F16Flight.flap_deflection)。
 ## - 回転の角度(度)= 値 × gain(既定 1)。max_deg を付けると、その範囲に収める。軸まわりの右ねじの向きが正。
 ## - also(任意): 同じ部品に、別の source の動きを足す(`[{"source": "flap", "gain": -1.0}]`)。F-16 のフラッペロンは、エルロンと同じ部品なので、
 ##   「da」の舵面に「flap」を足す(別の舵面にすると、同じ部品を 2 つに指定したことになって捨てられる)。後縁が下がる向きは、エルロンの da の gain の符号と

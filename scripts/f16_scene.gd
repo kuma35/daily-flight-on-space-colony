@@ -195,8 +195,6 @@ const BRAKE_WIDTH := 0.36             # 板の横幅(m。フェアリングの�
 const BRAKE_HINGE_OFFSET := 0.12      # 蝶番の、組の中心からの上下の距離(m)。脚を出した 42° で、板の先がノズルの上端・下端(中心から約 0.5 m)に来る値: 0.575 × sin 42° ≒ 0.385、0.12 + 0.385 ≒ 0.5
 const BRAKE_THICKNESS := 0.04         # 板の厚さ(m。薄い板)
 const BRAKE_MAX_DEG := 60.0           # 全開の角度(各板。上の板は上へ、下の板は下へ。ワニ口)
-const BRAKE_GEAR_DEG := 42.0          # 脚を出しているときの上限(下の板が地面に触れないため)
-const BRAKE_TIME := 3.0               # 全閉から全開まで(s)。閉じるときも同じ(実機は数秒かかる。user 指示 2026-11-28)
 ## 追尾視点のズーム(マウスのホイール。2026-11-21 ユーザー指示)。1 ノッチで距離が ZOOM_STEP 倍(寄る = 縮む)。1.0(初期の距離)より遠くへは引けない。
 ## 寄る限界は、機体の外接球(AircraftVisual が控える radius)の外 + 余裕(ZOOM_MARGIN)、造形が粗いモデルは rig.json の chase_min_m 以上。目標値に、ZOOM_FOLLOW 秒の指数で追う。
 const ZOOM_STEP := 0.9
@@ -272,7 +270,6 @@ var _own_visual: Node3D               # 自機の外観(追尾視点のときだ
 var _own_rig                          # AircraftRig(舵面を動かす。モデルに rig.json が無ければ null)
 var _own_gear_bottom := INF           # 外観の脚の最も低い点の高さ(外観の中心から。INF = 脚なし)
 var _own_brakes: Array = []           # スピードブレーキの板(左右 2 枚の蝶番ノード。外観の部品が無いので、コードで足す)
-var _own_brake_open := 0.0            # 板の開度(0〜1。なめらかに動かす)
 var _own_gear: Array = []             # 脚を出したときだけ見えるノード(自作のジェット機は「Gear」、モデルは rig.json の gear)。表示を切り替えるだけ
 var _own_visual_name := "\u0001"      # いま作ってある外観のフォルダ名(UiState.aircraft_visual と比べて、変わったら作り直す。最初は必ず作る)
 var enemy_model_path := Visual.DEFAULT_MODEL      # 敵機の外観のファイル(無ければ自作のジェット機)。差し替えるときは、ここか user://models/enemy.glb(AircraftVisual)
@@ -887,13 +884,12 @@ func _add_airbrake_plates(holder: Node3D) -> void:
 			_own_brakes.append(hinge)
 
 
-func _update_airbrake_plates(delta: float) -> void:
-	_own_brake_open = move_toward(_own_brake_open, 1.0 if flight.airbrake else 0.0, delta / BRAKE_TIME)
-	var max_deg := BRAKE_GEAR_DEG if flight.gear_down else BRAKE_MAX_DEG
+func _update_airbrake_plates() -> void:
+	# 開度・動く速さ・脚を出したときの上限(42°)は、物理の側(`F16Flight.airbrake_pos`)が持つ。外観は、それを角度にするだけ
 	for hinge: Node3D in _own_brakes:
-		hinge.visible = _own_brake_open > 0.01
+		hinge.visible = flight.airbrake_pos > 0.01
 		# X 軸まわりの正の回転は、後縁(+Z)を下げる。上の板は負(後縁が上へ)、下の板は正
-		hinge.basis = Basis(Vector3.RIGHT, -float(hinge.get_meta(&"up")) * deg_to_rad(max_deg) * _own_brake_open)
+		hinge.basis = Basis(Vector3.RIGHT, -float(hinge.get_meta(&"up")) * deg_to_rad(BRAKE_MAX_DEG) * flight.airbrake_pos)
 
 
 ## 水平尾翼・エルロン・ラダー・前縁フラップ・スピードブレーキを、いまの舵角に合わせる(追尾視点のときだけ)。
@@ -906,7 +902,7 @@ func _apply_own_rig(alpha_deg: float) -> void:
 	var s: Dictionary = flight.surfaces()
 	s["lef"] = flight.lef_deflection(alpha_deg)
 	s["flap"] = flight.flap_pos
-	s["airbrake"] = 1.0 if flight.airbrake else 0.0
+	s["airbrake"] = flight.airbrake_pos
 	_own_rig.apply(s)
 
 
@@ -1085,7 +1081,7 @@ func _update_view() -> void:
 	var d: Dictionary = flight.flight_data()
 	if third_person:
 		_apply_own_rig(float(d["alpha"]))
-		_update_airbrake_plates(get_process_delta_time())
+		_update_airbrake_plates()
 	var g: float = fcs.measured_load(flight, d)
 	max_g = maxf(max_g, g)
 	hud.airspeed = d["speed"]

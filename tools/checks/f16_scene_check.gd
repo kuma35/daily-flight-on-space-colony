@@ -575,6 +575,25 @@ func _test_airbrake() -> void:
 	_expect("ON のほうが遅い(10 m/s 以上)", speeds[0] - speeds[1] > 10.0, true)
 	_run(0.1)
 	_expect("H を離すと OFF", _scene.flight.airbrake, false)
+	# 開度: 全閉から全開まで 3 s(開くときも閉じるときも)。脚を出している間は、42°(開度 0.7)まで
+	_scene.reset_to_start()
+	_expect("出発時は全閉", _scene.flight.airbrake_pos, 0.0)
+	_key(KEY_H, true)
+	_run(1.5)
+	_expect("H を 1.5 s 押すと、半分(開度 約 0.5)", absf(_scene.flight.airbrake_pos - 0.5) < 0.08, true)
+	_run(2.5)
+	_expect("合わせて 4 s 押すと、全開(1.0)", _scene.flight.airbrake_pos, 1.0)
+	_key(KEY_H, false)
+	_run(1.5)
+	_expect("離して 1.5 s で、半分に戻る途中(開度 約 0.5)", absf(_scene.flight.airbrake_pos - 0.5) < 0.08, true)
+	_run(2.0)
+	_expect("離して 3.5 s で、全閉", _scene.flight.airbrake_pos, 0.0)
+	_scene.flight.gear_down = true
+	_key(KEY_H, true)
+	_run(4.0)
+	_expect("脚を出していると、全開にならず 0.7(42°)で止まる", absf(_scene.flight.airbrake_pos - 0.7) < 0.001, true)
+	_key(KEY_H, false)
+	_run(0.1)
 
 
 ## 脚(G)・フラップ(L): 切り替え・抗力・HUD・外観(空港 段階 2)。

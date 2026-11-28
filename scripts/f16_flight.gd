@@ -44,6 +44,10 @@ const DR_MAX := 30.0
 const RUDDER_GROUND_GAIN := 0.25
 ## エアブレーキが ON のときに足す抗力係数(基準面積 WING_AREA あたり)。開度は固定。大雑把な値で、150 m/s のとき約 0.75 G の減速。
 const AIRBRAKE_CD := 0.25
+## エアブレーキの開閉: 全閉 ⇔ 全開で AIRBRAKE_TIME 秒(2026-11-28 user 指示。実機は数秒かかる)。抗力は、開度(0〜1。1 = 全開 60°)に比例させる。
+## 脚を出している間は、下の板が地面に触れないよう、42° までしか開かない(開度の上限 = 42 / 60)。
+const AIRBRAKE_TIME := 3.0
+const AIRBRAKE_GEAR_LIMIT := 0.7
 ## 脚(主脚・前脚・扉)を出したときに足す抗力係数(基準面積 WING_AREA あたり)。出典なしの近似(AIRCRAFT.md「脚・フラップの近似」。戦闘機の脚の抗力 ΔCD ≈ 0.015〜0.025 の中ほど)。
 const GEAR_CD := 0.02
 ## 脚の制限速度(m/s。約 300 kt)。超えて脚を出していると、HUD が警告する(壊れはしない。最初は警告だけ)。
@@ -83,7 +87,8 @@ var yaw := 0.0                       # +1 = 右ペダル(機首右)
 var throttle := 0.0
 var pitch_trim_dh := 0.0             # 水平尾翼のトリム(度)
 ## エアブレーキが ON か。抗力係数を足すだけの概算(NASA TP-1538 にはスピードブレーキが無い)。
-var airbrake := false
+var airbrake := false             # エアブレーキの指令(開く = true)。開度は airbrake_pos が、AIRBRAKE_TIME かけて追う
+var airbrake_pos := 0.0           # エアブレーキの開度(0〜1。1 = 全開 60°)。抗力と外観(f16_scene.gd)に使う
 ## 脚が下りているか(即時に切り替わる。アニメーション・途中の状態は無い)。下りていると抗力が増え、後縁フラップが速度に応じて下がる(空港 段階 2)。
 var gear_down := false
 ## フラップの手動の切り替え(実機の ALT FLAPS)。ON なら、脚が上がっていても、後縁フラップが下がる。
@@ -224,7 +229,7 @@ func evaluate(p: Vector3, v: Vector3, b: Basis, w: Vector3) -> Dictionary:
 			cm *= k
 			cn *= k
 			cl *= k
-		cx -= _drag_rise(mach) + (AIRBRAKE_CD if airbrake else 0.0)
+		cx -= _drag_rise(mach) + AIRBRAKE_CD * airbrake_pos
 		# 脚・後縁フラップ: 風軸の揚力・抗力の増分(ΔCL・ΔCD)を、機体軸へ直す(CX = CL sinα − CD cosα、CZ = −CL cosα − CD sinα)。ピッチングモーメントも足す
 		var flap_frac := flap_pos / FLAP_MAX_DEG
 		var d_cl := FLAP_CL * flap_frac * clampf((30.0 - alpha) / 10.0, 0.0, 1.0)         # 失速(迎角 25°付近)を過ぎたら、フラップの揚力は消える(深い失速でフラップが揚力を足し続けないように)
@@ -311,6 +316,8 @@ func step(dt: float) -> void:
 		return
 	# 接地の状態(ステップの初めの値)。空中の間は、車輪の沈下速度を持っておく(ハードランディングの判定)
 	_update_contact(dt)
+	var brake_target := (AIRBRAKE_GEAR_LIMIT if gear_down else 1.0) if airbrake else 0.0      # エアブレーキは、一定の速さで動く
+	airbrake_pos = move_toward(airbrake_pos, brake_target, dt / AIRBRAKE_TIME)
 	# 後縁フラップは、目標へ一定の速さで動く
 	flap_pos = move_toward(flap_pos, flap_deflection((vel as Vector3).length()), FLAP_RATE_DPS * dt)
 	# 推力の一次遅れ

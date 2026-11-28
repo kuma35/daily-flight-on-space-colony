@@ -59,7 +59,7 @@ func _physics_process(_delta: float) -> bool:
 		_grab(5)
 		_key(KEY_G, true)          # 脚を上げる(エアブレーキは全開の 60°。脚を出している間は 42°)
 		_key(KEY_G, false)
-	elif _frames == 480:
+	elif _frames == 540:
 		_grab(6)
 		_key(KEY_H, false)
 		quit()
