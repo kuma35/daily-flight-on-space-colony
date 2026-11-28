@@ -122,4 +122,4 @@ Releases で配る方針に、公開リポジトリが要る。2 つのリポジ
 - **ゲーム本体に未コミットの変更があると、止まる**(Release は、コミットした状態から作る。試作は `ALLOW_DIRTY=1`)。
 - **GitHub Release の置き場**: リポジトリは非公開のまま。Release は、ログインした user だけが取れる(2026-11-29 user 決定)。「Package」(GitHub Packages)は、zip には使わない。
 - 実測(winston、F-16 の場面 40 秒): 既定の Vulkan で、full 最大 RSS 約 1.1 GB、lite 約 0.4 GB。`--compat`(OpenGL)で、約 0.9 GB / 0.4 GB。`--compat` は、起動・描画とも問題なし(zip から起動、描画は開発リポジトリで PNG を確認)。`run.bat` は、cmd.exe が日本語の Windows で CP932 として読むので、**ASCII だけ**(日本語を入れない)。**Windows 版・メモリ 4 GB の PC は、user が試す**(`pending-checks.md`)。
-
+- **Release に載せる zip(2026-11-29 user 決定)**: 遊ぶ用 6 種 + `edit-tools.zip` + SHA256SUMS(載せるものだけにした版)。**個別のデータ zip(terrain-*・endcap-north・model-k_f16)は、載せない**(遊ぶ用に入っている。clone する人は、`play-full-nogodot.zip` の `userdata/` からコピー)。`manifest.json` も載せない(載せない zip を含むため)。

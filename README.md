@@ -92,11 +92,10 @@ A に加えて、次が必要です。
 
 1. [Godot 4.7](https://godotengine.org/) を入れます。
 2. このリポジトリを clone します(または zip でダウンロード)。
-3. **配布データ**(zip)を、同じ Releases からダウンロードして、下の「ユーザーデータのフォルダ」へ展開します。
-   zip は、都市ごとに分けてあります(`terrain-kurashiki2.zip`・`terrain-okutama2.zip`・
-   `terrain-hamamatsu.zip`)。ほかに、`endcap-north.zip`(北側端のみ、富士山貼り付け)と
-   `model-k_f16.zip`(機体の外観モデル)があります。
-   その他 `manifest.json`(内容・大きさ・sha256・出典)と `SHA256SUMS` があります。
+3. **配布データ**(地形・富士山・機体モデル)を、同じ Releases の `play-full-nogodot.zip`(71 MB)から取ります。
+   展開すると、`daily-flight-play/userdata/godot/app_userdata/Daily Flight on Space Colony/` の下に
+   `terrain/`(倉敷・奥多摩・浜松)・`endcap/`・`models/` があります。
+   **この中身を、下の「ユーザーデータのフォルダ」へコピー**します(出典の文は、同じ zip の `CREDITS-*.txt`・`NOTICE-*.txt`)。
 4. clone または zip を展開したフォルダ内(ユーザーデータのフォルダではない方)で、起動します:
 
    ```sh
@@ -257,12 +256,13 @@ python3 tools/city.py               # 引数なし: 使い方(具体例つき)
 ゲームが読むデータは、ユーザーデータの `terrain/` に置く「枠」です。
 元のデータは `terrain_library/` に置き、`tools/city_slots.py` で枠へ置きます。
 
-**配布データから始めるとき**(clone せずに、ツールだけ欲しいときは `edit-tools.zip`):
-配布の地形(`terrain/<名前>/`)は、枠にそのまま置く形です。
+**配布データから始めるとき**(clone せずに、ツールだけ欲しいときは、Release の `edit-tools.zip`):
+配布の地形(`play-full-nogodot.zip` の `terrain/<名前>/`)は、枠にそのまま置く形です。
 `python3 tools/city_slots.py migrate --yes` で、ライブラリへ移せます
 (枠は `use` で作り直します)。
-枠に使っていない都市(旧版・試作)は、`library-<名前>.zip` として、**個別に**ダウンロードできます
-(`terrain_library/<名前>/` に展開し、`city_slots.py use <名前>` で枠へ置きます)。
+枠に使っていない都市(旧版・試作)は、`library-<名前>.zip` として、**個別に**配ることもできます(`pack_release_data.py --city` で作ります。
+**いまの Release には載せていません**。必要なら、知らせてください)。
+`terrain_library/<名前>/` に展開し、`city_slots.py use <名前>` で枠へ置きます。
 大きなダウンロードを避けるため、配布は、いま枠で使っている都市だけを、標準にしています。
 
 ### 配布データの作り方(開発者向け)
