@@ -15,7 +15,7 @@ Claude は headless のチェックと、`DISPLAY=:0` での描画チェッ
 遊ぶ用の zip 6 種(full / lite × Linux / Windows / Godot なし)を作った(`~/work/daily-flight-on-space-colony-releases/play-<日付>/`)。
 winston では、展開 → 画面なしの起動、`--compat`(OpenGL)の起動と描画、メモリの実測(F-16 の場面 40 秒: full 最大 約 1.1 GB、lite 約 0.4 GB)まで確認した。
 **Windows 版は、この PC では動かせない**(実行ファイルが PE であることと、sha256 の照合だけ)。下の 3 台で、user が試す。
-非公開リポジトリなので、別 PC では、GitHub にログインして Release の zip を取る(または、USB メモリで運ぶ)。
+**Release は作成済み**: https://github.com/kuma35/daily-flight-on-space-colony/releases/tag/preview-20261129(prerelease。遊ぶ用 6 種 + edit-tools.zip + SHA256SUMS。2026-11-29)。非公開リポジトリなので、別 PC では、GitHub にログインして Release の zip を取る(または、USB メモリで運ぶ)。
 
 試し方(どの PC も): zip を取る → 展開 → 起動 → F-16(Alt+4)で飛ぶ → 次を記録する。
 記録: OS・CPU・メモリ・GPU、使った zip、起動までの秒数、フレームの滑らかさ、メモリ(タスクマネージャー / `free -h`)、エラーのメッセージ。
