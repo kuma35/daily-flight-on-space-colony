@@ -59,6 +59,11 @@ var _since_trace := RETRACE_EVERY       # 軌跡を調べてからのステッ�
 var _cached_hit := -1       # 最後に調べた軌跡が当たった標的の番号
 
 
+## 弾薬だけ満タンにする(空港で停止したときの補給。標的・曳光弾は、そのまま)。
+func resupply() -> void:
+	ammo = AMMO_MAX
+
+
 func reset() -> void:
 	ammo = AMMO_MAX
 	bullet_pos.clear()

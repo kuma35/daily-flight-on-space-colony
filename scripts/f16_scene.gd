@@ -154,6 +154,7 @@ const APPROACH_RING_COLOR_OTHER := Color(0.3, 1.0, 0.4, 0.25)
 const BALLOON_COUNT := 12
 const BALLOON_FIRST := 700.0
 const BALLOON_SPACING := 350.0
+const BALLOON_BURST := 0.75          # バルーン撃破の爆発の大きさ(バルーンの半径 × explosion_scale × これ。敵機の爆発より小さい)
 const BALLOON_RADIUS := 12.0          # 2026-11-06 に 6 m から 2 倍(ユーザー指示)
 const BALLOON_HEALTH := 20.0
 ## バルーンを置く、地面(地形)からの最低の高さ(m)。
@@ -183,15 +184,19 @@ const SMOKE_WIDTH_TAIL := 1.6
 ## 追尾視点(三人称)のカメラの位置(機体の後方・上。m)。見回し(E X S D)は、機体のまわりを回る。
 const CHASE_BACK := 26.0
 const CHASE_UP := 5.0
+## 空港での補給: 停止とみなす速さ(m/s)。`hud.parked` と同じ。
+const RESUPPLY_SPEED := 0.5
 # スピードブレーキの板の外観(外観の中心 = 原点。全長 15.06 m。機首 −Z)。F-16 の位置の近似(出典なし。見た目だけ)
 const BRAKE_X := 0.83                 # 左右の組の、中心線からの横の距離(m。ノズルを挟む。水平尾翼の付け根の内側のフェアリング)
-const BRAKE_Y := -0.80                # 蝶番の高さ(m。フェアリングの中心)
-const BRAKE_Z_HINGE := 5.55           # 板の前縁 = 蝶番の位置(m。+Z = 後ろ)
-const BRAKE_LENGTH := 1.15            # 板の前後の長さ(m。後縁がフェアリングの後端 約 6.7 m)
-const BRAKE_WIDTH := 0.40             # 板の横幅(m)
+const BRAKE_Y := -0.80                # 組の中心の高さ(m。フェアリングの中心)
+const BRAKE_Z_HINGE := 6.125          # 板の前縁 = 蝶番の位置(m。+Z = 後ろ。後縁は、フェアリングの後端 約 6.7 m のまま、長さを半分にしたぶん蝶番を後ろへ)
+const BRAKE_LENGTH := 0.575           # 板の前後の長さ(m。2026-11-28 user 指示で、半分に)
+const BRAKE_WIDTH := 0.36             # 板の横幅(m。フェアリングの厚さの内側に収める)
+const BRAKE_HINGE_OFFSET := 0.12      # 蝶番の、組の中心からの上下の距離(m)。脚を出した 42° で、板の先がノズルの上端・下端(中心から約 0.5 m)に来る値: 0.575 × sin 42° ≒ 0.385、0.12 + 0.385 ≒ 0.5
+const BRAKE_THICKNESS := 0.04         # 板の厚さ(m。薄い板)
 const BRAKE_MAX_DEG := 60.0           # 全開の角度(各板。上の板は上へ、下の板は下へ。ワニ口)
 const BRAKE_GEAR_DEG := 42.0          # 脚を出しているときの上限(下の板が地面に触れないため)
-const BRAKE_SPEED := 4.0              # 開閉の速さ(1 / 秒)
+const BRAKE_TIME := 3.0               # 全閉から全開まで(s)。閉じるときも同じ(実機は数秒かかる。user 指示 2026-11-28)
 ## 追尾視点のズーム(マウスのホイール。2026-11-21 ユーザー指示)。1 ノッチで距離が ZOOM_STEP 倍(寄る = 縮む)。1.0(初期の距離)より遠くへは引けない。
 ## 寄る限界は、機体の外接球(AircraftVisual が控える radius)の外 + 余裕(ZOOM_MARGIN)、造形が粗いモデルは rig.json の chase_min_m 以上。目標値に、ZOOM_FOLLOW 秒の指数で追う。
 const ZOOM_STEP := 0.9
@@ -712,6 +717,7 @@ func _physics_process(delta: float) -> void:
 	fcs.update(flight, stick_pitch, stick_roll, pedal, delta)
 	var p_before: Vector3 = flight.pos
 	flight.step(delta)
+	_update_resupply()
 	if race != null and not flight.crashed:
 		if race.update(p_before, flight.pos) > 0:
 			_refresh_rings()
@@ -735,6 +741,19 @@ func _physics_process(delta: float) -> void:
 	_step_enemies(delta)
 	if flight.crashed and flight.crash_reason == "ground":
 		_rest_on_ground()
+
+
+## 空港での補給(空港 段階 4。2026-11-28 ユーザー指示): 空港の敷地(舗装・芝)で、接地して停止した(速さ < 0.5 m/s)時点で、弾薬(GUN)・ミサイル(MSL)の数が初期値に戻る。
+## 外観・表示の変更は無い(HUD の数字だけ)。標的は生き返らせない。ゲームモードを問わない。空港の外の地面・空中・墜落中は、補給しない。
+func _update_resupply() -> void:
+	if flight.crashed or not flight.wow or flight.vel.length() >= RESUPPLY_SPEED:
+		return
+	if weapons.ammo >= weapons.AMMO_MAX and missile.count >= missile.COUNT_MAX:
+		return
+	if str(flight.Gear.surface_at(flight, flight.pos)["kind"]) == "ground":
+		return                                           # 空港の敷地の外
+	weapons.resupply()
+	missile.resupply()
 
 
 ## レバーの位置(−1〜+1。押し込む(出力を上げる)側が −1)。ジョイスティックが無ければ 0。
@@ -852,23 +871,24 @@ func _add_airbrake_plates(holder: Node3D) -> void:
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	for side in [-1.0, 1.0]:
 		for up in [1.0, -1.0]:                           # 上の板・下の板
-			var hinge := Node3D.new()                    # 蝶番(前縁)。機首 = −Z なので、板は +Z(後ろ)へ伸びる
-			hinge.position = Vector3(side * BRAKE_X, BRAKE_Y, BRAKE_Z_HINGE)
+			# 上の板は、組の上半分(蝶番は、その上の前縁)、下の板は、下半分(蝶番は、その下の前縁)。閉じると合わさって 1 枚。開くと蝶番を中心に上と下へ開き、真ん中には何も無い
+			var hinge := Node3D.new()                    # 蝶番(前縁の外側の辺)。機首 = −Z なので、板は +Z(後ろ)へ伸びる
+			hinge.position = Vector3(side * BRAKE_X, BRAKE_Y + up * BRAKE_HINGE_OFFSET, BRAKE_Z_HINGE)
 			hinge.visible = false
 			hinge.set_meta(&"up", up)
 			var plate := MeshInstance3D.new()
 			var box := BoxMesh.new()
-			box.size = Vector3(BRAKE_WIDTH, 0.04, BRAKE_LENGTH)
+			box.size = Vector3(BRAKE_WIDTH, BRAKE_THICKNESS, BRAKE_LENGTH)
 			plate.mesh = box
 			plate.material_override = mat
-			plate.position = Vector3(0.0, 0.0, BRAKE_LENGTH * 0.5)
+			plate.position = Vector3(0.0, 0.0, BRAKE_LENGTH * 0.5)      # 蝶番から後ろへ(薄い板)
 			hinge.add_child(plate)
 			holder.add_child(hinge)
 			_own_brakes.append(hinge)
 
 
 func _update_airbrake_plates(delta: float) -> void:
-	_own_brake_open = move_toward(_own_brake_open, 1.0 if flight.airbrake else 0.0, delta * BRAKE_SPEED)
+	_own_brake_open = move_toward(_own_brake_open, 1.0 if flight.airbrake else 0.0, delta / BRAKE_TIME)
 	var max_deg := BRAKE_GEAR_DEG if flight.gear_down else BRAKE_MAX_DEG
 	for hinge: Node3D in _own_brakes:
 		hinge.visible = _own_brake_open > 0.01
@@ -1390,7 +1410,10 @@ func _default_balloon_spots(start: Dictionary) -> Array[Vector3]:
 
 func _refresh_balloons() -> void:
 	for i in _balloon_nodes.size():
-		_balloon_nodes[i].visible = weapons.targets[i]["alive"]
+		var alive: bool = weapons.targets[i]["alive"]
+		if _balloon_nodes[i].visible and not alive:
+			_spawn_explosion(_balloon_nodes[i].global_position, _visual_scale("explosion_scale") * BALLOON_RADIUS * BALLOON_BURST)     # 撃破した瞬間(見えていたものが消える)だけ
+		_balloon_nodes[i].visible = alive
 	_balloon_sel_shown = -2
 	_color_balloons()
 
@@ -1547,9 +1570,9 @@ func _update_missile_visual() -> void:
 	trail.surface_end()
 
 
-## 敵機の撃墜の爆発(見た目だけ): 火の玉が膨らんで消え、煙の玉が少し遅れて大きく広がる。大きさは explosion_scale(既定 2 倍)。
-func _spawn_explosion(at: Vector3) -> void:
-	var k := _visual_scale("explosion_scale") * EXPLOSION_RADIUS
+## 爆発(見た目だけ。敵機の撃墜・バルーンの撃破): 火の玉が膨らんで消え、煙の玉が少し遅れて大きく広がる。大きさ size(m)は、省略すると敵機用(explosion_scale。既定 2 倍)。
+func _spawn_explosion(at: Vector3, size := -1.0) -> void:
+	var k := size if size > 0.0 else _visual_scale("explosion_scale") * EXPLOSION_RADIUS
 	for spec in [[Color(1.0, 0.55, 0.15, 0.9), 1.0, 0.9], [Color(0.25, 0.25, 0.25, 0.6), 1.6, 2.2]]:
 		var node := MeshInstance3D.new()
 		var sphere := SphereMesh.new()

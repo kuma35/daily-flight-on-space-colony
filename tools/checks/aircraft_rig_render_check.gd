@@ -52,10 +52,14 @@ func _physics_process(_delta: float) -> bool:
 		_grab(4)
 		_key(KEY_H, true)          # エアブレーキ(尾部の左右の板が開く)
 	elif _frames == 300:
+		_scene._mouse_yaw = -40.0             # 斜め後ろ(右後ろ)から見る(エアブレーキの形が分かる角度)
+		_scene._mouse_pitch = 15.0
+		_scene.apply_zoom(8.0)                # 寄る(1 目盛 = 0.9 倍。限界で止まる)
+	elif _frames == 450:                # H を押して 3 s(全開まで)
 		_grab(5)
 		_key(KEY_G, true)          # 脚を上げる(エアブレーキは全開の 60°。脚を出している間は 42°)
 		_key(KEY_G, false)
-	elif _frames == 340:
+	elif _frames == 480:
 		_grab(6)
 		_key(KEY_H, false)
 		quit()

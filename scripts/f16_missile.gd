@@ -79,6 +79,11 @@ var trail := PackedVector3Array()
 var _trail_tick := 0
 
 
+## ミサイルの残数だけ満タンにする(空港で停止したときの補給。飛んでいるミサイル・シーカーは、そのまま)。
+func resupply() -> void:
+	count = COUNT_MAX
+
+
 func reset() -> void:
 	count = COUNT_MAX
 	seeker = Seeker.NONE

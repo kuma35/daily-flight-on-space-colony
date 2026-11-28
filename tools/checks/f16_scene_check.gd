@@ -673,6 +673,19 @@ func _test_ground_start() -> void:
 		_expect("滑走路 %s: 機首が滑走路の向き(世界)" % name_rwy, nose.dot(want_dir) > 0.99, true)
 		_run(5.0)
 		_expect("滑走路 %s: 5 s 置いても、動かない・墜落しない" % name_rwy, [_scene.flight.vel.length() < 0.1, _scene.flight.crashed], [true, false])
+	# 空港での補給(段階 4): 停止した時点で、弾薬・ミサイルが満タンに戻る。空中では戻らない
+	ui.start_mode = 1
+	_scene.reset_to_start()
+	_scene.weapons.ammo = 100
+	_scene.missile.count = 2
+	_run(0.3)
+	_expect("空港で停止すると、GUN・MSL が初期値に戻る", [_scene.weapons.ammo, _scene.missile.count], [_scene.weapons.AMMO_MAX, _scene.missile.COUNT_MAX])
+	ui.start_mode = 0
+	_scene.reset_to_start()
+	_scene.weapons.ammo = 100
+	_scene.missile.count = 2
+	_run(0.3)
+	_expect("空中では補給しない", [_scene.weapons.ammo, _scene.missile.count], [100, 2])
 	# 軸方向の 36 は +x 向き(HUD の方位 000)、18 は −x 向き(180)
 	ui.start_mode = 1
 	_scene.reset_to_start()
@@ -714,6 +727,17 @@ func _test_ground_start() -> void:
 		for tg in _scene.weapons.targets:
 			low = minf(low, root.get_node("ColonyPhysics").altitude_at(tg["pos"]))
 		_expect("射撃練習 + 滑走路 %s: バルーンが並ぶ(%d 個)・最も低くても 200 m 以上" % [ui.START_NAMES[mode], _scene.weapons.targets.size()], _scene.weapons.targets.size() > 0 and low > 200.0, true)
+	# バルーンを撃破すると、その場に爆発の絵(火の玉と煙の 2 つ)が出る。もう消えているバルーンでは、出ない
+	ui.game_mode = 2
+	ui.start_mode = 0
+	_scene.reset_to_start()
+	if _scene.weapons.targets.size() > 0:
+		var kids_before: int = _scene.get_child_count()
+		_scene.weapons.targets[0]["alive"] = false
+		_scene._refresh_balloons()
+		_expect("バルーン撃破: 爆発のノードが 2 つ増え、バルーンは消える", [_scene.get_child_count() - kids_before, _scene._balloon_nodes[0].visible], [2, false])
+		_scene._refresh_balloons()
+		_expect("もう一度更新しても、爆発は増えない", _scene.get_child_count() - kids_before, 2)
 	ui.game_mode = mode_before
 	ui.start_mode = 1
 	# 空港のある陸が無いとき(地形なし)は、空中のまま

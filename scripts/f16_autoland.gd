@@ -116,7 +116,7 @@ func update(dev: Dictionary, course: float, heading: float, bank: float, vs: flo
 	stick_roll = clampf(K_BANK * (bank_cmd - bank), -1.0, 1.0)
 	pedal = 0.0
 	brake = 0.0
-	airbrake = speed > _v_app + 5.0
+	airbrake = speed > _v_app + (2.0 if airbrake else 5.0)      # ヒステリシス(開く +5 m/s、閉じる +2 m/s)。実機のエアブレーキは、数秒かけて動くので、パタパタ開閉させない
 	# --- 空中: 縦(降下速度の目標を追う) ---
 	var vs_target: float
 	if phase == PHASE_FLARE:
