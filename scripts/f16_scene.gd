@@ -183,6 +183,15 @@ const SMOKE_WIDTH_TAIL := 1.6
 ## 追尾視点(三人称)のカメラの位置(機体の後方・上。m)。見回し(E X S D)は、機体のまわりを回る。
 const CHASE_BACK := 26.0
 const CHASE_UP := 5.0
+# スピードブレーキの板の外観(外観の中心 = 原点。全長 15.06 m。機首 −Z)。F-16 の位置の近似(出典なし。見た目だけ)
+const BRAKE_X := 0.83                 # 左右の組の、中心線からの横の距離(m。ノズルを挟む。水平尾翼の付け根の内側のフェアリング)
+const BRAKE_Y := -0.80                # 蝶番の高さ(m。フェアリングの中心)
+const BRAKE_Z_HINGE := 5.55           # 板の前縁 = 蝶番の位置(m。+Z = 後ろ)
+const BRAKE_LENGTH := 1.15            # 板の前後の長さ(m。後縁がフェアリングの後端 約 6.7 m)
+const BRAKE_WIDTH := 0.40             # 板の横幅(m)
+const BRAKE_MAX_DEG := 60.0           # 全開の角度(各板。上の板は上へ、下の板は下へ。ワニ口)
+const BRAKE_GEAR_DEG := 42.0          # 脚を出しているときの上限(下の板が地面に触れないため)
+const BRAKE_SPEED := 4.0              # 開閉の速さ(1 / 秒)
 ## 追尾視点のズーム(マウスのホイール。2026-11-21 ユーザー指示)。1 ノッチで距離が ZOOM_STEP 倍(寄る = 縮む)。1.0(初期の距離)より遠くへは引けない。
 ## 寄る限界は、機体の外接球(AircraftVisual が控える radius)の外 + 余裕(ZOOM_MARGIN)、造形が粗いモデルは rig.json の chase_min_m 以上。目標値に、ZOOM_FOLLOW 秒の指数で追う。
 const ZOOM_STEP := 0.9
@@ -257,6 +266,8 @@ var third_person := false             # 追尾視点(三人称)か。保存し�
 var _own_visual: Node3D               # 自機の外観(追尾視点のときだけ見える)
 var _own_rig                          # AircraftRig(舵面を動かす。モデルに rig.json が無ければ null)
 var _own_gear_bottom := INF           # 外観の脚の最も低い点の高さ(外観の中心から。INF = 脚なし)
+var _own_brakes: Array = []           # スピードブレーキの板(左右 2 枚の蝶番ノード。外観の部品が無いので、コードで足す)
+var _own_brake_open := 0.0            # 板の開度(0〜1。なめらかに動かす)
 var _own_gear: Array = []             # 脚を出したときだけ見えるノード(自作のジェット機は「Gear」、モデルは rig.json の gear)。表示を切り替えるだけ
 var _own_visual_name := "\u0001"      # いま作ってある外観のフォルダ名(UiState.aircraft_visual と比べて、変わったら作り直す。最初は必ず作る)
 var enemy_model_path := Visual.DEFAULT_MODEL      # 敵機の外観のファイル(無ければ自作のジェット機)。差し替えるときは、ここか user://models/enemy.glb(AircraftVisual)
@@ -823,6 +834,7 @@ func _refresh_own_visual() -> void:
 		_own_visual = null
 	_own_rig = null
 	_own_gear = []
+	_own_brakes = []
 	var made: Dictionary = Visual.create_rigged(name_now)
 	_own_visual = made["node"]
 	_own_rig = made["rig"]
@@ -830,7 +842,40 @@ func _refresh_own_visual() -> void:
 	_own_gear_bottom = float(made.get("gear_bottom_y", INF))
 	_own_visual.name = "OwnVisual"
 	_own_visual.visible = third_person
+	_add_airbrake_plates(_own_visual)
 	add_child(_own_visual)
+
+
+## スピードブレーキの外観: ノズルの左右に 1 組ずつ、上下 2 枚(計 4 枚)の「ワニ口」。前縁が蝶番で、後縁が上下に開く(F-16 の実機。user の説明)。
+## モデル(k_f16 など)に専用の部品が無いので、全モデル共通でコードで足す。閉じている間は隠す(胴体に収まる)。位置・大きさは k_f16 の頂点の実測 + 近似(出典なし。見た目だけ)。
+func _add_airbrake_plates(holder: Node3D) -> void:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.62, 0.64, 0.67)
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for side in [-1.0, 1.0]:
+		for up in [1.0, -1.0]:                           # 上の板・下の板
+			var hinge := Node3D.new()                    # 蝶番(前縁)。機首 = −Z なので、板は +Z(後ろ)へ伸びる
+			hinge.position = Vector3(side * BRAKE_X, BRAKE_Y, BRAKE_Z_HINGE)
+			hinge.visible = false
+			hinge.set_meta(&"up", up)
+			var plate := MeshInstance3D.new()
+			var box := BoxMesh.new()
+			box.size = Vector3(BRAKE_WIDTH, 0.04, BRAKE_LENGTH)
+			plate.mesh = box
+			plate.material_override = mat
+			plate.position = Vector3(0.0, 0.0, BRAKE_LENGTH * 0.5)
+			hinge.add_child(plate)
+			holder.add_child(hinge)
+			_own_brakes.append(hinge)
+
+
+func _update_airbrake_plates(delta: float) -> void:
+	_own_brake_open = move_toward(_own_brake_open, 1.0 if flight.airbrake else 0.0, delta * BRAKE_SPEED)
+	var max_deg := BRAKE_GEAR_DEG if flight.gear_down else BRAKE_MAX_DEG
+	for hinge: Node3D in _own_brakes:
+		hinge.visible = _own_brake_open > 0.01
+		# X 軸まわりの正の回転は、後縁(+Z)を下げる。上の板は負(後縁が上へ)、下の板は正
+		hinge.basis = Basis(Vector3.RIGHT, -float(hinge.get_meta(&"up")) * deg_to_rad(max_deg) * _own_brake_open)
 
 
 ## 水平尾翼・エルロン・ラダー・前縁フラップ・スピードブレーキを、いまの舵角に合わせる(追尾視点のときだけ)。
@@ -1022,6 +1067,7 @@ func _update_view() -> void:
 	var d: Dictionary = flight.flight_data()
 	if third_person:
 		_apply_own_rig(float(d["alpha"]))
+		_update_airbrake_plates(get_process_delta_time())
 	var g: float = fcs.measured_load(flight, d)
 	max_g = maxf(max_g, g)
 	hud.airspeed = d["speed"]
