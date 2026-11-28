@@ -10,6 +10,22 @@ Claude は headless のチェックと、`DISPLAY=:0` での描画チェッ
 
 実機の起動: `godot4 --path .`(部屋から始まる。`E` で屋外へ)。
 
+## 2026-11-29 遊ぶ用の zip の、別 PC での動作確認(Release に載せる前の確認。`tools/pack_play_bundles.py`)
+
+遊ぶ用の zip 6 種(full / lite × Linux / Windows / Godot なし)を作った(`~/work/daily-flight-on-space-colony-releases/play-<日付>/`)。
+winston では、展開 → 画面なしの起動、`--compat`(OpenGL)の起動と描画、メモリの実測(F-16 の場面 40 秒: full 最大 約 1.1 GB、lite 約 0.4 GB)まで確認した。
+**Windows 版は、この PC では動かせない**(実行ファイルが PE であることと、sha256 の照合だけ)。下の 3 台で、user が試す。
+非公開リポジトリなので、別 PC では、GitHub にログインして Release の zip を取る(または、USB メモリで運ぶ)。
+
+試し方(どの PC も): zip を取る → 展開 → 起動 → F-16(Alt+4)で飛ぶ → 次を記録する。
+記録: OS・CPU・メモリ・GPU、使った zip、起動までの秒数、フレームの滑らかさ、メモリ(タスクマネージャー / `free -h`)、エラーのメッセージ。
+
+- [ ] **sevenstars**(Linux、i7-1165G7 / Iris Xe / 32 GB): `play-full-linux-x86_64.zip`。`bash run.sh --verify` → `bash run.sh`。地形(3 都市)・富士山・機体モデル(V で追尾視点)が出るか。Vulkan で動くか
+- [ ] **muratti**(Windows 11、i7-1165G7 / MX450 / 16 GB): `play-full-windows-x86_64.zip`。`run.bat`(**SmartScreen の警告が出るか**、`userdata\` に設定・地形が置かれるか = `%APPDATA%` の向き先が効いているか。効かなければ、`C:\Users\<名前>\AppData\Roaming\Godot\app_userdata\` に作られてしまう)。`run.bat --console` でログが読めるか。Godot を `godot\` から消した(または名前を変えた)ときのメッセージ(英語。ASCII だけにした)。`run.bat` のパスに空白・日本語を含めても動くか。ジョイスティックなしで遊べるか。F12 のスクリーンショット(Pictures フォルダ)・Alt+n のキー
+- [ ] **4 GB の PC**(i7-3517U。OS・GPU 未確認): まず `play-lite-*`(Linux なら `--compat`)。起動するか(Vulkan が無いと `--compat` が要る)、メモリ(空きが足りるか)、フレームの滑らかさ。動けば、full も試す(内蔵 GPU は主メモリを使う。地形つきは、テクスチャが大きい)
+- [ ] 上の結果を、`README.md` の「動作確認」の表に反映する(**確認前は「未確認」のまま**)。動かなかった環境は、「動作環境」の記述に反映する
+- メモ(既知・未確認): Windows で `run.bat` が、日本語のパス・空白を含むパスで動くか。`wl-copy` / `xclip` が無い環境の F12(スクリーンショットは Pictures に保存され、クリップボードだけ失敗するはず)。macOS は対象外
+
 ## 2026-11-25 空港 段階 3(地上の物理・離着陸・出発・ILS 風の HUD・AOA・VS。未コミット)
 
 **離陸・着陸・停止ができる**。B = ホイールブレーキ、I = ILS の進入の選択。✈(F2)メニューの「出発」(空中 / 36 / 18 / 27 / 09。空港を置いた陸のとき。**空港は浜松(x = 300 m)**)。脚を出すと、HUD が NAV → ILS(進入の選択つき)。十字の針・距離・VS・AOA 指示器(画面の左下)。値は出典のない近似(`AIRCRAFT.md`「車輪・地上の近似」)。**脚を出している間だけ、機体の腹・翼端・尾部が触れたら墜落する**(脚を上げた飛行は、従来どおり重心)。
