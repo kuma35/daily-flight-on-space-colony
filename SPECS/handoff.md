@@ -25,7 +25,33 @@
    折り返さなくてよい(その前後で折り返す)。新しく書く・直す部分
    から守る(既存の行を一括で折り返し直さない)。
 
-## 最新の引き継ぎ(2026-11-26)
+## 最新の引き継ぎ(2026-11-29)
+
+**状態**: `flight-in-colony`。**リポジトリは 2026-11-29 に公開(PUBLIC)にした**
+(user の指示)。トピック `godot`・`flight-simulator`・`space-colony`・`f-16`、
+Secret scanning と push protection を有効、Issues は有効のまま。
+Release `preview-20261129`(prerelease)は匿名で取れる(遊ぶ用 zip 6 種 +
+`edit-tools.zip` + `SHA256SUMS`)。ブランチ・タグは push 済み。作業ツリーはきれい。
+
+**11-29 に終わったこと**
+- 別 PC の動作確認を README の表に反映(ProBook・ENVY・ZENBOOK 4 GB)。
+- 端の山の側の名前を north → south に入れ替え(富士山 = x が負の端)。
+  データは `user://endcap/south/`。
+- lite に空港だけの平らな陸(`terrain/airport-only/`)。空港の敷地の内側は、
+  地形のメッシュを張らない(`terrain_mesh.gd`。深度のちらつき対策)。
+- 既定: HUD 色 = 赤、進入パスのリング = ON。full の zip に `home.cfg`。
+  展開フォルダは `daily-flight-play-full` / `-lite`。
+- 公開前の監査(`SPECS/release.md` の末尾)。問題なし。
+
+**次の作業**: `SPECS/pending-checks.md` の未チェック(コース・コース作成モード・
+敵機と対戦。user が後で確認)。公開後の Issues・動作報告への対応。
+Release の zip は、コードを変えたら作り直す(`tools/pack_play_bundles.py`)。
+
+---
+
+**(これより後ろは過去の引き継ぎ。特に必要なときだけ読む)**
+
+## 引き継ぎ(2026-11-26。当時の最新)
 
 **状態**: `flight-in-colony`。直前のコミットは `d3b2290`(空港 段階 2)。
 **空港 段階 3 と着陸の練習の補助を、11-26 にコミット済み(user の GO。push は未)**。
