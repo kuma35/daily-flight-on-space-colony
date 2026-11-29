@@ -18,6 +18,8 @@ const COLOR_LAKE := Color(0.17, 0.35, 0.66)
 const COLOR_RIVER := Color(0.30, 0.55, 0.82)
 ## 高さの色の上限(m)。これ以上は同じ色。
 const COLOR_HEIGHT_MAX := 700.0
+## 空港の敷地から、穴の縁を内側へ引っ込める量(m)。芝の端(敷地の縁)より内側に穴を収め、すき間を作らない。
+const AIRPORT_HOLE_INSET := 1.0
 
 
 ## 地形 field のメッシュの節(軸方向・角度)を、build() と同じ規則で返す(歩行の地面の判定に、見える面と同じ節を使うため)。
@@ -145,12 +147,27 @@ static func build(field, step: int, flat_color: Callable) -> ArrayMesh:
 			n = n.normalized()
 			normals[v] = n if n.dot(up) >= 0.0 else -n
 
+	# JP: 空港の敷地の内側のセルは、張らない。空港の舗装・芝(地面から 0.15 m 以上浮かせた面)と、ほぼ同じ高さの面が重なって、
+	# 遠く・深度の精度が低い GPU で、ちらついて空港が地形に紛れるため(2026-11-29。lite の `--compat`)。
+	# 敷地は、高さ 0 の平らな所だけに置ける(`check_site`)ので、穴の下の地面の高さは変わらない(衝突は高さの表から引く)。
+	var airport = field.airport
+	var in_hole := PackedByteArray()
+	in_hole.resize(n_ax * n_an)
+	if airport != null:
+		for a in n_an:
+			var deg: float = center - half_deg + cp[a]
+			for b in n_ax:
+				in_hole[a * n_ax + b] = 1 if airport.contains(deg, -half_len + ap[b], -AIRPORT_HOLE_INSET) else 0
 	var indices := PackedInt32Array()
 	indices.resize((n_an - 1) * (n_ax - 1) * 6)
 	var k := 0
 	for a in n_an - 1:
 		for b in n_ax - 1:
 			var v0 := a * n_ax + b
+			if in_hole[v0] == 1 and in_hole[v0 + 1] == 1 and in_hole[v0 + n_ax] == 1 and in_hole[v0 + n_ax + 1] == 1:
+				# 十字の内側の角(へこみ)をまたぐ升は、穴にしない: 4 隅が別の帯にあっても、中心が敷地の外なら張る
+				if airport.contains(center - half_deg + (cp[a] + cp[a + 1]) * 0.5, -half_len + (ap[b] + ap[b + 1]) * 0.5, -AIRPORT_HOLE_INSET):
+					continue
 			var v1 := v0 + 1
 			var v2 := v0 + n_ax
 			var v3 := v2 + 1
@@ -162,6 +179,7 @@ static func build(field, step: int, flat_color: Callable) -> ArrayMesh:
 			indices[k + 4] = v3
 			indices[k + 5] = v2
 			k += 6
+	indices.resize(k)
 
 	# JP: スカート。セクタの縁(±30°)と軸方向の端(±15 km)は、隣の採光窓・端の壁が高さ 0 にあるので、縁の高さが 0 でないと
 	# すき間が開く。縁の頂点から高さ 0 まで、垂直の面を下ろしてふさぐ(面の向きが決めにくいので、両面を張る)。

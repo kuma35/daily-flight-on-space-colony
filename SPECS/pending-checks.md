@@ -28,6 +28,7 @@ winston では、展開 → 画面なしの起動、`--compat`(OpenGL)の起動�
 
 ### メモ
 
+- [ ] (2026-11-29 user 報告) lite を `./run.sh --compat` で起動すると、地形の長方形がちらつき、距離・角度によって空港が地形に紛れる(4 GB の PC で顕著)。→ Claude 対応: 空港の敷地の内側のセルは、地形のメッシュを張らない(`terrain_mesh.gd` の `AIRPORT_HOLE_INSET`)。描画の検査(`airport_render_check.gd`)では、すき間なし。**4 GB の PC での実機確認待ち。直らなければ知らせて(次の案: 空港の面を地形より、深度で優先する)**
 - [x] エンドの富士山は実際にはHUDで18方向(南)なので、北端・北・northと記述している箇所を 南またはsouthに書き換えて。(Claude 対応 2026-11-29: 端の山の側の名前を入れ替えた。データは `user://endcap/south/`、`meta.json` の `side` も south。zip は `endcap-south`。方位の「北 0°」(地理の北)と部屋の `WallNorth` は、そのまま。**Release の `endcap-north.zip` を含む zip は作り直しが要る**)
 - [x] ホームのデフォルトを今の設定位置(kurashiki2の倉敷国際ホテル)に変更。(Claude 対応 2026-11-29: 配布の full の zip に `home.cfg`(今の設定)を入れる。コードの既定は変えていない = `home.cfg` が無いと、今までの部屋。検査が「無いとき」の振る舞いを使うため)
 - [x] 進入パスのリングはデフォルトONとする。(Claude 対応 2026-11-29: `ui_state.gd`。`ui.cfg` がある人は、その値のまま)
