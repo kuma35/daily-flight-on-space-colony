@@ -13,8 +13,8 @@ JP: 計測済みの山(`mountain_survey.py`)から、コロニーのエンド(�
 標高は dem5a → dem5b → dem5c → dem10b(升ごとに優先順)、写真は `photo_fetch.fetch_tile`(年度別。無ければ全国最新写真)。
 
 使い方:
-    python3 -I tools/endcap/mountain_to_endcap.py fuji [--side north] [--setback 2500] [--face 2=90] [--out DIR] [--dry-run] [--sleep 0.25]
-    python3 -I tools/endcap/mountain_to_endcap.py --set-face north 2=90        (作り直さずに、向きだけ変える。既定の保存先の meta.json だけを書き換える。--out は効かない)
+    python3 -I tools/endcap/mountain_to_endcap.py fuji [--side south] [--setback 2500] [--face 2=90] [--out DIR] [--dry-run] [--sleep 0.25]
+    python3 -I tools/endcap/mountain_to_endcap.py --set-face south 2=90        (作り直さずに、向きだけ変える。既定の保存先の meta.json だけを書き換える。--out は効かない)
     --face SECTOR=方位: 山のどの側がどの陸を向くか。「セクタ SECTOR の陸には、山の方位(北 0°・東回り)の面を向ける」。
       例: 奥多摩(セクタ 2)には、富士山の東の面を向ける = 2=90。向きは山全体で 1 つ(山は輪なので、1 つの陸に面を決めれば、他の陸の面も決まる)。
     python3 -I tools/endcap/mountain_to_endcap.py --self-test
@@ -129,7 +129,7 @@ def main():
             sys.exit(__doc__)
         set_face(DEFAULT_OUT, args[1], args[2])
         return
-    opts = {"--side": "north", "--setback": "2500", "--face": "0=0", "--out": DEFAULT_OUT, "--sleep": "0.25", "--years": "%d-2007" % datetime.date.today().year}
+    opts = {"--side": "south", "--setback": "2500", "--face": "0=0", "--out": DEFAULT_OUT, "--sleep": "0.25", "--years": "%d-2007" % datetime.date.today().year}
     flags = {"--dry-run": False}
     pos = []
     i = 0

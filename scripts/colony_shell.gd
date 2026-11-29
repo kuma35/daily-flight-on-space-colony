@@ -72,7 +72,7 @@ const LIGHT_LIFT := 0.10
 
 ## 読み込んだ地形(`terrain_set.gd`。1 枚も無ければ null)。飛行の衝突判定が、地面の高さに使う。
 var terrain = null
-## 読み込んだ端の山 {"north": EndMountain, "south": ...}(無い側は入らない)。
+## 読み込んだ端の山 {"south": EndMountain, "north": ...}(無い側は入らない)。
 var end_mountains := {}
 
 var _window_material: StandardMaterial3D
@@ -152,13 +152,13 @@ func _build_end_caps() -> void:
 func _load_end_mountains() -> void:
 	if not use_end_mountains or terrain == null:
 		return                           # 陸の地形が無いと、山の衝突・ON/OFF の切り替えが効かないので、山も作らない
-	for side: String in ["north", "south"]:
+	for side: String in ["south", "north"]:
 		var em = EndMountainScript.load_dir("user://endcap".path_join(side), side)
 		if em == null:
 			continue
-		var north: bool = side == "north"
-		em.end_x = (-1.0 if north else 1.0) * ColonyPhysics.LENGTH * 0.5
-		em.inward = 1.0 if north else -1.0
+		var south: bool = side == "south"           # 南 = x が負の端(HUD の方位 180)
+		em.end_x = (-1.0 if south else 1.0) * ColonyPhysics.LENGTH * 0.5
+		em.inward = 1.0 if south else -1.0
 		end_mountains[side] = em
 		if terrain != null:
 			for f in terrain.fields:
@@ -192,7 +192,7 @@ func _build_airports() -> void:
 		a.build_nodes(self)
 
 
-## 端の山のメッシュ(北 = x が負の端、南 = x が正の端)。
+## 端の山のメッシュ(南 = x が負の端、北 = x が正の端)。
 func _build_end_mountains() -> void:
 	for side: String in end_mountains:
 		var em = end_mountains[side]

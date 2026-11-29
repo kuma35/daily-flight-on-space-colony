@@ -2,11 +2,11 @@
 """Pack ready-to-play bundles (game + data [+ Godot]) into zip files for GitHub Releases.
 
 JP: 遊ぶだけの人向けの zip(ゲーム本体 + データ [+ Godot])を作る(2026-11-29)。展開して run.sh / run.bat で動く。
-  - full: 地形(枠の都市)+ 端の山 + 機体モデル k_f16 つき。lite: 機体モデル k_f16 だけ(地形なし = 平らなコロニー。
+  - full: 地形(枠の都市)+ 端の山 + 機体モデル k_f16 つき。lite: 機体モデル k_f16 + 空港だけの平らな陸(地形なし = 平らなコロニー。空港は浜松と同じ位置。full には home.cfg(ホームの既定)も入る。
     回線が細い・メモリが少ない PC 向け)。
   - Godot 同梱(linux / windows)と、同梱しない版(nogodot。Linux・Windows 共通。別に入れた Godot 4.7 を使う)。
   - 6 種: play-{full,lite}-linux-x86_64 / play-{full,lite}-windows-x86_64 / play-{full,lite}-nogodot
-  - 同時に、データの zip(terrain-*.zip・endcap-north.zip・model-k_f16.zip)と編集用ツール(edit-tools.zip)も、
+  - 同時に、データの zip(terrain-*.zip・endcap-south.zip・model-k_f16.zip)と編集用ツール(edit-tools.zip)も、
     同じ出力先に作る(`pack_release_data.py` の関数を使う)。manifest.json と SHA256SUMS は、全部をまとめた 1 組。
   - データの出典・クレジット文を作れないときは、詰めずに止まる(`pack_release_data.py` と同じ規則)。
   - user:// は、zip の中の userdata/ に置く。run.sh が XDG_DATA_HOME、run.bat が APPDATA を、そこへ向ける
@@ -51,7 +51,23 @@ GODOT_WIN_EXE = "Godot_v%s_win64.exe" % GODOT_VERSION
 GODOT_WIN_CONSOLE = "Godot_v%s_win64_console.exe" % GODOT_VERSION
 CACHE_DIR = os.path.expanduser("~/work/daily-flight-on-space-colony-releases/godot-cache")
 GAME_TARGETS = ("project.godot", "scenes/", "scripts/", "data/", "CREDITS.md", "LICENSE")
-TOP = "daily-flight-play"                               # zip の中の、いちばん外のフォルダ(展開しても、散らからない)
+TOP_BASE = "daily-flight-play"                          # zip の中の、いちばん外のフォルダ(展開しても、散らからない)
+
+
+def top_dir(variant):
+    """Return the top folder name of a bundle (JP: full と lite を同じ場所へ展開しても、混ざらないよう、名前を分ける)."""
+    return "%s-%s" % (TOP_BASE, variant)
+
+AIRPORT_ONLY_AXIAL, AIRPORT_ONLY_ANGLE = 3000, 314          # lite の空港だけの陸の格子(full の地形と同じ)
+HOME_CFG = """[home]
+
+terrain="kurashiki2"
+building=413
+window_yaw_deg=15.0
+floor_mode="level"
+window_below_roof_m=2.0
+floor_m=19.740000152587893
+"""
 USERDATA = "userdata/godot/app_userdata/%s" % paths.PROJECT_NAME
 BUNDLES = [
     # (zip の名前, 変種 full / lite, OS linux / windows / None)
@@ -258,7 +274,7 @@ def readme_play(variant, os_name, commit):
               "  消すときは、フォルダごと消してください。",
               "- 初回は、読み込みで少し待ちます。操作は、画面内の操作説明(☰ メニューで表示を切り替え)。Esc でマウスを解放。",
               "- 機体の切り替え: Alt+1 室内 / Alt+2 ロボット / Alt+3 ビークル / Alt+4 F-16。F2 で ✈ メニュー(出発・ゲームモード)。",
-              "- 軽くしたいとき: 地形なしの play-lite-*(平らなコロニー)。メモリが少ない PC 向け。",
+              "- 軽くしたいとき: 地形なしの play-lite-*(平らなコロニー。空港だけはあります)。メモリが少ない PC 向け。",
               "", "出典・ライセンス: CREDITS-*.txt・NOTICE-*.txt、game/CREDITS.md(ゲーム内の ☰ メニュー →「クレジット」にも同じ内容)。",
               "ゲームのコードと文書は MIT ライセンス(game/LICENSE)。データは、各出典の条件に従います。"]
     if os_name is not None:
@@ -269,8 +285,33 @@ def readme_play(variant, os_name, commit):
 
 # --- 詰める ---------------------------------------------------------------------------
 
+def airport_only_entries(data_pkgs):
+    """Return the entries of a flat land that has only the airport (JP: lite 用。高さ 0・建物なし・空港だけの陸).
+
+    JP: 空港の設定(`airport.json`)とセクタは、full の地形(空港つきの枠)のものをそのまま使う。
+    空港つきの枠が無ければ、何も足さない。データは、全部 0 なので、zip ではほぼ空。
+    """
+    for p in data_pkgs:
+        if p["kind"] != "terrain":
+            continue
+        for arc, src in p["entries"]:
+            if arc.endswith("/airport.json") and isinstance(src, str):
+                n = AIRPORT_ONLY_AXIAL * AIRPORT_ONLY_ANGLE
+                meta = {"sector": p["sector"], "sector_degrees": 60.0, "radius_m": 3000.0, "length_m": 30000.0, "cell_m": 10.0,
+                        "axial_cells": AIRPORT_ONLY_AXIAL, "angle_cells": AIRPORT_ONLY_ANGLE,
+                        "note": "lite 用: 高さ 0・建物なし・空港だけの平らな陸(tools/pack_play_bundles.py が作る)"}
+                base = "terrain/airport-only/"
+                with open(src, "rb") as fh:
+                    airport = fh.read()
+                return [(base + "meta.json", json.dumps(meta, ensure_ascii=False, indent=1).encode("utf-8")),
+                        (base + "height.f32", bytes(n * 4)), (base + "flags.u8", bytes(n)),
+                        (base + "airport.json", airport)]
+    return []
+
+
 def build_bundle(name, variant, os_name, data_pkgs, files, godots, license_bytes, commit):
     """Return the bundle definition: {"name", "entries": [(arc, src, mode)], ...} (JP: 1 つの zip の定義)."""
+    TOP = top_dir(variant)
     entries = []
     for rel in files:
         entries.append(("%s/game/%s" % (TOP, rel), os.path.join(ROOT, rel), 0o644))
@@ -285,6 +326,11 @@ def build_bundle(name, variant, os_name, data_pkgs, files, godots, license_bytes
                 credits.append(arc)
             else:
                 entries.append(("%s/%s/%s" % (TOP, USERDATA, arc), src, 0o644))
+    if variant == "full":                      # ホームの既定(倉敷の建物の部屋)。地形のある full だけ
+        entries.append(("%s/%s/home.cfg" % (TOP, USERDATA), HOME_CFG.encode("utf-8"), 0o644))
+    if variant == "lite":                      # 地形なしでも、空港だけは置く(平らな陸 + 空港。full の空港と同じセクタ・位置)
+        for arc, data in airport_only_entries(data_pkgs):
+            entries.append(("%s/%s/%s" % (TOP, USERDATA, arc), data, 0o644))
     if os_name == "linux":
         entries.append(("%s/godot/%s" % (TOP, GODOT_LINUX_NAME), godots["linux"], 0o755))
     elif os_name == "windows":
@@ -301,7 +347,7 @@ def build_bundle(name, variant, os_name, data_pkgs, files, godots, license_bytes
         h = hashlib.sha256(src if isinstance(src, bytes) else open(src, "rb").read()).hexdigest()
         manifest_lines.append("%s  %s" % (h, arc[len(TOP) + 1:]))
     entries.append(("%s/MANIFEST.sha256" % TOP, ("\n".join(manifest_lines) + "\n").encode("utf-8"), 0o644))
-    note = {"full": "地形・富士山・機体モデルつき", "lite": "機体モデルだけ(地形なし。軽い)"}[variant] + " / " + {
+    note = {"full": "地形・富士山・機体モデルつき", "lite": "機体モデル + 空港だけの平らな陸(地形なし。軽い)"}[variant] + " / " + {
         "linux": "Linux x86_64(Godot 同梱)", "windows": "Windows x64(Godot 同梱)", None: "Godot 同梱なし(OS 共通)"}[os_name]
     return {"name": name, "kind": "play", "variant": variant, "os": os_name, "entries": entries, "note": note}
 
@@ -351,7 +397,7 @@ def verify_bundle(out_dir, item, nogodot_bin):
                 mode = (info.external_attr >> 16) & 0o777
                 if mode:
                     os.chmod(os.path.join(tmp, info.filename), mode)
-        top = os.path.join(tmp, TOP)
+        top = os.path.join(tmp, top_dir(item["name"].split("-")[1]))
         bad = 0
         for line in open(os.path.join(top, "MANIFEST.sha256"), encoding="utf-8").read().splitlines():
             h, rel = line.split("  ", 1)

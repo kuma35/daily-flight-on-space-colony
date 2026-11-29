@@ -1,10 +1,10 @@
 extends SceneTree
-## JP: エンドの山(`end_mountain.gd`。`user://endcap/north/` のデータ)の検査と描画の確認。
+## JP: エンドの山(`end_mountain.gd`。`user://endcap/south/` のデータ)の検査と描画の確認。
 ## 画面のあるセッションで実行する(headless は描画できない):
 ##
 ##   DISPLAY=:0 godot4 --path . --script res://tools/checks/end_mountain_render_check.gd --resolution 1280x720
 ##
-## 数値(データ・メッシュ・高度)を確かめたあと、北の端を見る絵を `user://end_mountain_*.png` に保存する。
+## 数値(データ・メッシュ・高度)を確かめたあと、南の端を見る絵を `user://end_mountain_*.png` に保存する。
 ## データが無ければ、何もせず OK(エンドは今までの平らな壁のまま)。
 
 const EndMountainScript = preload("res://scripts/end_mountain.gd")
@@ -16,10 +16,10 @@ var _camera: Camera3D
 var _physics
 var _shell
 var _shots := [
-	["north_from_sector2", 120.0, -9000.0, 600.0, 120.0, -15000.0, 1200.0],
-	["north_from_sector0", 0.0, -10500.0, 800.0, 0.0, -15000.0, 1200.0],
-	["north_wide_from_axis", 120.0, -6000.0, 2500.0, 120.0, -15000.0, 1000.0],
-	["north_top_from_axis", 120.0, -9000.0, 2900.0, 120.0, -15000.0, 100.0],
+	["south_from_sector2", 120.0, -9000.0, 600.0, 120.0, -15000.0, 1200.0],
+	["south_from_sector0", 0.0, -10500.0, 800.0, 0.0, -15000.0, 1200.0],
+	["south_wide_from_axis", 120.0, -6000.0, 2500.0, 120.0, -15000.0, 1000.0],
+	["south_top_from_axis", 120.0, -9000.0, 2900.0, 120.0, -15000.0, 100.0],
 ]
 
 
@@ -61,14 +61,14 @@ func _physics_process(_delta: float) -> bool:
 
 
 func _numbers() -> void:
-	var em = _shell.end_mountains.get("north")
+	var em = _shell.end_mountains.get("south")
 	if em == null:
-		print("北のエンドの山のデータが無い(user://endcap/north)。数値の検査は飛ばす")
+		print("南のエンドの山のデータが無い(user://endcap/south)。数値の検査は飛ばす")
 		return
-	print("[エンドの山(北)]")
+	print("[エンドの山(南)]")
 	_expect("meta の寸法と height.f32 が合う", em.heights.size() == em.n_phi * em.n_d)
-	var mi: MeshInstance3D = _shell.get_node_or_null("EndMountainNorth")
-	_expect("メッシュ(EndMountainNorth)がある", mi != null)
+	var mi: MeshInstance3D = _shell.get_node_or_null("EndMountainSouth")
+	_expect("メッシュ(EndMountainSouth)がある", mi != null)
 	if mi != null:
 		var arr := mi.mesh.surface_get_arrays(0)
 		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
@@ -80,7 +80,7 @@ func _numbers() -> void:
 			hi = maxf(hi, p.x)
 			rmin = minf(rmin, Vector2(p.y, p.z).length())
 		print("  頂点 %d、三角形 %d、x %.0f〜%.0f、軸からの最短距離 %.0f m" % [v.size(), (arr[Mesh.ARRAY_INDEX] as PackedInt32Array).size() / 3, lo, hi, rmin])
-		_expect("北の端(x = −15000)から、内側へ向かう", absf(lo + 15000.0) < 0.5 and hi > -15000.0 + 2000.0)
+		_expect("南の端(x = −15000)から、内側へ向かう", absf(lo + 15000.0) < 0.5 and hi > -15000.0 + 2000.0)
 		_expect("山頂の高度は、高さ H(2500 m)で、軸から約 500 m", absf(rmin - (3000.0 - em.meta["height_m"])) < 5.0)
 	_expect("端の d = 0 の高度は、全方位で山頂(≒ H)", absf(em.altitude_at(10.0, 0.0) - em.meta["height_m"]) < 5.0 and absf(em.altitude_at(200.0, 0.0) - em.meta["height_m"]) < 5.0)
 	_expect("d の最大より遠くは 0", em.altitude_at(120.0, em.meta["d_max_m"] + 100.0) == 0.0)
@@ -97,7 +97,7 @@ func _numbers() -> void:
 	else:
 		var d1: float = em.k * em.meta["rho_f_mean_m"] * 0.4
 		var want: float = em.altitude_at(phi_face, d1)
-		_expect("衝突の地面(ground_altitude)に山が入る(北の端から d = %.0f m で %.0f m)" % [d1, want], ts.ground_altitude(phi_face, -15000.0 + d1) >= want - 0.01 and want > 100.0, "ground %.1f" % ts.ground_altitude(phi_face, -15000.0 + d1))
+		_expect("衝突の地面(ground_altitude)に山が入る(南の端から d = %.0f m で %.0f m)" % [d1, want], ts.ground_altitude(phi_face, -15000.0 + d1) >= want - 0.01 and want > 100.0, "ground %.1f" % ts.ground_altitude(phi_face, -15000.0 + d1))
 		_expect("見える地面(surface_altitude)にも入る", ts.surface_altitude(phi_face, -15000.0 + d1) >= want - 0.01)
 		var pos: Vector3 = _physics.surface_position(phi_face, -15000.0 + d1, want - 5.0)
 		_expect("山の中の点は、ColonyPhysics の地面の高さより下", _physics.altitude_at(pos) < _physics.ground_height_at(pos))
@@ -144,7 +144,7 @@ func props_node_of():
 func _toggle_check(em, ts, props) -> void:
 	var ui = root.get_node("UiState")
 	ui.cfg_path = "user://ui_check.cfg"                      # 利用者の ui.cfg は触らない
-	var mi: MeshInstance3D = _shell.get_node("EndMountainNorth")
+	var mi: MeshInstance3D = _shell.get_node("EndMountainSouth")
 	var d1: float = em.k * em.meta["rho_f_mean_m"] * 0.4
 	var phi: float = float(em.meta["face"]["sector"]) * 60.0
 	var zone_n: int = props._zone_hidden.size() if props != null else 0

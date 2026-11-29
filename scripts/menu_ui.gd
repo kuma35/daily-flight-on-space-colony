@@ -330,7 +330,7 @@ func _switch_vehicle(from: int, to: int) -> void:
 			elif from == VEHICLE_F16:
 				scene.leave_to_outdoor(true)
 			else:
-				SceneRouter.go_outdoor_robot_at(SceneRouter.outdoor_spawn_transform().origin, Vector3.RIGHT)
+				SceneRouter.go_outdoor_robot_from_indoor()
 		VEHICLE_VEHICLE:
 			if outdoor:
 				scene.request_riding(true)

@@ -29,7 +29,7 @@ const FOREST_COLOR := Color(0.17, 0.35, 0.19)
 const ROCK_COLOR := Color(0.44, 0.34, 0.25)
 const STRUCTURE_COLOR := Color(0.55, 0.56, 0.58)
 
-var side := "north"
+var side := "south"
 var meta: Dictionary = {}
 var n_phi := 0
 var n_d := 0
@@ -40,12 +40,12 @@ var tex_half := 1.0
 ## 高度 a(m)。添字 = phi_index * n_d + d_index
 var heights := PackedFloat32Array()
 var dir := ""
-## 端の x(北 = −LENGTH/2、南 = +LENGTH/2)と、端から内側へ向かう向き(北 = +1、南 = −1)。`ColonyShell` が読み込み時に入れる。
+## 端の x(南 = −LENGTH/2、北 = +LENGTH/2)と、端から内側へ向かう向き(南 = +1、北 = −1)。`ColonyShell` が読み込み時に入れる。
 var end_x := 0.0
 var inward := 1.0
 
 
-## `dir`(`user://endcap/north` など)から読む。データが無い・壊れていれば null。
+## `dir`(`user://endcap/south` など)から読む。データが無い・壊れていれば null。
 static func load_dir(path: String, which: String):
 	var meta_path := path.path_join("meta.json")
 	var height_path := path.path_join("height.f32")
@@ -174,7 +174,7 @@ func _or_zone(a: PackedByteArray, b: PackedByteArray) -> PackedByteArray:
 	return out
 
 
-## 端からの距離のセル k(d = (k + 0.5)·cell)の、陸の軸方向のセル番号。北(inward = +1)は端 = 軸方向 0 から増え、南は末端から減る。
+## 端からの距離のセル k(d = (k + 0.5)·cell)の、陸の軸方向のセル番号。南(inward = +1)は端 = 軸方向 0 から増え、北は末端から減る。
 func _axial_index(k: int, _span: int, ac: int, inward: float) -> int:
 	return k if inward > 0.0 else ac - 1 - k
 
@@ -187,7 +187,7 @@ func _color_at(altitude: float) -> Color:
 	return STRUCTURE_COLOR
 
 
-## 山のメッシュ。端の x(= ±LENGTH/2)と、端から内側へ向かう向き(北 = +1、南 = −1)。内側(空間)から見て表。
+## 山のメッシュ。端の x(= ±LENGTH/2)と、端から内側へ向かう向き(南 = +1、北 = −1)。内側(空間)から見て表。
 ## 床と重なる升(4 頂点とも高度 0)は作らない。
 func build_mesh(end_x: float, inward: float) -> ArrayMesh:
 	var cols := (n_d - 1) / MESH_STEP_D + 1

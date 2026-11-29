@@ -3,7 +3,7 @@
 
 JP: リポジトリ外のデータ(地形・端の山・機体モデル)を、ダウンロード用の zip に詰める(2026-11-27)。
   - **A(遊ぶだけ)**: 枠(`city_slots.py slots` の一覧 = ゲームが読む `user://terrain/`)の都市だけ、都市ごとの zip。
-    + 端の山(`endcap-north.zip`)+ 機体の外観モデル(`model-k_f16.zip`。CC BY 4.0 の表示つき)。
+    + 端の山(`endcap-south.zip`)+ 機体の外観モデル(`model-k_f16.zip`。CC BY 4.0 の表示つき)。
   - **B(地形の追加・編集)**: A の全部 + 編集用のツール(`edit-tools.zip`)。
   - **個別**: `--city 名前` で、ライブラリ(`user://terrain_library/`)の都市も、都市ごとに詰められる(枠に無い都市は、
     `terrain_library/<名前>/` の形。ゲームは読まない。`city_slots.py use` で枠へ置く)。
@@ -15,7 +15,7 @@ JP: リポジトリ外のデータ(地形・端の山・機体モデル)を、�
     python3 tools/pack_release_data.py                       A: 枠の都市 + 端の山 + 機体モデル
     python3 tools/pack_release_data.py --kit edit            B: A + 編集用ツール
     python3 tools/pack_release_data.py --city toyohashi      ライブラリの都市を、個別に(--kit と併用可。枠の都市に足す)
-    python3 tools/pack_release_data.py --only terrain-hamamatsu --only endcap-north    指定の zip だけ
+    python3 tools/pack_release_data.py --only terrain-hamamatsu --only endcap-south    指定の zip だけ
     python3 tools/pack_release_data.py --all-zip             全部入りの zip も作る
     python3 tools/pack_release_data.py --verify              作った zip を展開して、sha256 と、画面なしの起動を確かめる(GODOT_BIN。既定 godot4)
     python3 tools/pack_release_data.py --self-test
@@ -233,13 +233,13 @@ def build_items(user, kit, extra_cities, no_model, no_endcap):
         entries.append(("CREDITS-%s.txt" % name, text.encode("utf-8")))
         pkgs.append({"name": "%s-%s" % ("terrain" if kind == "terrain" else "library", name), "kind": kind, "sector": sector, "entries": entries, "sources": src,
                      "note": "枠(ゲームが読む)" if kind == "terrain" else "ライブラリ(ゲームは読まない。city_slots.py use で枠へ)"})
-    endcap = os.path.join(user, "endcap", "north")
+    endcap = os.path.join(user, "endcap", "south")
     if not no_endcap and os.path.isdir(endcap):
         meta = read_meta(endcap) or {}
-        text, src = endcap_credit("north", meta)
-        entries = [("endcap/north/%s" % f, os.path.join(endcap, f)) for f in walk_files(endcap)]
-        entries.append(("CREDITS-endcap-north.txt", text.encode("utf-8")))
-        pkgs.append({"name": "endcap-north", "kind": "endcap", "sector": None, "entries": entries, "sources": src, "note": "コロニーの北の端の山(富士山)"})
+        text, src = endcap_credit("south", meta)
+        entries = [("endcap/south/%s" % f, os.path.join(endcap, f)) for f in walk_files(endcap)]
+        entries.append(("CREDITS-endcap-south.txt", text.encode("utf-8")))
+        pkgs.append({"name": "endcap-south", "kind": "endcap", "sector": None, "entries": entries, "sources": src, "note": "コロニーの南の端の山(富士山)"})
     model = os.path.join(user, "models", MODEL_NAME)
     if not no_model and os.path.isdir(model):
         text, src = model_credit(model)

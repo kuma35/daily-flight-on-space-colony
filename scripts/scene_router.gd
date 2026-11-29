@@ -321,6 +321,15 @@ func go_outdoor() -> void:
 	_travel(OUTDOOR_SCENE, _spawn_outdoor)
 
 
+## 屋内から、ロボットで屋外へ出る。ホームの建物があれば、その位置の地面に立つ(`go_outdoor_robot_at`)。
+## ホームが無い(地形なしの lite など)ときは、床の高さに立たず、ビークルと同じ高さ(建物の屋根より上)に現れて、落ちる(ロボットは頑丈。2026-11-29)。
+func go_outdoor_robot_from_indoor() -> void:
+	if home().is_empty():
+		_travel(OUTDOOR_SCENE, func(scene: Node) -> void: scene.spawn_robot(outdoor_spawn_transform()))
+		return
+	go_outdoor_robot_at(outdoor_spawn_transform().origin, Vector3.RIGHT)
+
+
 ## 屋外へ出る(F-16 から降りるとき): 初期位置ではなく、その位置(pos。機首の向き forward)に、ビークルに乗った状態で現れる。
 ## 地面・建物にめり込まないよう、高度は地面の高さ+2 m 以上にする。端の壁の中には入らない。
 func go_outdoor_at(pos: Vector3, forward: Vector3) -> void:

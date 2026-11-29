@@ -20,11 +20,21 @@ winston では、展開 → 画面なしの起動、`--compat`(OpenGL)の起動�
 試し方(どの PC も): zip を取る → 展開 → 起動 → F-16(Alt+4)で飛ぶ → 次を記録する。
 記録: OS・CPU・メモリ・GPU、使った zip、起動までの秒数、フレームの滑らかさ、メモリ(タスクマネージャー / `free -h`)、エラーのメッセージ。
 
-- [ ] **sevenstars**(Linux、i7-1165G7 / Iris Xe / 32 GB): `play-full-linux-x86_64.zip`。`bash run.sh --verify` → `bash run.sh`。地形(3 都市)・富士山・機体モデル(V で追尾視点)が出るか。Vulkan で動くか
-- [ ] **muratti**(Windows 11、i7-1165G7 / MX450 / 16 GB): `play-full-windows-x86_64.zip`。`run.bat`(**SmartScreen の警告が出るか**、`userdata\` に設定・地形が置かれるか = `%APPDATA%` の向き先が効いているか。効かなければ、`C:\Users\<名前>\AppData\Roaming\Godot\app_userdata\` に作られてしまう)。`run.bat --console` でログが読めるか。Godot を `godot\` から消した(または名前を変えた)ときのメッセージ(英語。ASCII だけにした)。`run.bat` のパスに空白・日本語を含めても動くか。ジョイスティックなしで遊べるか。F12 のスクリーンショット(Pictures フォルダ)・Alt+n のキー
-- [ ] **4 GB の PC**(i7-3517U。OS・GPU 未確認): まず `play-lite-*`(Linux なら `--compat`)。起動するか(Vulkan が無いと `--compat` が要る)、メモリ(空きが足りるか)、フレームの滑らかさ。動けば、full も試す(内蔵 GPU は主メモリを使う。地形つきは、テクスチャが大きい)
-- [ ] 上の結果を、`README.md` の「動作確認」の表に反映する(**確認前は「未確認」のまま**)。動かなかった環境は、「動作環境」の記述に反映する
+- [x] **sevenstars**(Linux、i7-1165G7 / Iris Xe / 32 GB): `play-full-linux-x86_64.zip`。`bash run.sh --verify` → `bash run.sh`。地形(3 都市)・富士山・機体モデル(V で追尾視点)が出るか。Vulkan で動くか
+- [x] **muratti**(Windows 11、i7-1165G7 / MX450 / 16 GB): `play-full-windows-x86_64.zip`。`run.bat`(**SmartScreen の警告が出るか**、`userdata\` に設定・地形が置かれるか = `%APPDATA%` の向き先が効いているか。効かなければ、`C:\Users\<名前>\AppData\Roaming\Godot\app_userdata\` に作られてしまう)。`run.bat --console` でログが読めるか。Godot を `godot\` から消した(または名前を変えた)ときのメッセージ(英語。ASCII だけにした)。`run.bat` のパスに空白・日本語を含めても動くか。ジョイスティックなしで遊べるか。F12 のスクリーンショット(Pictures フォルダ)・Alt+n のキー
+- [x] **4 GB の PC**(i7-3517U。OS・GPU 未確認): まず `play-lite-*`(Linux なら `--compat`)。起動するか(Vulkan が無いと `--compat` が要る)、メモリ(空きが足りるか)、フレームの滑らかさ。動けば、full も試す(内蔵 GPU は主メモリを使う。地形つきは、テクスチャが大きい)
+- [x] 上の結果を、`README.md` の「動作確認」の表に反映する(**確認前は「未確認」のまま**)。動かなかった環境は、「動作環境」の記述に反映する
 - メモ(既知・未確認): Windows で `run.bat` が、日本語のパス・空白を含むパスで動くか。`wl-copy` / `xclip` が無い環境の F12(スクリーンショットは Pictures に保存され、クリップボードだけ失敗するはず)。macOS は対象外
+
+### メモ
+
+- [x] エンドの富士山は実際にはHUDで18方向(南)なので、北端・北・northと記述している箇所を 南またはsouthに書き換えて。(Claude 対応 2026-11-29: 端の山の側の名前を入れ替えた。データは `user://endcap/south/`、`meta.json` の `side` も south。zip は `endcap-south`。方位の「北 0°」(地理の北)と部屋の `WallNorth` は、そのまま。**Release の `endcap-north.zip` を含む zip は作り直しが要る**)
+- [x] ホームのデフォルトを今の設定位置(kurashiki2の倉敷国際ホテル)に変更。(Claude 対応 2026-11-29: 配布の full の zip に `home.cfg`(今の設定)を入れる。コードの既定は変えていない = `home.cfg` が無いと、今までの部屋。検査が「無いとき」の振る舞いを使うため)
+- [x] 進入パスのリングはデフォルトONとする。(Claude 対応 2026-11-29: `ui_state.gd`。`ui.cfg` がある人は、その値のまま)
+- [x] HUDの色のデフォルトを赤にする。(Claude 対応 2026-11-29: `ui_state.gd`。`ui.cfg` がある人は、その値のまま)
+- [x] 地形が無い lite 時、屋外に出たのに屋内フロア高さにとどまっているので、ロボット・ビークルとも建物の屋根またはそれより上空に出現するようにする。(Claude 対応 2026-11-29: ホームが無いとき、ロボットも、ビークルと同じ 120 m の高さに現れる(`go_outdoor_robot_from_indoor`)。ビークルは元から 120 m。**lite での実機確認待ち**。再現の様子が違えば知らせて)
+- [x] ZIPを展開した時のフォルダ名が一緒なので別にする。(Claude 対応 2026-11-29: `daily-flight-play-full` / `daily-flight-play-lite`) full is daily-flight-play-full , lite is daily-flight-play-lite 
+- [x] 地形なしでも空港だけは設置する。セクタ位置は地形ありと同じセクタ（空港だけ設置した地形を用意する？）もちろんILSや自動着陸も効かす。(Claude 対応 2026-11-29: `pack_play_bundles.py` が、lite に `terrain/airport-only/`(高さ 0・建物なし・空港だけ。セクタと `airport.json` は full の空港つきの枠のもの)を足す。展開した lite で、空港が置けることまで確認。**実機の離着陸・ILS・自動着陸は、user 確認待ち**)
 
 ## 2026-11-25 空港 段階 3(地上の物理・離着陸・出発・ILS 風の HUD・AOA・VS。未コミット)
 

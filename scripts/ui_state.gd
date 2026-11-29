@@ -20,11 +20,11 @@ var building_lights := true
 ## 指定した建物を、詳細版(LOD2)で描くか。OFF のときは箱(重いときに戻す用)。user://ui.cfg に保存する。
 var building_detail := true
 
-## 端の山(北の富士山。`SPECS/end-mountain.md`)を表示するか。OFF のときは、山を描かず・衝突せず、陸の地形・山の範囲の建物は、山が無いときのまま。user://ui.cfg に保存する。
+## 端の山(南の富士山。`SPECS/end-mountain.md`)を表示するか。OFF のときは、山を描かず・衝突せず、陸の地形・山の範囲の建物は、山が無いときのまま。user://ui.cfg に保存する。
 var end_mountain := true
 
-## F-16 の HUD の色(HudF16.ColorPreset の値。0 緑 / 1 アンバー / 2 赤)。user://ui.cfg に保存する。
-var hud_color_preset := 0
+## F-16 の HUD の色(HudF16.ColorPreset の値。0 緑 / 1 アンバー / 2 赤。既定は 2 = 赤)。user://ui.cfg に保存する。
+var hud_color_preset := 2
 ## F-16 の HUD の速度・高度の単位(HudF16.Units の値。0 = ノット(kt)・フィート(ft)、1 = km/h・メートル(m))。
 ## 既定は実機と同じ 0。user://ui.cfg に保存する。
 var hud_units := 0
@@ -48,9 +48,9 @@ var game_mode := GameMode.NORMAL
 ## 5〜7 は「最終進入」(F): 36 / 18 / 27 の進入パス(3°)の上、接地点の手前から、脚・フラップを出し、進入速度で出る(手動の練習・36 / 18 は U の自動着陸)。
 const START_NAMES := ["", "36", "18", "27", "09", "36F", "18F", "27F"]
 var start_mode := 0
-## 着陸の練習の補助(F-16。メニュー。user://ui.cfg に保存。既定はすべて off = 通常の条件)。
+## 着陸の練習の補助(F-16。メニュー。user://ui.cfg に保存。既定は、進入パスのリングだけ on(2026-11-29)。ほかは off = 通常の条件)。
 ## approach_rings = 進入パスの連続リングを出す。relaxed_tail = 尻もちを緩める(約 14° → 約 18.7°)。relaxed_sink = 接地の沈下の上限を 4.5 → 6 m/s に。
-var approach_rings := false
+var approach_rings := true
 var relaxed_tail := false
 var relaxed_sink := false
 ## 円周方向(27)の ILS の範囲(接地点の手前の距離 m)。メニュー。6 km(既定)か 9 km。9 km を超えると、コロニーの半周(約 9.4 km)を超える。軸方向(36 / 18)は 12 km のまま。
@@ -87,7 +87,7 @@ func _ready() -> void:
 	if file.load(cfg_path) == OK:
 		help_visible = bool(file.get_value("ui", "help_visible", true))
 		messages_visible = bool(file.get_value("ui", "messages_visible", true))
-		hud_color_preset = clampi(int(file.get_value("ui", "hud_color_preset", 0)), 0, 2)
+		hud_color_preset = clampi(int(file.get_value("ui", "hud_color_preset", 2)), 0, 2)
 		hud_units = clampi(int(file.get_value("ui", "hud_units", 0)), 0, 1)
 		airbrake_button = clampi(int(file.get_value("ui", "airbrake_button", 4)), 0, 6)
 		target_button = clampi(int(file.get_value("ui", "target_button", 2)), 0, 6)
@@ -96,7 +96,7 @@ func _ready() -> void:
 		building_detail = bool(file.get_value("ui", "building_detail", true))
 		end_mountain = bool(file.get_value("ui", "end_mountain", true))
 		start_mode = clampi(int(file.get_value("ui", "start_mode", 0)), 0, START_NAMES.size() - 1)
-		approach_rings = bool(file.get_value("ui", "approach_rings", false))
+		approach_rings = bool(file.get_value("ui", "approach_rings", true))
 		relaxed_tail = bool(file.get_value("ui", "relaxed_tail", false))
 		relaxed_sink = bool(file.get_value("ui", "relaxed_sink", false))
 		ils_range_circ = clampi(int(file.get_value("ui", "ils_range_circ", 0)), 0, ILS_RANGE_CIRC_OPTIONS.size() - 1)

@@ -221,7 +221,7 @@ function check() {
       const c = cellAt(w.axial, w.angle);
       if (GH[c] > MAX_GROUND * 10) return "地面が高い(約 " + (GH[c] / 10).toFixed(1) + " m。s = " + Math.round(s) + ", t = " + Math.round(t) + ")";
       if (GW[c]) return "湖か川にかかる(s = " + Math.round(s) + ", t = " + Math.round(t) + ")";
-      for (const m of D.mountains) { if (m.side === "north" ? w.axial < -HALF_AX + m.d_max_m : w.axial > HALF_AX - m.d_max_m) return "端の山の範囲にかかる(x = " + Math.round(w.axial) + " m)"; }
+      for (const m of D.mountains) { if (m.side === "south" ? w.axial < -HALF_AX + m.d_max_m : w.axial > HALF_AX - m.d_max_m) return "端の山の範囲にかかる(x = " + Math.round(w.axial) + " m)"; }
     } } }
   return "";
 }
@@ -242,7 +242,7 @@ const map = L.map("map", {crs: L.CRS.Simple, minZoom: -6, maxZoom: 4, zoomSnap: 
 const b = [[HALF_AN * ARC, -HALF_AX], [-HALF_AN * ARC, HALF_AX]];
 if (D.photo) L.imageOverlay(D.photo, b).addTo(map);
 L.imageOverlay(D.blocked, b).addTo(map);
-for (const m of D.mountains) { const x0 = m.side === "north" ? -HALF_AX : HALF_AX - m.d_max_m, x1 = m.side === "north" ? -HALF_AX + m.d_max_m : HALF_AX;
+for (const m of D.mountains) { const x0 = m.side === "south" ? -HALF_AX : HALF_AX - m.d_max_m, x1 = m.side === "south" ? -HALF_AX + m.d_max_m : HALF_AX;
   L.rectangle([[HALF_AN * ARC, x0], [-HALF_AN * ARC, x1]], {color: "#f80", weight: 1, fillColor: "#f80", fillOpacity: 0.25}).addTo(map); }
 L.rectangle([[HALF_AN * ARC, -HALF_AX + END_CLEAR], [-HALF_AN * ARC, HALF_AX - END_CLEAR]], {color: "#fff", weight: 1, dashArray: "4 6", fill: false}).addTo(map);
 L.rectangle(b, {color: "#fff", weight: 1, fill: false}).addTo(map);

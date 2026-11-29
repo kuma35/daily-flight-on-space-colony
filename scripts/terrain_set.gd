@@ -12,7 +12,7 @@ extends RefCounted
 const FieldScript = preload("res://scripts/terrain_field.gd")
 
 var fields: Array = []                   ## 読み込んだ TerrainField(`dir` にフォルダ)。
-## 端の山(`end_mountain.gd`)。{"em": EndMountain, "end_x": 端の x, "inward": 端から内側へ向かう向き(北 = +1、南 = −1)}。
+## 端の山(`end_mountain.gd`)。{"em": EndMountain, "end_x": 端の x, "inward": 端から内側へ向かう向き(南 = +1、北 = −1)}。
 ## 陸の地形と、**高い方**を地面とする。陸は、山の範囲で山の下へ沈めてある(`end_mountain.gd` の `merge_into_field`。SPECS/end-mountain.md)。
 var end_mountains: Array = []
 ## 端の山を使うか(メニューの「端の山を表示」)。false なら、山の高度は 0・山の範囲は無い・陸は原本の高さ。

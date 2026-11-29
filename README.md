@@ -54,16 +54,16 @@ A に加えて、次が必要です。
 |---|---|---|---|
 | `play-full-linux-x86_64.zip` | ゲーム + 地形・富士山・機体モデル + Godot 4.7.1 | 147 MB | Linux で、そのまま遊ぶ |
 | `play-full-windows-x86_64.zip` | 同上(Windows 版の Godot) | 155 MB | Windows で、そのまま遊ぶ |
-| `play-lite-linux-x86_64.zip`<br>`play-lite-windows-x86_64.zip` | ゲーム + 機体モデルだけ(**地形なし = 平らなコロニー**)+ Godot | 93 MB<br>101 MB | メモリが少ない・回線が細い |
+| `play-lite-linux-x86_64.zip`<br>`play-lite-windows-x86_64.zip` | ゲーム + 機体モデル + 空港だけ(**地形なし = 平らなコロニー**)+ Godot | 93 MB<br>101 MB | メモリが少ない・回線が細い |
 | `play-full-nogodot.zip` | 地形つき。**Godot なし**(Linux・Windows 共通) | 71 MB | Godot 4.7 を入れ済み |
 | `play-lite-nogodot.zip` | 地形なし。Godot なし | 17 MB | いちばん小さい |
 
 1. zip を取る。例(`gh`): `gh release download preview-20261129 -R kuma35/daily-flight-on-space-colony -p 'play-full-linux-x86_64.zip' -p SHA256SUMS`
 2. (任意)壊れていないか確かめる。Linux: `sha256sum -c --ignore-missing SHA256SUMS`。
    Windows: `certutil -hashfile play-full-windows-x86_64.zip SHA256` の値を `SHA256SUMS` と見比べる。
-3. 展開する(`daily-flight-play/` ができます)。Windows は、展開先のパスに日本語を避けるのが無難です。
+3. 展開する(full は `daily-flight-play-full/`、lite は `daily-flight-play-lite/` ができます)。Windows は、展開先のパスに日本語を避けるのが無難です。
 4. 起動する。
-   - Linux: `cd daily-flight-play && bash run.sh`(実行権が無いとき: `chmod +x godot/Godot_v*`)
+   - Linux: `cd daily-flight-play-full && bash run.sh`(lite は `daily-flight-play-lite`)(実行権が無いとき: `chmod +x godot/Godot_v*`)
    - Windows: `run.bat`(ダブルクリックでもよい)。うまく動かないときは `run.bat --console`(ログ窓つき)
    - **Vulkan が使えない・古い GPU**: `bash run.sh --compat` / `run.bat --compat`
    - nogodot 版は、Godot 4.7 を用意します。Linux: PATH に `godot4` を入れる(または `godot/` に実行ファイルを置く)。
@@ -72,19 +72,19 @@ A に加えて、次が必要です。
 設定・地形のデータは、展開したフォルダの `userdata/` に置いてあり、**この PC の既存のデータには触れません**。
 消すときは、フォルダごと消してください。Godot の MIT ライセンス文は `godot/GODOT-LICENSE.txt` です。
 
-**地形データが無いときは**(lite、または地形を入れていないとき)、地形なしの平らなコロニー内部が現れます。
+**地形データが無いときは**(lite、または地形を入れていないとき)、地形なしの平らなコロニー内部が現れます(空港だけは、浜松と同じセクタ・位置にあります)。
 
 ### 動作確認
 
 「確認済み」は、その環境で zip から起動して、動かしたものです(人が長く飛ばした確認ではありません)。**未確認の環境は、動かないかもしれません**。
 動いた・動かなかった報告は、歓迎します(OS・CPU・メモリ・GPU・使った zip・エラーのメッセージ)。
 
-| 環境 | 使った zip | 結果 |
-|---|---|---|
-| Ubuntu 24.04 / i5-7400 / Intel HD 630 / 16 GB | full・lite(既定の Vulkan で 40 秒起動)・`--compat`(起動と描画) | 確認済み(開発機。メモリは上の表) |
-| Linux / i7-1165G7 / Intel Iris Xe / 32 GB | full-linux | **未確認**(これから) |
-| Windows 11 / i7-1165G7 / NVIDIA MX450 / 16 GB | full-windows | **未確認**(これから) |
-| i7-3517U(2012 年の内蔵 GPU)/ 4 GB | lite(`--compat`) | **未確認**(これから) |
+| PC | 環境 | 使った zip | 結果 |
+|----|---|---|---|
+| DELL Inspiron 3268 | Ubuntu 24.04 / i5-7400 / Intel HD 630 / 16 GB | full・lite(既定の Vulkan で 40 秒起動)・`--compat`(起動と描画) | 確認済み(開発機。メモリは上の表) |
+| HP ProBook 650 G8 | Linux / i7-1165G7 / Intel Iris Xe / 32 GB | full-linux | 動作確認済み |
+| HP ENVY Laptop 13-ba1015TX | Windows 11 / i7-1165G7 / NVIDIA MX450 / 16 GB | full-windows | 動作確認済み |
+| ASUS ZENBOOK(UX21A) | i7-3517U(Intel HD Graphics 4000(IVB CT2))/ 4 GB | full-linux with `--compat` | `./run.sh --compat` ロード時間が長い。 24fps出ない。 複雑な地形・建物が視界に入るとしばらくフリーズしたり落ちたりする。 |
 
 ### 別の方法: clone して、データ zip を足す
 
@@ -93,9 +93,9 @@ A に加えて、次が必要です。
 1. [Godot 4.7](https://godotengine.org/) を入れます。
 2. このリポジトリを clone します(または zip でダウンロード)。
 3. **配布データ**(地形・富士山・機体モデル)を、同じ Releases の `play-full-nogodot.zip`(71 MB)から取ります。
-   展開すると、`daily-flight-play/userdata/godot/app_userdata/Daily Flight on Space Colony/` の下に
+   展開すると、`daily-flight-play-full/userdata/godot/app_userdata/Daily Flight on Space Colony/` の下に
    `terrain/`(倉敷・奥多摩・浜松)・`endcap/`・`models/` があります。
-   **この中身を、下の「ユーザーデータのフォルダ」へコピー**します(出典の文は、同じ zip の `CREDITS-*.txt`・`NOTICE-*.txt`)。
+   **この中身を、下の「ユーザーデータのフォルダ」へコピー**します(`home.cfg` は、自分でホームを決めた人は、上書きしないでください。旧版で `endcap/north/` を置いた人は、`endcap/south/` に改名し、中の `meta.json` の `"side"` を `"south"` に)(出典の文は、同じ zip の `CREDITS-*.txt`・`NOTICE-*.txt`)。
 4. clone または zip を展開したフォルダ内(ユーザーデータのフォルダではない方)で、起動します:
 
    ```sh
@@ -119,7 +119,7 @@ A に加えて、次が必要です。
 ```text
 ./
 ├─ terrain/<名前>/       地形(必須。セクタごとに 1 つ)
-├─ endcap/north/         コロニーの北の端の山(富士山。任意)
+├─ endcap/south/         コロニーの南の端の山(富士山。任意)
 └─ models/k_f16/         機体の外観モデル(追尾視点。任意)
 ```
 

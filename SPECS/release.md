@@ -116,10 +116,10 @@ Releases で配る方針に、公開リポジトリが要る。2 つのリポジ
 
 `tools/pack_play_bundles.py` が、**遊ぶだけの人向けの zip 6 種**(full / lite × Linux / Windows / Godot なし)を、データ zip・`edit-tools.zip`
 と同じ出力先(`~/work/daily-flight-on-space-colony-releases/play-<日付>/`)に作る。manifest.json と SHA256SUMS は、全部をまとめた 1 組。
-- full = 地形(枠の 3 都市)+ 富士山 + k_f16。lite = k_f16 だけ(地形なし = 平らなコロニー。回線が細い・メモリが少ない PC 向け。user 指示)。
+- full = 地形(枠の 3 都市)+ 富士山 + k_f16。lite = k_f16 + 空港だけの平らな陸(`terrain/airport-only/`。地形なし = 平らなコロニー。full には `home.cfg`(ホームの既定)も入る。展開フォルダは `daily-flight-play-full` / `-lite`。回線が細い・メモリが少ない PC 向け。user 指示)。
 - Godot 4.7.1 同梱(Linux は ~/bin のもの、Windows は公式から取得して sha512 を照合。MIT ライセンス文を `godot/GODOT-LICENSE.txt` に同梱)と、同梱なし。
 - user:// は、zip の中の `userdata/` に置く(`run.sh` が XDG_DATA_HOME、`run.bat` が APPDATA を向ける)。`--compat` = 互換レンダラー(OpenGL。Vulkan が無い・古い GPU 向け)。
 - **ゲーム本体に未コミットの変更があると、止まる**(Release は、コミットした状態から作る。試作は `ALLOW_DIRTY=1`)。
 - **GitHub Release の置き場**: リポジトリは非公開のまま。Release は、ログインした user だけが取れる(2026-11-29 user 決定)。「Package」(GitHub Packages)は、zip には使わない。
 - 実測(winston、F-16 の場面 40 秒): 既定の Vulkan で、full 最大 RSS 約 1.1 GB、lite 約 0.4 GB。`--compat`(OpenGL)で、約 0.9 GB / 0.4 GB。`--compat` は、起動・描画とも問題なし(zip から起動、描画は開発リポジトリで PNG を確認)。`run.bat` は、cmd.exe が日本語の Windows で CP932 として読むので、**ASCII だけ**(日本語を入れない)。**Windows 版・メモリ 4 GB の PC は、user が試す**(`pending-checks.md`)。
-- **Release に載せる zip(2026-11-29 user 決定)**: 遊ぶ用 6 種 + `edit-tools.zip` + SHA256SUMS(載せるものだけにした版)。**個別のデータ zip(terrain-*・endcap-north・model-k_f16)は、載せない**(遊ぶ用に入っている。clone する人は、`play-full-nogodot.zip` の `userdata/` からコピー)。`manifest.json` も載せない(載せない zip を含むため)。
+- **Release に載せる zip(2026-11-29 user 決定)**: 遊ぶ用 6 種 + `edit-tools.zip` + SHA256SUMS(載せるものだけにした版)。**個別のデータ zip(terrain-*・endcap-south・model-k_f16)は、載せない**(遊ぶ用に入っている。clone する人は、`play-full-nogodot.zip` の `userdata/` からコピー)。`manifest.json` も載せない(載せない zip を含むため)。

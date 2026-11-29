@@ -8,7 +8,7 @@
 2. **高さは 1:1、水平だけ縮める**。麓(底の標高の等高線)の平均半径を、エンドからのセットバック 2.5 km に合わせる(`--setback`)。平均 45° は、斜行エレベーターの目安。
 3. 高さが 2500 m に届かない山は、**山頂をその山の高さにし、その上は構造体**(縦には伸ばさない)。
 4. **「陸」優先**。陸の地形との整合は、接点・接線(陸の高さと山の高さが一致する線)を探してつなぐ(**実装済み**。下の「陸との接合」)。重ければ、山を麓まで置き、陸を寄せる・切る。「河」(採光窓のセクタ)は、山の分だけ短くなる。
-5. **北 = 富士山。南は無し**(2026-11-25)。北 = 軸方向 x = −15 km の端(strip の `x = −15 km`)。
+5. **南 = 富士山。北は無し**(2026-11-25)。南 = 軸方向 x = −15 km の端(strip の `x = −15 km`)。
 6. **山のどの側がどの陸を向くかは、設定で選べる**(2026-11-25)。例: 奥多摩(セクタ 2)は富士山の東にあるので、奥多摩には富士山の東の面を向ける。
 
 ## 写像
@@ -26,11 +26,11 @@
 `face = {sector, azimuth_deg}` = 「セクタ `sector` の陸には、山の方位 `azimuth_deg`(北 0°・東回り)の面を向ける」。`φ0 = sector × 60° − azimuth_deg`(セクタ s の中心の角度は s·60°)。山は輪なので、1 つの陸に面を決めれば、他の陸(窓のセクタ含む)の面も決まる。
 
 - 作るとき: `mountain_to_endcap.py fuji --face 2=90`(セクタ 2 に東の面)。
-- 作り直さずに変える: `mountain_to_endcap.py --set-face north 2=90`(`meta.json` の `face`・`phi0_deg` だけを書き換える。ゲームの再起動で反映)。
+- 作り直さずに変える: `mountain_to_endcap.py --set-face south 2=90`(`meta.json` の `face`・`phi0_deg` だけを書き換える。ゲームの再起動で反映)。
 
 ## データ
 
-`user://endcap/<north|south>/`(= `~/.local/share/godot/app_userdata/Daily Flight on Space Colony/endcap/`。git の外):
+`user://endcap/<south|north>/`(= `~/.local/share/godot/app_userdata/Daily Flight on Space Colony/endcap/`。git の外):
 
 - `height.f32`: float32 (n_phi = 720, n_d)。行 = θ(0.5° おき)、列 = d(10 m おき)。値 = 高度 a(m)。
 - `photo.webp`: 平面の航空写真(北が上・東が右)。山頂が中心。UV = 0.5 + (ρ sinθ, −ρ cosθ) / (2·tex_half)。
