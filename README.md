@@ -94,7 +94,7 @@ A に加えて、次が必要です。
 3. **配布データ**(地形・富士山・機体モデル)を、同じ Releases の `play-full-nogodot.zip`(71 MB)から取ります。
    展開すると、`daily-flight-play-full/userdata/godot/app_userdata/Daily Flight on Space Colony/` の下に
    `terrain/`(倉敷・奥多摩・浜松)・`endcap/`・`models/` があります。
-   **この中身を、下の「ユーザーデータのフォルダ」へコピー**します(`home.cfg` は、自分でホームを決めた人は、上書きしないでください。旧版で `endcap/north/` を置いた人は、`endcap/south/` に改名し、中の `meta.json` の `"side"` を `"south"` に)(出典の文は、同じ zip の `CREDITS-*.txt`・`NOTICE-*.txt`)。
+   **この中身を、下の「ユーザーデータのフォルダ」へコピー**します(`home.cfg`・`lod2_colliders.cfg`・`hidden_buildings.cfg` は、自分で設定した人は、上書きしないでください。旧版で `endcap/north/` を置いた人は、`endcap/south/` に改名し、中の `meta.json` の `"side"` を `"south"` に)(出典の文は、同じ zip の `CREDITS-*.txt`・`NOTICE-*.txt`)。
 4. clone または zip を展開したフォルダ内(ユーザーデータのフォルダではない方)で、起動します:
 
    ```sh

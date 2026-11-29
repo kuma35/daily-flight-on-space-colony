@@ -2,7 +2,7 @@
 """Pack ready-to-play bundles (game + data [+ Godot]) into zip files for GitHub Releases.
 
 JP: 遊ぶだけの人向けの zip(ゲーム本体 + データ [+ Godot])を作る(2026-11-29)。展開して run.sh / run.bat で動く。
-  - full: 地形(枠の都市)+ 端の山 + 機体モデル k_f16 つき。lite: 機体モデル k_f16 + 空港だけの平らな陸(地形なし = 平らなコロニー。空港は浜松と同じ位置。full には home.cfg(ホームの既定)も入る。
+  - full: 地形(枠の都市)+ 端の山 + 機体モデル k_f16 つき。lite: 機体モデル k_f16 + 空港だけの平らな陸(地形なし = 平らなコロニー。空港は浜松と同じ位置。full には home.cfg(ホームの既定)と、LOD2 の衝突判定の分割(lod2_colliders.cfg)・建物の非表示(hidden_buildings.cfg。浜松・倉敷の節だけ)も入る。
     回線が細い・メモリが少ない PC 向け)。
   - Godot 同梱(linux / windows)と、同梱しない版(nogodot。Linux・Windows 共通。別に入れた Godot 4.7 を使う)。
   - 6 種: play-{full,lite}-linux-x86_64 / play-{full,lite}-windows-x86_64 / play-{full,lite}-nogodot
@@ -309,6 +309,42 @@ def airport_only_entries(data_pkgs):
     return []
 
 
+USER_CFGS = ("lod2_colliders.cfg", "hidden_buildings.cfg")    # 地形ごとの節を持つ、user:// の個人設定
+
+
+def user_cfg_entries(data_pkgs):
+    """Return [(arc, bytes)] of per-land user cfgs, filtered to the packed lands (JP: 同梱する地形の節だけ).
+
+    JP: LOD2 の衝突判定の分割(lod2_colliders.cfg)と建物の非表示(hidden_buildings.cfg)。
+    枠の都市(terrain/<名前>/ を同梱するもの)の節だけを、そのまま写す。他の節(旧い地形・個人の別の地形)は入れない。
+    ユーザーの cfg が無い・同梱する地形の節が無いときは、何も足さない。
+    """
+    lands = set()
+    for p in data_pkgs:
+        if p["kind"] == "terrain":
+            for arc, _src in p["entries"]:
+                parts = arc.split("/")
+                if len(parts) > 2 and parts[0] == "terrain":
+                    lands.add(parts[1])
+    out = []
+    for fn in USER_CFGS:
+        path = os.path.join(paths.user_dir(), fn)
+        if not os.path.isfile(path):
+            continue
+        keep, cur_ok, lines = False, False, []
+        with open(path, encoding="utf-8") as fh:
+            for line in fh:
+                m = re.match(r"^\[(.+)\]\s*$", line)
+                if m:
+                    cur_ok = m.group(1) in lands
+                    keep = keep or cur_ok
+                if cur_ok:
+                    lines.append(line)
+        if keep:
+            out.append((fn, "".join(lines).encode("utf-8")))
+    return out
+
+
 def build_bundle(name, variant, os_name, data_pkgs, files, godots, license_bytes, commit):
     """Return the bundle definition: {"name", "entries": [(arc, src, mode)], ...} (JP: 1 つの zip の定義)."""
     TOP = top_dir(variant)
@@ -328,6 +364,9 @@ def build_bundle(name, variant, os_name, data_pkgs, files, godots, license_bytes
                 entries.append(("%s/%s/%s" % (TOP, USERDATA, arc), src, 0o644))
     if variant == "full":                      # ホームの既定(倉敷の建物の部屋)。地形のある full だけ
         entries.append(("%s/%s/home.cfg" % (TOP, USERDATA), HOME_CFG.encode("utf-8"), 0o644))
+    if variant == "full":                      # 個人の設定のうち、LOD2 の衝突判定の分割・建物の非表示(同梱する地形の節だけ)
+        for fn, data in user_cfg_entries(data_pkgs):
+            entries.append(("%s/%s/%s" % (TOP, USERDATA, fn), data, 0o644))
     if variant == "lite":                      # 地形なしでも、空港だけは置く(平らな陸 + 空港。full の空港と同じセクタ・位置)
         for arc, data in airport_only_entries(data_pkgs):
             entries.append(("%s/%s/%s" % (TOP, USERDATA, arc), data, 0o644))

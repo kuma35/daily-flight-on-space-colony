@@ -121,6 +121,7 @@ Releases で配る方針に、公開リポジトリが要る。2 つのリポジ
 と同じ出力先(`~/work/daily-flight-on-space-colony-releases/play-<日付>/`)に作る。manifest.json と SHA256SUMS は、全部をまとめた 1 組。
 - full = 地形(枠の 3 都市)+ 富士山 + k_f16。lite = k_f16 + 空港だけの平らな陸(`terrain/airport-only/`。地形なし = 平らなコロニー。full には `home.cfg`(ホームの既定)も入る。展開フォルダは `daily-flight-play-full` / `-lite`。回線が細い・メモリが少ない PC 向け。user 指示)。
 - Godot 4.7.1 同梱(Linux は ~/bin のもの、Windows は公式から取得して sha512 を照合。MIT ライセンス文を `godot/GODOT-LICENSE.txt` に同梱)と、同梱なし。
+- full には、user の `lod2_colliders.cfg`(LOD2 の衝突判定の分割)と `hidden_buildings.cfg`(建物の非表示)の、同梱する地形(浜松・倉敷)の節だけも入る(2026-11-30。`user_cfg_entries`)。
 - user:// は、zip の中の `userdata/` に置く(`run.sh` が XDG_DATA_HOME、`run.bat` が APPDATA を向ける)。`--compat` = 互換レンダラー(OpenGL。Vulkan が無い・古い GPU 向け)。
 - **ゲーム本体に未コミットの変更があると、止まる**(Release は、コミットした状態から作る。試作は `ALLOW_DIRTY=1`)。
 - **GitHub Release の置き場**: リポジトリは非公開のまま。Release は、ログインした user だけが取れる(2026-11-29 user 決定)。「Package」(GitHub Packages)は、zip には使わない。
