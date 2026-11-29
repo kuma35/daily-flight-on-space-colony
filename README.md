@@ -23,10 +23,10 @@ G.K.オニールの島3号型のスペース・コロニー内で飛行機を飛
 | 項目 | 内容 |
 |---|---|
 | ソフトウェア | [Godot 4.7](https://godotengine.org/)(開発は 4.7.1)。**Python は不要**です |
-| OS | Linux(確認済: Ubuntu Linux 24.04LTS)。 Windows・macOS は未確認 |
+| OS | Linux(確認済: Ubuntu Linux 24.04LTS)・Windows 11(確認済)。 macOS は未確認 |
 | GPU | Vulkan に対応した GPU(Forward+ を使います)。**Vulkan が使えない・古い GPU は、互換レンダラー(OpenGL)で起動できます**: `run.sh --compat` / `run.bat --compat`(動作は、上の機種で起動と描画を確認。古い GPU での確認は、下の「動作確認」) |
 | 最低(実測) | Intel Core i5-7400 / **Intel HD Graphics 630**(内蔵) / RAM 約 15 GB の Linux で、1280×720、約 27 fps(目標 24 fps の内) |
-| メモリ(実測) | 上の機種で、F-16 の場面を 40 秒動かしたとき、プロセスの最大は **地形つき(full)で約 1.1 GB、地形なし(lite)で約 0.4 GB**(既定の Vulkan。`--compat` では約 0.9 GB / 0.4 GB)。内蔵 GPU は、このほかに主メモリを使います。**メモリ 4 GB の PC は、未確認**です(まず lite から) |
+| メモリ(実測) | 上の機種で、F-16 の場面を 40 秒動かしたとき、プロセスの最大は **地形つき(full)で約 1.1 GB、地形なし(lite)で約 0.4 GB**(既定の Vulkan。`--compat` では約 0.9 GB / 0.4 GB)。内蔵 GPU は、このほかに主メモリを使います。**メモリ 4 GB の PC(i7-3517U)では、full は重く、複雑な地形・建物でフリーズ・落ちることがありました**(下の「動作確認」)。まず lite から |
 | ディスク | 遊ぶだけの zip は、ダウンロード 17〜155 MB(下の表)、展開後は約 1.3〜1.7 倍。clone する場合は、リポジトリ 数十 MB + 配布データ 約 90 MB |
 | 入力 | キーボードだけで遊べます。ジョイスティックは任意(Saitek Cyborg V.1 (スティックXY+ひねり,スロットルレバー)で確認) |
 
