@@ -47,8 +47,7 @@ A に加えて、次が必要です。
 
 [GitHub の Releases](https://github.com/kuma35/daily-flight-on-space-colony/releases) から、
 **自分に合う zip を 1 つ**取って、展開して、起動するだけです(Godot 同梱版なら、Godot も、clone も、Python も要りません)。
-**このリポジトリは、いまは非公開です。** GitHub にログインした状態で取ってください
-(ブラウザで Releases のページを開く、または、ログイン済みの `gh` コマンド)。
+ブラウザで Releases のページを開くか、`gh` コマンドで取れます(ログインは要りません)。
 
 | zip | 中身 | 大きさ(約) | こんな人に |
 |---|---|---|---|

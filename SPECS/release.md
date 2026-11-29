@@ -123,3 +123,9 @@ Releases で配る方針に、公開リポジトリが要る。2 つのリポジ
 - **GitHub Release の置き場**: リポジトリは非公開のまま。Release は、ログインした user だけが取れる(2026-11-29 user 決定)。「Package」(GitHub Packages)は、zip には使わない。
 - 実測(winston、F-16 の場面 40 秒): 既定の Vulkan で、full 最大 RSS 約 1.1 GB、lite 約 0.4 GB。`--compat`(OpenGL)で、約 0.9 GB / 0.4 GB。`--compat` は、起動・描画とも問題なし(zip から起動、描画は開発リポジトリで PNG を確認)。`run.bat` は、cmd.exe が日本語の Windows で CP932 として読むので、**ASCII だけ**(日本語を入れない)。**Windows 版・メモリ 4 GB の PC は、user が試す**(`pending-checks.md`)。
 - **Release に載せる zip(2026-11-29 user 決定)**: 遊ぶ用 6 種 + `edit-tools.zip` + SHA256SUMS(載せるものだけにした版)。**個別のデータ zip(terrain-*・endcap-south・model-k_f16)は、載せない**(遊ぶ用に入っている。clone する人は、`play-full-nogodot.zip` の `userdata/` からコピー)。`manifest.json` も載せない(載せない zip を含むため)。
+
+## 公開前の監査(2026-11-29。読み取りのみ)
+
+**公開を止める問題は、見つからなかった**(k_f16 は user 了承済み)。181 コミット・作者は noreply の 1 人・pack 4.63 MiB。履歴のバイナリは `provenance.sqlite`(最大 3.4 MB)だけ。秘密情報の形は 0 件。作業ツリーに `/home/hideo`・個人メールは無い(履歴の 3 コミットの `/home/hideo` は、「`~` に直した」という記述の中だけ)。Release の zip(nogodot 2 種・edit-tools)にも、個人情報は無い。
+user 決定(2026-11-29): 公開後のリポジトリ設定は、トピックを付ける(`godot`・`flight-simulator`・`space-colony`・`f-16`)・Secret scanning を有効にする・Issues は有効のまま・`SECURITY.md` と `CONTRIBUTING.md` は作らない。
+残る判断(user): 履歴の `Claude-Session:`(36 件)を残すか。内部の運用文書・PC の呼び名(`winston`・`sevenstars`・`muratti`)が公開されてよいか。
