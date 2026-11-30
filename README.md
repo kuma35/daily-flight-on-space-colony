@@ -27,7 +27,7 @@ G.K.オニールの島3号型のスペース・コロニー内で飛行機を飛
 | GPU | Vulkan に対応した GPU(Forward+ を使います)。**Vulkan が使えない・古い GPU は、互換レンダラー(OpenGL)で起動できます**: `run.sh --compat` / `run.bat --compat`(動作は、上の機種で起動と描画を確認。古い GPU での確認は、下の「動作確認」) |
 | 最低(実測) | Intel Core i5-7400 / **Intel HD Graphics 630**(内蔵) / RAM 約 15 GB の Linux で、1280×720、約 27 fps(目標 24 fps の内) |
 | メモリ(実測) | 上の機種で、F-16 の場面を 40 秒動かしたとき、プロセスの最大は **地形つき(full)で約 1.1 GB、地形なし(lite)で約 0.4 GB**(既定の Vulkan。`--compat` では約 0.9 GB / 0.4 GB)。内蔵 GPU は、このほかに主メモリを使います。**メモリ 4 GB の PC(i7-3517U)では、full は重く、複雑な地形・建物でフリーズ・落ちることがありました**(下の「動作確認」)。まず lite から |
-| ディスク | 遊ぶだけの zip は、ダウンロード 17〜155 MB(下の表)、展開後は約 1.3〜1.7 倍。clone する場合は、リポジトリ 数十 MB + 配布データ 約 90 MB |
+| ディスク | 遊ぶだけの zip は、ダウンロード 19〜157 MB(下の表)、展開後は約 1.3〜1.7 倍。clone する場合は、リポジトリ 数十 MB + 配布データ 約 90 MB |
 | 入力 | キーボードだけで遊べます。ジョイスティックは任意(Saitek Cyborg V.1 (スティックXY+ひねり,スロットルレバー)で確認) |
 
 ### B. 自分で地形を追加・編集する
@@ -51,13 +51,13 @@ A に加えて、次が必要です。
 
 | zip | 中身 | 大きさ(約) | こんな人に |
 |---|---|---|---|
-| `play-full-linux-x86_64.zip` | ゲーム + 地形・富士山・機体モデル + Godot 4.7.1 | 147 MB | Linux で、そのまま遊ぶ |
-| `play-full-windows-x86_64.zip` | 同上(Windows 版の Godot) | 155 MB | Windows で、そのまま遊ぶ |
-| `play-lite-linux-x86_64.zip`<br>`play-lite-windows-x86_64.zip` | ゲーム + 機体モデル + 空港だけ(**地形なし = 平らなコロニー**)+ Godot | 93 MB<br>101 MB | メモリが少ない・回線が細い |
-| `play-full-nogodot.zip` | 地形つき。**Godot なし**(Linux・Windows 共通) | 71 MB | Godot 4.7 を入れ済み |
-| `play-lite-nogodot.zip` | 地形なし。Godot なし | 17 MB | いちばん小さい |
+| `play-full-linux-x86_64.zip` | ゲーム + 地形・富士山・機体モデル + Godot 4.7.1 | 149 MB | Linux で、そのまま遊ぶ |
+| `play-full-windows-x86_64.zip` | 同上(Windows 版の Godot) | 157 MB | Windows で、そのまま遊ぶ |
+| `play-lite-linux-x86_64.zip`<br>`play-lite-windows-x86_64.zip` | ゲーム + 機体モデル + 空港だけ(**地形なし = 平らなコロニー**)+ Godot | 95 MB<br>103 MB | メモリが少ない・回線が細い |
+| `play-full-nogodot.zip` | 地形つき。**Godot なし**(Linux・Windows 共通) | 73 MB | Godot 4.7 を入れ済み |
+| `play-lite-nogodot.zip` | 地形なし。Godot なし | 19 MB | いちばん小さい |
 
-1. zip を取る。例(`gh`): `gh release download preview-20261130 -R kuma35/daily-flight-on-space-colony -p 'play-full-linux-x86_64.zip' -p SHA256SUMS`
+1. zip を取る。例(`gh`): `gh release download preview-20261130b -R kuma35/daily-flight-on-space-colony -p 'play-full-linux-x86_64.zip' -p SHA256SUMS`
 2. (任意)壊れていないか確かめる。Linux: `sha256sum -c --ignore-missing SHA256SUMS`。
    Windows: `certutil -hashfile play-full-windows-x86_64.zip SHA256` の値を `SHA256SUMS` と見比べる。
 3. 展開する(full は `daily-flight-play-full/`、lite は `daily-flight-play-lite/` ができます)。Windows は、展開先のパスに日本語を避けるのが無難です。
@@ -91,7 +91,7 @@ A に加えて、次が必要です。
 
 1. [Godot 4.7](https://godotengine.org/) を入れます。
 2. このリポジトリを clone します(または zip でダウンロード)。
-3. **配布データ**(地形・富士山・機体モデル)を、同じ Releases の `play-full-nogodot.zip`(71 MB)から取ります。
+3. **配布データ**(地形・富士山・機体モデル)を、同じ Releases の `play-full-nogodot.zip`(73 MB)から取ります。
    展開すると、`daily-flight-play-full/userdata/godot/app_userdata/Daily Flight on Space Colony/` の下に
    `terrain/`(倉敷・奥多摩・浜松)・`endcap/`・`models/` があります。
    **この中身を、下の「ユーザーデータのフォルダ」へコピー**します(`home.cfg`・`lod2_colliders.cfg`・`hidden_buildings.cfg` は、自分で設定した人は、上書きしないでください。旧版で `endcap/north/` を置いた人は、`endcap/south/` に改名し、中の `meta.json` の `"side"` を `"south"` に)(出典の文は、同じ zip の `CREDITS-*.txt`・`NOTICE-*.txt`)。
@@ -119,7 +119,8 @@ A に加えて、次が必要です。
 ./
 ├─ terrain/<名前>/       地形(必須。セクタごとに 1 つ)
 ├─ endcap/south/         コロニーの南の端の山(富士山。任意)
-└─ models/k_f16/         機体の外観モデル(追尾視点。任意)
+├─ models/k_f16/         機体の外観モデル(追尾視点。任意)
+└─ models/f4ej/          F-4EJ の外観モデル(追加の機体。任意。無いと、その機体は選べない)
 ```
 
 [!NOTE]
@@ -140,7 +141,7 @@ A に加えて、次が必要です。
 3. ✈ メニュー(`F2`)で、機体・遊び方(通常・エアレース・射撃練習・対戦)・
    出発(空中・滑走路・最終進入)などを選べます。**機体を切り替えると、
    メニューを開いたまま一時停止する**ので、設定等してから、メニュー閉じてスタートです。
-4. メニューを開かずにALT+1,ALT+2,ALT+3,ALT+4では切り替え後メニューを開かず一時停止しません。
+4. メニューを開かずにALT+1,ALT+2,ALT+3,ALT+4(F-16),ALT+5(F-4EJ。追加の機体。外観モデルがあるときだけ。ほかの追加の機体は準備中で、メニューでは薄く、キーも効きません)では切り替え後メニューを開かず一時停止しません。
    その場でロボット(屋外)とビークルとF-16を相互に切り替えたいときに使用します。
 
 ### F-16 の操作(キーボード)
