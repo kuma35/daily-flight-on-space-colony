@@ -577,6 +577,7 @@ FlightGear 版(Claude が取得)を、一時フォルダへ展開して調べ、
 |---|---|---|---|---|---|---|---|---|
 | ~~敵機の外観~~ **使用をやめた(2026-11-13)。この行の「改変」「置き場所」「状態」は当時の記録で、今は当てはまらない(変換スクリプトはデータ置き場へ移動、`user://models/` のファイルは削除、敵機は自作のモデル)** | F16-C Falcon | Carlos.Maciel | https://sketchfab.com/3d-models/f16-c-falcon-4bc2ff75dc584af2afd0aa6bd8b79015 | CC BY 4.0(ページの表示。作者が Sketchfab に 2022-02-28 に公開) | **2026-11-06**(ユーザーがダウンロード。Sketchfab の glTF は "ARCHIVE UNAVAILABLE" で、.blend だけ) | Blender 4.0.2 で .glb に変換: 操縦士・射出座席を外す、全長を実機の 15.06 m に拡大(約 1.65 倍。元は約 9.1 m)、原点を外形の中心へ。変換は `tools/models/blend_to_glb_f16c.py` | データ置き場 `~/work/daily-flight-on-space-colony-data/models/CarlosMaciel/F16-C_Falcon/`(`source/` に元の .blend、`textures/` に PNG 4 枚、`export/F16-C_Falcon.glb`)。ゲームは `user://models/F16-C_Falcon.glb` を実行時に読む。**リポジトリには入れない** | **敵機の外観として組み込み済み**(`scripts/aircraft_visual.gd`。2026-11-06)。差し替えは、同名のファイルを置き換えるか、`enemy_model_path` を変える(全長は自動で 15.06 m に合わせる) |
 | 自機の外観(追尾視点。**試用中**。リポジトリに入れない) | F-16 Fighting Falcon | k.botond431 | https://sketchfab.com/3d-models/f-16-fighting-falcon-f4a4568d8a624026a675090852fb9546 | CC BY 4.0(`license.txt` の表示) | **2026-11-20**(ユーザーがダウンロード。zip の sha256 `bb6b7d4f421de047bcc828ace64077658bb48edc6ababa39b453d303d2a419a9`) | 無し(zip の中身のまま。`rig.json` と `credit.txt` を足した) | `user://models/k_f16/`(`scene.gltf`・`scene.bin`・`textures/`・`rig.json`・`credit.txt`)。**リポジトリには入れない** | 出所の調査(上の「k.botond431 の出所の調査」)は、流用の証拠なし・確証なし。公開物には、出所を確認できるまで入れない |
+| 追加の機体 F-4EJ の外観(オプション。配布に同梱) | F4 | manilov.ap | https://sketchfab.com/3d-models/f4-f7d8189af9fb40db9b4968830aabe29e | CC BY 4.0(zip の license.txt の表示) | **2026-11-30**(user がダウンロード。zip の sha256 `4b09577996f0b934b3be16f6944ff8c9630792d694fada7219995f213dfd709c`) | 無し(zip の中身のまま。`rig.json`(`data/aircraft/rigs/f4ej.json`)と `credit.txt` を足した。Sketchfab の書き出しが約 56.7° 回っているので yaw_deg 236.7) | `user://models/f4ej/`。取り込みは `python3 tools/models/import_model.py f4ej`(元の zip は `user://model_sources/f4ej/`)。**リポジトリには入れない** | 米軍仕様の汎用 F-4(F-4EJ ではない。user 了承)。動翼は別部品でないので動かない。脚(`gear`)は出し入れできる。40.5k 三角形・メッシュ約 119 |
 
 - **2026-11-27 user の決定: 自機の外観(k_f16)を、出典を明記して、配布データに同梱する**(`tools/pack_release_data.py` が `model-k_f16.zip` にし、CC BY 4.0 の表示 `NOTICE-k_f16.txt` を付ける)。**下の出所の疑いは残る**(権利者から求めがあれば、配布から外す)。リポジトリには入れない(従来どおり)。README・`CREDITS.md` に表示した。
 - 元の .blend の sha256: `3c138841c3c4d35ccb2ac4c8ff78f9318939bcce8de1c5c15c44175266495de1`
@@ -881,3 +882,17 @@ F-16 を参考にした HUD を、2D の描画部品として作った。描く�
 り(上のとおり 0.84 気圧)。Claude も 2026-10-08 に一度同じ誤りを
 答えている。r² の形(ガウス型)で減るのは正しいが、3km では差が小
 さい。同ファイルは同日に訂正済み(訂正前の文も残した)。
+
+
+## F-4EJ の飛行データの根拠(2026-11-30。式型 `scripts/aero_simple.gd`)
+
+**根拠は弱い**(公表の諸元・性能からの推定)。user の方針「年代や性能から大雑把に模擬できればよい」による。
+
+- 一次資料の探索: NASA CR-2144(Heffley & Jewell, 1972)に F-4C の線形微係数があるが、PDF は**スキャン画像で文字を取れず、未使用**(文字認識の誤りの危険 = TP-1538 で 63% の教訓。取り込むなら独立した標本照合が要る)。NASA TN D-7721 は高迎角のヨー微係数(風洞)で、機体全体の数表ではない。
+- 諸元(公表値): 翼面積 49.2 m²・翼幅 11.71 m・平均翼弦 4.89 m・全長 19.2 m・J79 × 2(AB 約 79.6 kN × 2、軍用 約 52.8 kN × 2)。
+- 質量 18,000 kg(戦闘重量の目安)、慣性 Ixx 34,000・Iyy 165,000・Izz 189,000 kg m²(F-4C の値の**記憶に基づく概算。未確認**)。
+- 空力の係数(揚力傾斜 3.3/rad・失速 25°・CD0 0.0215・k 0.16・安定微係数など)は、典型的な値の推定。**最大の揚力係数 約 1.24・1 G の失速速度 約 132 kt(海面)** は検査(`tools/checks/aircraft_flight_check.gd`)で確認。
+- 推力: 最大 145 kN(静止 AB の約 0.91 倍。F-16 と同じ扱い)、軍用 0.67 倍。応答の遅れ 1.5 s。
+- 脚の位置・硬い点: 実機の寸法(軸距 7.1 m・輪距 5.4 m)からの概算。
+- 離陸(`f16_ground_check` を AC=f4ej で実行): 軸方向 約 614 m・93 m/s で離地、27 も離地。**スピンワード(09)は、推力重量比が F-16 より低く、滑走路 2.5 km では離地できない**。着陸・ブレーキは F-16 と同様に OK。
+- 自動着陸(U)は、F-16 の調整なので、F-4EJ では断る(手動)。

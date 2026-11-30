@@ -38,8 +38,9 @@ const PRESET_COLORS := {
 ## ILS の指示器の満点(度。`airport.gd` の ILS_FULL_LOC_DEG・ILS_FULL_GS_DEG と同じ)と、AOA 指示器の進入の迎角の帯(度。F-16 の進入は 13°)。
 const ILS_FULL_LOC_DEG := 2.5
 const ILS_FULL_GS_DEG := 0.7
-const AOA_BAND_LOW := 11.0
-const AOA_BAND_HIGH := 15.0
+## AOA 指示器の進入の帯(度)。機種ごと(諸元の `aoa_band_low`・`aoa_band_high`。場面が書く)。既定は F-16。
+var aoa_band_low := 11.0
+var aoa_band_high := 15.0
 ## 接地の沈下速度の上限(m/s。`f16_gear.gd` の HARD_LANDING_SINK と同じ)と、ILS のグライドパスの角度(度。`airport.gd` の ILS_GLIDE_DEG と同じ)。VS のテープの許容範囲・目印に使う。
 ## (メニューで緩めたときは、場面が `sink_limit_ms` を書き換える)
 var sink_limit_ms := 4.5
@@ -631,8 +632,8 @@ func _draw_aoa() -> void:
 		var y: float = bottom - float(a) / a_max * h
 		draw_line(Vector2(gx - _s * 0.012, y), Vector2(gx + _s * 0.012, y), hud_color, _lw, true)
 		_text(Vector2(gx - _s * 0.05, y + _fs * 0.35), "%d" % a, HORIZONTAL_ALIGNMENT_RIGHT)
-	var y_lo := bottom - AOA_BAND_LOW / a_max * h
-	var y_hi := bottom - AOA_BAND_HIGH / a_max * h
+	var y_lo := bottom - aoa_band_low / a_max * h
+	var y_hi := bottom - aoa_band_high / a_max * h
 	draw_line(Vector2(gx + _s * 0.012, y_lo), Vector2(gx + _s * 0.012, y_hi), hud_color, _lw * 3.0, true)             # 進入の迎角の帯(11〜15°)
 	var ay := bottom - clampf(aoa_deg, 0.0, a_max) / a_max * h
 	var tri := PackedVector2Array([Vector2(gx + _s * 0.02, ay), Vector2(gx + _s * 0.045, ay - _s * 0.013), Vector2(gx + _s * 0.045, ay + _s * 0.013)])

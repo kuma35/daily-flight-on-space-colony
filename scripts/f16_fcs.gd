@@ -14,12 +14,12 @@ extends RefCounted
 const Aero = preload("res://scripts/f16_aero.gd")
 
 const G0 := 9.81
-const NZ_MAX := 9.0
-const NZ_MIN := -3.0
+var NZ_MAX := 9.0
+var NZ_MIN := -3.0
 const NZ_STICK_BACK := 8.0           # 操縦桿をいっぱいに引いたときに、基準へ足す G
 const NZ_STICK_FWD := 4.0            # いっぱいに押したとき、基準から引く G
-const ALPHA_MAX := 25.0              # 度
-const ALPHA_MIN := -10.0
+var ALPHA_MAX := 25.0              # 度
+var ALPHA_MIN := -10.0
 const MANEUVER_GAIN := 0.5           # 機動のレートの先行入力の係数(1 = 実際の荷重が要求するレートの全部。1.0 は中速の全引きで迎角が上限を最大 2.5° 超えた。0 = 入れない)
 
 ## 地上モード(接地中。空港 段階 3): スティックを、水平尾翼・エルロンへ直接。ピッチは、滑走中の機首上げ(約 70 m/s で全引き)が強すぎないよう、この割合に。
@@ -51,10 +51,19 @@ const ALPHA_CMD_RATE_GROUND := 5.0
 const K_Q_GROUND_EXTRA := 3.5
 const GROUND_PUSH_G := 4.0
 
-const ROLL_RATE_MAX := 4.0           # rad/s
-const DH_RATE_MAX := 60.0            # 水平尾翼の速度制限(度/s。実機と同程度)
+var ROLL_RATE_MAX := 4.0           # rad/s
+var DH_RATE_MAX := 60.0            # 水平尾翼の速度制限(度/s。実機と同程度)
 
 # ゲイン(試行で決めた。チェックの応答で確かめる)
+## 機種の諸元(`AircraftSpec`)の、制御則の上限(NZ_MAX・NZ_MIN・ALPHA_MAX・ALPHA_MIN・ROLL_RATE_MAX・DH_RATE_MAX。キーは小文字)を反映する。空なら F-16 の既定。
+## 迎角の表(`prepare`)は、反映のあとで作る。
+func apply_spec(spec: Dictionary) -> void:
+	for key in spec:
+		var up := String(key).to_upper()
+		if up in ["NZ_MAX", "NZ_MIN", "ALPHA_MAX", "ALPHA_MIN", "ROLL_RATE_MAX", "DH_RATE_MAX"] and (typeof(spec[key]) == TYPE_FLOAT or typeof(spec[key]) == TYPE_INT):
+			set(up, float(spec[key]))
+
+
 var k_alpha := 1.5                   # 度 / 度(迎角の差)
 var k_q := 0.4                       # 度 / (度/s)
 var k_i := 2.5                       # 度(迎角の指令への足し) / (G s)
@@ -146,8 +155,8 @@ func _build_tables(f) -> void:
 
 
 func _solve_trim_dh(f, alpha: float, with_flap := false) -> float:
-	var lo := -25.0
-	var hi := 25.0
+	var lo: float = -f.DH_MAX
+	var hi: float = f.DH_MAX
 	for k in 24:
 		var mid := 0.5 * (lo + hi)
 		var cm: float = f.aero.coefficients(alpha, 0.0, mid, 0.0, 0.0, f.lef_deflection(alpha), 0.0, 0.0, 0.0, 150.0, f.xcg)["Cm"]

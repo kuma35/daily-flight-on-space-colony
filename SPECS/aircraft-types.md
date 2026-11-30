@@ -41,7 +41,7 @@ user 指示(2026-11-30): F-16 のほかに、日本で採用された機体を�
   (データ無しの機種のトグルが薄い・Alt+5 が効かない)。既存 21 本は、
   改修前と同じ結果(時間・行番号のみ差)。
 
-## 段階 0 の残り(未実装)
+## 段階 0 の残り(2026-11-30 に、F-4EJ に要る分は実装。零戦以降に要る分は未)
 
 - 脚(`f16_gear.gd` の `WHEELS` など)・FCS(`f16_fcs.gd`)・開始の
   トリム(`f16_scene.gd` の `START_*`)・自動着陸の諸元化。
@@ -73,3 +73,15 @@ TurboSquid の F-4EJ 改は有償・編集用途のみ):
   https://sketchfab.com/3d-models/mcdonnell-douglas-f-4-phantom-ii-1ea38a66a59048529d27b24a570c5e07
 - どちらも、形式(glTF か)・動翼の部品の分かれ方・テクスチャは、
   ページに書かれていない(ダウンロードして確かめる)。
+
+## 段階 1: F-4EJ の実装(2026-11-30。未コミット)
+
+- **外観**: manilov.ap の "F4"(CC BY 4.0)。取り込みは `tools/models/import_model.py f4ej`(元の zip は `user://model_sources/f4ej/`。手順は `data/aircraft/models/f4ej.json`。sha256 の照合・安全な展開・`rig.json` と `credit.txt` の生成)。対応表 `data/aircraft/rigs/f4ej.json`(向き yaw_deg 236.7・脚 20 ノード)。動翼は動かさない。全長 19.2 m に合わせる(`create_rigged(name, length)`)。
+- **飛行**: `data/aircraft/f4ej.json`(諸元・車輪・硬い点・開始の釣り合い・FCS の上限)。空力は式型 `aero_simple.gd`(`"aero": "simple"`)。`F16Flight` の車輪・硬い点・開始の釣り合い・失速の CL も var 化(`wheels`・`hard_points`・`START_*`・`STALL_CL_MAX`)。FCS は `apply_spec`(荷重・迎角・ロールレート・水平尾翼の速度の上限)。
+- 開始の釣り合いは `tools/checks/aircraft_trim.gd`(`AC=<id>`)で求める(F-16 の値を再現することを確認)。
+- **選べる条件**: 諸元の json と外観(`visual` のモデル)が揃った機種だけ(`AircraftSpec.is_available_at_startup`)。F-4EJ は揃っている(Alt+5)。
+- **配布**: `pack_release_data.py` が、ライセンスが再配布を許す(CC BY など)外観を `model-f4ej.zip` にし、遊ぶ用の zip(full・lite)に同梱する。
+- **検査**: `aircraft_flight_check`(手放し・全引き・ロール・失速)、`menu_keyboard_check`(Alt+5 で F-4EJ の場面・質量)。`f16_ground_check` は `AC=f4ej` で諸元を差し替えて実行できる。
+- **制限**: 空力は推定(`AIRCRAFT.md`)。スピンワード(09)の離陸は不可。自動着陸は F-16 のみ。F-4EJ のモデルは米軍仕様の汎用 F-4。HUD は F-16 のまま。
+- **HUD の着陸の表示(2026-11-30。user の質問)**: VS の許容帯は、接地の沈下速度の上限(4.5 m/s。ゲームの規則で機種によらない)なので、F-4EJ も同じ。**AOA の進入の帯は機種ごと**(諸元の `aoa_band_low/high`。F-16 は従来の 11〜15°。F-4EJ は、このモデルで進入速度(約 75 m/s = 1.3 Vs・脚・フラップ最大)の迎角が約 8.3° なので 6.5〜10.5°)。進入の迎角は `LAND=1 V=75 AC=f4ej` の `aircraft_trim.gd` で求める。
+- **既知の制限(critic の指摘 2026-11-30)**: 「最終進入から」の出発の速度・スロットル(`FINAL_START_*`)は F-16 の値のまま(F-4EJ では進入速度を保てないことがある。手動で調整)。車輪の定数(ストローク・底づき・ロールの抑え・前輪の舵角)は F-16 のまま。対戦モードの敵機は F-16 で、自機が F-4EJ のときは、敵用に F-16 の FCS を別に作る。`aircraft_flight_check` は、対戦・離陸を見ない(離陸は `AC=f4ej` で `f16_ground_check` を手動で)。

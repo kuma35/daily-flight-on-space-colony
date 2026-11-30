@@ -1,0 +1,11 @@
+{
+  "_comment": "F-4EJ の外観モデルの取り込み手順(tools/models/import_model.py)。元の zip は user が Sketchfab からダウンロードして、user://model_sources/f4ej/ に置く。",
+  "id": "f4ej",
+  "dest": "f4ej",
+  "title": "F4",
+  "author": "manilov.ap",
+  "source_url": "https://sketchfab.com/3d-models/f4-f7d8189af9fb40db9b4968830aabe29e",
+  "license": "CC-BY-4.0",
+  "zip_sha256": "4b09577996f0b934b3be16f6944ff8c9630792d694fada7219995f213dfd709c",
+  "rig": "rigs/f4ej.json"
+}

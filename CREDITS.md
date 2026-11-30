@@ -53,6 +53,10 @@ This work is based on "F-16 Fighting Falcon" (https://sketchfab.com/3d-models/f-
 
 このモデルの元の出所は、完全には確認できていません。権利者から求めがあれば、配布から外します。
 
+追加の機体(F-4EJ。任意。無ければ、その機体は選べません)の外観モデル:
+
+This work is based on "F4" (https://sketchfab.com/3d-models/f4-f7d8189af9fb40db9b4968830aabe29e) by manilov.ap (https://sketchfab.com/manilov.ap) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+
 ## 空力データ
 
 F-16 の空力係数は NASA TP-1538 (Nguyen et al., 1979, "Simulator Study of Stall/Post-Stall Characteristics of a Fighter Airplane With Relaxed Longitudinal Static Stability") の風洞データをもとに作成しました。

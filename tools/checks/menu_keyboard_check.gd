@@ -61,22 +61,54 @@ func _physics_process(_delta: float) -> bool:
 			for i in ids.size():
 				dim_ok = dim_ok and (toggles[4 + i] as Button).disabled == (not spec.is_available(ids[i]))
 			_expect("データ(諸元 + 外観)の無い機種のトグルだけが、薄い(disabled)", dim_ok, true)
-			_state["alt5_off"] = not spec.is_available(ids[0])
-			_key(KEY_5, false, true)      # データが無ければ、Alt+5 は効かない
+			_state["off_idx"] = -1
+			for i in ids.size():
+				if not spec.is_available(ids[i]):
+					_state["off_idx"] = i
+					break
+			if _state["off_idx"] >= 0:
+				_key(KEY_5 + _state["off_idx"], false, true)      # データが無い機種の Alt+数字は効かない
 		48:
-			if _state["alt5_off"]:
-				_expect("データの無い機種の Alt+5 では、場面の切り替えが始まらない", root.get_node("SceneRouter").busy, false)
-			_expect("Alt+5 は ✈ の枠も開かない", _menu_node_open(), false)
+			if _state["off_idx"] >= 0:
+				_expect("データの無い機種の Alt+数字では、場面の切り替えが始まらない", root.get_node("SceneRouter").busy, false)
+				_expect("そのキーは ✈ の枠も開かない", _menu_node_open(), false)
 			_key(KEY_4, false, true)      # Alt+4(✈ が閉じている)→ すぐ F-16 へ(場面の読み込みが入る)
 		50:
 			_expect("Alt+4 で、場面の切り替えが始まった", root.get_node("SceneRouter").busy or current_scene.name == "F16Scene", true)
 			_expect("Alt+4 は ✈ の枠を開かない", _menu_node_open(), false)
 			_state["joy_ui"] = _ui_joy_events()
 			_expect("ui_* にジョイスティックの入力は無い(メニュー中に触れてもフォーカスが動かない)", _state["joy_ui"], 0)
-			print("メニューのキーボード操作チェック: %s" % ("OK" if _failed == 0 else "NG %d 件" % _failed))
-			quit(0 if _failed == 0 else 1)
-			return true
+			if not load("res://scripts/aircraft_spec.gd").is_available("f4ej"):
+				print("  (F-4EJ の場面の検査: 飛ばした = このPC に user://models/f4ej が無い)")
+				return _finish()
+			_state["sw_frame"] = _frames + 5
+		_:
+			# JP: データの揃った追加の機種(F-4EJ)は、Alt+5 で、その機種の飛行の場面が開く(F-16 の場面の読み込みが終わってから押し、切り替えの読み込みを待つ)
+			if not _state.has("sw_frame"):
+				return false
+			var sr = root.get_node("SceneRouter")
+			var in_flight: bool = current_scene != null and current_scene.has_method("toggle_third_person")
+			if not _state.has("pressed"):
+				if _frames > _state["sw_frame"] and not sr.busy and in_flight:
+					_state["pressed"] = true
+					_key(KEY_5, false, true)
+			else:
+				if sr.busy:
+					_state["saw_busy"] = true
+				elif _state.has("saw_busy") and in_flight:
+					_expect("Alt+5 で、F-4EJ の飛行の場面になった(機種 f4ej)", String(current_scene.get("aircraft_type")), "f4ej")
+					_expect("F-4EJ の質量が、諸元の値", absf(float(current_scene.get("flight").MASS) - 18000.0) < 1.0, true)
+					return _finish()
+			if _frames > _state["sw_frame"] + 6000:
+				_expect("Alt+5 から 100 s 以内に F-4EJ の場面になる", false, true)
+				return _finish()
 	return false
+
+
+func _finish() -> bool:
+	print("メニューのキーボード操作チェック: %s" % ("OK" if _failed == 0 else "NG %d 件" % _failed))
+	quit(0 if _failed == 0 else 1)
+	return true
 
 
 var _state := {}

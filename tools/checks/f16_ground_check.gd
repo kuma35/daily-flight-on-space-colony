@@ -21,6 +21,8 @@ const SetScript = preload("res://scripts/terrain_set.gd")
 const DT := 1.0 / 60.0
 
 var _failed := 0
+## 機種の諸元(環境変数 AC=<id>。無ければ F-16 = 諸元なし)。F-16 以外では、判定の数値(離陸距離など)は F-16 用なので、結果を読んで判断する。
+var _spec := {}
 var _physics
 var _shared_fcs
 var _terrain
@@ -29,10 +31,14 @@ var _airport
 
 func _initialize() -> void:
 	_physics = root.get_node("ColonyPhysics")
+	if OS.get_environment("AC") != "":
+		_spec = load("res://scripts/aircraft_spec.gd").load_spec(OS.get_environment("AC"))
+		print("機種 %s の諸元で実行(判定の数値は F-16 用)" % OS.get_environment("AC"))
 	var made := _make_set()
 	_terrain = made[0]
 	_airport = made[1]
 	_shared_fcs = FCS.new()
+	_shared_fcs.apply_spec(_spec)
 	_check_surface()
 	_check_static()
 	_check_takeoffs()
@@ -64,7 +70,7 @@ func _make_set() -> Array:
 
 ## 空港の局所座標 (s, t) の上に、機体を置く。dirv = 機首の向き(世界。接地面に平行)、alt = 重心の床からの高さ。
 func _make_flight(s: float, t: float, alt: float, dirv: Vector3, gear := true) -> Flight:
-	var fl = Flight.new(_physics)
+	var fl = Flight.new(_physics, _spec)
 	fl.terrain = _terrain
 	fl.gear_down = gear
 	var w: Vector2 = _airport.to_world(s, t)
@@ -80,11 +86,12 @@ func _make_flight(s: float, t: float, alt: float, dirv: Vector3, gear := true) -
 
 ## 静止の接地の高さ(重心。舗装の上)。
 func _rest_alt() -> float:
-	return 0.27 + 1.9 - 0.16
+	return 0.27 + (float(_spec.get("wheel_z", 1.9))) - 0.16
 
 
 func _new_fcs(fl) -> FCS:
 	var fcs = FCS.new()
+	fcs.apply_spec(_spec)
 	fcs.share_tables_from(_shared_fcs)
 	fcs.reset()
 	return fcs
@@ -172,6 +179,8 @@ func _takeoff(kind: String, sign: float, v_rot: float) -> Dictionary:
 			out["crashed"] = true
 			out["reason"] = fl.crash_reason
 			break
+	if not lifted:
+		print("    (離地せず: 40 s 後 %.1f m/s・走った距離 %.0f m・迎角 %.1f°)" % [fl.vel.length(), fl.pos.distance_to(p0), fl.flight_data()["alpha"]])
 	return out
 
 

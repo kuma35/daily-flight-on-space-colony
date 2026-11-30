@@ -11,6 +11,7 @@ extends RefCounted
 ## 角速度 (p, q, r) は回転座標系(コロニー)に対する値で、機体軸の成分。
 
 const Aero = preload("res://scripts/f16_aero.gd")
+const AeroSimple = preload("res://scripts/aero_simple.gd")
 const Gear = preload("res://scripts/f16_gear.gd")
 const Collision = preload("res://scripts/colony_collision.gd")
 
@@ -63,6 +64,17 @@ var FLAP_CL := 0.35
 var FLAP_CD := 0.03
 var FLAP_CM := -0.05
 ## 基準寸法(機種ごと。既定は F-16 = `F16Aero` の値)。力は WING_AREA、ロール・ヨーのモーメントは WING_SPAN、ピッチは MEAN_CHORD で無次元化する。
+## 地上の幾何(機体軸。既定は F-16 = `f16_gear.gd`)。機種の諸元で置き換える(`apply_spec`)。
+var wheels: Array = Gear.WHEELS
+var hard_points: Array = Gear.HARD_POINTS
+var WHEEL_Z := Gear.WHEEL_Z
+var WHEELBASE := Gear.WHEELBASE
+## 開始の釣り合い(150 m/s・水平飛行。迎角 度・水平尾翼のトリム 度・推力 N)。機種ごとの値は、`tools/checks/aircraft_trim.gd` で求めて、諸元に書く。
+var START_ALPHA := 2.19
+var START_TRIM_DH := -2.03
+var START_THRUST := 8960.0
+## 失速速度の目安に使う最大揚力係数(HUD・ILS。f16_scene.gd の `stall_speed`)。
+var STALL_CL_MAX := 1.6
 var WING_AREA := Aero.WING_AREA
 var WING_SPAN := Aero.WING_SPAN
 var MEAN_CHORD := Aero.MEAN_CHORD
@@ -126,7 +138,16 @@ var thrust_hold := false
 
 func _init(physics_node: Node = null, spec: Dictionary = {}) -> void:
 	physics = physics_node
-	aero = Aero.new()
+	if spec.get("aero", "table") == "simple":                # 式型の空力(数表の無い機種)。基準寸法・重心の基準も、その値
+		var simple = AeroSimple.new()
+		simple.apply(spec.get("aero_simple", {}))
+		aero = simple
+		WING_AREA = simple.wing_area
+		WING_SPAN = simple.wing_span
+		MEAN_CHORD = simple.mean_chord
+		xcg = simple.xcg_ref
+	else:
+		aero = Aero.new()
 	apply_spec(spec)
 
 
@@ -138,6 +159,19 @@ func apply_spec(spec: Dictionary) -> void:
 	var names := {}
 	for p in get_property_list():
 		names[String(p["name"])] = true
+	if spec.has("wheels") and typeof(spec["wheels"]) == TYPE_ARRAY:       # 車輪: [{name, pos:[x,y,z], k, c_comp, c_reb, nose}]
+		var ws := []
+		for w in spec["wheels"]:
+			var d: Dictionary = (w as Dictionary).duplicate()
+			var a: Array = d["pos"]
+			d["pos"] = Vector3(float(a[0]), float(a[1]), float(a[2]))
+			ws.append(d)
+		wheels = ws
+	if spec.has("hard_points") and typeof(spec["hard_points"]) == TYPE_ARRAY:    # 硬い点: [[x,y,z]...](重心・機首・尾部・左翼端・右翼端・腹の順)
+		var hs := []
+		for a in spec["hard_points"]:
+			hs.append(Vector3(float(a[0]), float(a[1]), float(a[2])))
+		hard_points = hs
 	for key in spec:
 		var up := String(key).to_upper()
 		if names.has(up) and typeof(get(up)) == TYPE_FLOAT and (typeof(spec[key]) == TYPE_FLOAT or typeof(spec[key]) == TYPE_INT):

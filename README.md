@@ -223,6 +223,13 @@ A に加えて、次が必要です。
 > by k.botond431 (https://sketchfab.com/k.botond431)
 > licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
 
+**F-4EJ の外観モデル**(追加の機体。任意)の表示:
+
+> This work is based on "F4"
+> (https://sketchfab.com/3d-models/f4-f7d8189af9fb40db9b4968830aabe29e)
+> by manilov.ap (https://sketchfab.com/manilov.ap)
+> licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+
 [!NOTE]
 このモデルの元の出所は、調べた限りでは作者のオリジナルのようですが、完全には確認できていません
 (調査の経緯は [AIRCRAFT.md](AIRCRAFT.md))。

@@ -40,7 +40,7 @@ static func create(path := DEFAULT_MODEL) -> Dictionary:
 ## "gear_bottom_y" = 脚の最も低い点の、外観の中心からの高さ(m。脚が無ければ INF)。
 ## "gear" = 脚を出したときだけ見えるノード(空港 段階 2。自作のジェット機は、脚の部品をまとめた 1 つ。モデルは rig.json の `gear`)。最初は見えない(脚が上がった姿)。
 ## ユーザーのモデルは、リポジトリに入れない。いつでも消去・差し替えできる(フォルダごと)。
-static func create_rigged(name: String) -> Dictionary:
+static func create_rigged(name: String, length := TARGET_LENGTH) -> Dictionary:
 	var dir := model_dir(name)
 	if dir == "":
 		return _builtin_with_gear()
@@ -58,7 +58,7 @@ static func create_rigged(name: String) -> Dictionary:
 			rig = AircraftRig.attach(node, json.data)
 		else:
 			push_warning("rig.json を読めない: %s" % rig_path)
-	var holder := _fit(node)
+	var holder := _fit(node, length)
 	if rig_data.has("chase_min_m"):                # 追尾視点のズームで、寄れる最小のカメラ距離(m)。既定(外接球の外)を置き換える
 		holder.set_meta(&"chase_min_m", float(rig_data["chase_min_m"]))
 	var gear: Array[Node3D] = []
@@ -178,14 +178,14 @@ static func gear_bottom_y(holder: Node3D, gear_nodes: Array) -> float:
 	return low
 
 
-## 全長(Z 方向の大きさ)を TARGET_LENGTH に合わせて、全体の中心を原点にする。
-static func _fit(model: Node3D) -> Node3D:
+## 全長(Z 方向の大きさ)を length(既定 TARGET_LENGTH。機種ごとの全長は、諸元の `length_m`)に合わせて、全体の中心を原点にする。
+static func _fit(model: Node3D, length := TARGET_LENGTH) -> Node3D:
 	var box := _bounds(model, Transform3D.IDENTITY)
 	var holder := Node3D.new()
 	holder.add_child(model)
 	if box.size.z < 0.001:
 		return holder
-	var s := TARGET_LENGTH / box.size.z
+	var s := length / box.size.z
 	model.scale = Vector3.ONE * s
 	model.position = -box.get_center() * s
 	holder.set_meta(&"radius", (box.size * s).length() * 0.5)       # 外接球の半径(m)。追尾視点のズームの、寄る限界に使う

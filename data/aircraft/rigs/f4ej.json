@@ -1,0 +1,28 @@
+{
+ "_comment": "manilov.ap の F4(CC BY 4.0)用の対応表。向きは Sketchfab の書き出しで約 56.7° 回っているので、yaw_deg で機首を -Z へ(2026-11-30。描画で確認)。動翼は別部品でないので、動かさない。脚(車輪・脚柱)は、出したときだけ見える(gear)。扉(stvork_gl・stvorka_nos)は常に表示。",
+ "yaw_deg": 236.7,
+ "surfaces": [],
+ "hide": [],
+ "gear": [
+  "Cylinder65",
+  "Torus01",
+  "Torus02",
+  "Cylinder07",
+  "Cylinder05",
+  "Cylinder04",
+  "Cylinder06",
+  "Cylinder13",
+  "Cylinder12",
+  "Line04",
+  "Cylinder10",
+  "Cylinder09",
+  "Cylinder08",
+  "Cylinder15",
+  "Cylinder17",
+  "Line02",
+  "Line03",
+  "Cylinder11",
+  "shassi_r",
+  "stoyka_right"
+ ]
+}

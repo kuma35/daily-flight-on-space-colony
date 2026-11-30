@@ -100,9 +100,9 @@ static func height_above_surface_at(f, p: Vector3) -> float:
 
 
 ## 前輪の舵角(度)。ペダル(yaw: +1 = 右)で、低速のときだけ効く。
-static func steer_deg(yaw: float, speed: float) -> float:
+static func steer_deg(yaw: float, speed: float, wheelbase := WHEELBASE) -> float:
 	var fade := clampf((STEER_ZERO_ABOVE - speed) / (STEER_ZERO_ABOVE - STEER_FULL_BELOW), 0.0, 1.0)
-	var limit := rad_to_deg(atan(WHEELBASE * STEER_A_LAT / maxf(speed * speed, 1.0)))         # 横加速度の制限から決まる舵角の上限
+	var limit := rad_to_deg(atan(wheelbase * STEER_A_LAT / maxf(speed * speed, 1.0)))         # 横加速度の制限から決まる舵角の上限
 	return minf(STEER_MAX_DEG, limit) * clampf(yaw, -1.0, 1.0) * fade
 
 
@@ -124,7 +124,7 @@ static func forces(f, p: Vector3, v: Vector3, b: Basis, w: Vector3) -> Dictionar
 		return {"force": force_total, "moment": moment_total, "contact": 0, "main_contact": 0, "wheels": per_wheel}
 	var speed := v.length()
 	var brake: float = brake_amount(f, speed)
-	for wheel in WHEELS:
+	for wheel in f.wheels:
 		var st := point_state(f, p, v, b, w, wheel["pos"])
 		var wp: Vector3 = st["pos"]
 		var up: Vector3 = f.physics.up_at(wp)
@@ -148,7 +148,7 @@ static func forces(f, p: Vector3, v: Vector3, b: Basis, w: Vector3) -> Dictionar
 		var fwd: Vector3 = (fwd_w - up * fwd_w.dot(up)).normalized()
 		var right: Vector3 = fwd.cross(up).normalized()
 		if wheel["nose"]:
-			var steer := deg_to_rad(steer_deg(f.yaw, speed))
+			var steer := deg_to_rad(steer_deg(f.yaw, speed, f.WHEELBASE))
 			fwd = (fwd * cos(steer) + right * sin(steer)).normalized()
 			right = fwd.cross(up).normalized()
 		var vt: Vector3 = vw - up * vn
@@ -184,7 +184,7 @@ static func main_contact_now(f) -> bool:
 ## 空中の主脚の、下向きの速さ(m/s。下降が正)の最大値。ハードランディングの判定の元(接地の直前の値を持っておく)。前輪は含めない(主脚が先に接地したあとの、機首が落ちる速さは、ハードランディングではない)。
 static func max_sink(f) -> float:
 	var sink := -INF
-	for wheel in WHEELS:
+	for wheel in f.wheels:
 		if wheel["nose"]:
 			continue
 		var st := point_state(f, f.pos, f.vel, f.basis, f.omega, wheel["pos"])
@@ -198,8 +198,8 @@ static func max_sink(f) -> float:
 static func hard_point_hit(f) -> String:
 	if height_above_surface(f) > NEAR_GROUND:
 		return ""
-	for i in HARD_POINTS.size():
-		var pt: Vector3 = HARD_POINTS[i]
+	for i in f.hard_points.size():
+		var pt: Vector3 = f.hard_points[i]
 		if i == 2 and f.relaxed_tail:
 			pt.z = TAIL_Z_RELAXED
 		var st := point_state(f, f.pos, f.vel, f.basis, f.omega, pt)

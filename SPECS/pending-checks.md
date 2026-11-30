@@ -10,6 +10,20 @@ Claude は headless のチェックと、`DISPLAY=:0` での描画チェッ
 
 実機の起動: `godot4 --path .`(部屋から始まる。`E` で屋外へ)。
 
+## 2026-11-30 追加の機体: F-4EJ(`SPECS/aircraft-types.md`。未コミット)
+
+headless(`aircraft_flight_check`・`menu_keyboard_check` ほか)と、外観の描画(PNG)まで確認済み。実機の操縦感・見た目は、user の確認待ち。
+
+- [x] ✈ メニュー(F2)で、F16 の右に F-4EJ が選べる(零戦・SPAD XIII・UH-1J は薄い)。Alt+5 で F-4EJ に乗れる(薄い機体のキーは効かない)
+- [x] F-4EJ の追尾視点(V)で、外観(米軍仕様の汎用 F-4)が正しい向き・大きさで出る。G キーで脚が出入りする(扉は常に見える)
+- [x] F-4EJ の操縦感: 手放しで水平飛行を保つ・引く・ロール・ふくらみ。F-16 より重く、旋回が鈍いはず(推定の空力なので、違和感は報告)
+- [x] 滑走路(軸方向 36 / 18)から離陸・着陸ができる。スピンワード(09)は離陸できない(想定)。27 は離陸できる
+- [x] F-4EJ で U キーを押すと、自動着陸を断る旨が出る(F-16 は従来どおり)
+- [x] F-16 に戻って(Alt+4)、飛行感・外観・脚が従来どおり
+- 2026-11-30 user: 実機確認 OK。質問: 着陸の HUD の VS・AOA は F-16 と同じでよいか → VS は同じ、AOA の帯は機種ごとにした(`SPECS/aircraft-types.md`)。新しい帯(6.5〜10.5°)の見た目は未確認
+- [ ] F-4EJ の着陸の AOA 指示器の帯(6.5〜10.5°)が、進入速度(約 150 kt)で帯の中に入る
+- メモ:
+
 ## 2026-11-29 遊ぶ用の zip の、別 PC での動作確認(Release に載せる前の確認。`tools/pack_play_bundles.py`)
 
 遊ぶ用の zip 6 種(full / lite × Linux / Windows / Godot なし)を作った(`~/work/daily-flight-on-space-colony-releases/play-<日付>/`)。

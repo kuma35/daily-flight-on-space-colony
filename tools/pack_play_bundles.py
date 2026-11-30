@@ -2,7 +2,7 @@
 """Pack ready-to-play bundles (game + data [+ Godot]) into zip files for GitHub Releases.
 
 JP: 遊ぶだけの人向けの zip(ゲーム本体 + データ [+ Godot])を作る(2026-11-29)。展開して run.sh / run.bat で動く。
-  - full: 地形(枠の都市)+ 端の山 + 機体モデル k_f16 つき。lite: 機体モデル k_f16 + 空港だけの平らな陸(地形なし = 平らなコロニー。空港は浜松と同じ位置。full には home.cfg(ホームの既定)と、LOD2 の衝突判定の分割(lod2_colliders.cfg)・建物の非表示(hidden_buildings.cfg。浜松・倉敷の節だけ)も入る。
+  - full: 地形(枠の都市)+ 端の山 + 機体モデル k_f16(と、追加の機体の外観で再配布できるもの = F-4EJ)つき。lite: 機体モデル + 空港だけの平らな陸(地形なし = 平らなコロニー。空港は浜松と同じ位置。full には home.cfg(ホームの既定)と、LOD2 の衝突判定の分割(lod2_colliders.cfg)・建物の非表示(hidden_buildings.cfg。浜松・倉敷の節だけ)も入る。
     回線が細い・メモリが少ない PC 向け)。
   - Godot 同梱(linux / windows)と、同梱しない版(nogodot。Linux・Windows 共通。別に入れた Godot 4.7 を使う)。
   - 6 種: play-{full,lite}-linux-x86_64 / play-{full,lite}-windows-x86_64 / play-{full,lite}-nogodot
@@ -253,7 +253,7 @@ if errorlevel 1 (
 
 
 def readme_play(variant, os_name, commit):
-    terrain = "地形(倉敷・奥多摩・浜松)・端の山(富士山)・機体モデル" if variant == "full" else "機体モデル(k_f16)だけ。地形は無く、平らなコロニーです"
+    terrain = "地形(倉敷・奥多摩・浜松)・端の山(富士山)・機体モデル" if variant == "full" else "機体モデル(k_f16・F-4EJ)だけ。地形は無く、平らなコロニーです"
     godot = {"linux": "Godot 4.7.1(Linux x86_64)同梱", "windows": "Godot 4.7.1(Windows x64)同梱", None: "Godot は入っていません(別に Godot 4.7 を入れてください)"}[os_name]
     lines = ["Daily Flight on Space Colony — 遊ぶだけの zip(%s・%s)" % (variant, os_name or "nogodot"),
              "元コミット: %s / 作成日: %s" % (commit, datetime.date.today().isoformat()), "",

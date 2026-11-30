@@ -212,7 +212,7 @@ func _test_roll() -> void:
 		if k >= 60 * 2:
 			p_late = f.omega.x
 	_expect("ロール: 右へ回る(p > 0、右翼下げ)", p_late > 0.5, true)
-	_expect("ロール: 指令のレート(4 rad/s)の 6 割以上に達する", p_late > 0.6 * FCS.ROLL_RATE_MAX, true)
+	_expect("ロール: 指令のレート(4 rad/s)の 6 割以上に達する", p_late > 0.6 * FCS.new().ROLL_RATE_MAX, true)
 
 
 func _test_push() -> void:

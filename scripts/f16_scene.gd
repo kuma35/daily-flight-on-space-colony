@@ -218,6 +218,7 @@ const ENEMY_STEP_EVERY := 2
 
 var flight                            # F16Flight
 var fcs                               # F16FCS
+var _enemy_fcs = null                  # 敵機用の F-16 の FCS(自機が F-16 以外のとき)
 var stick_pitch := 0.0                # +1 = 引く(ジョイスティック + キーのランプ)
 var stick_roll := 0.0                 # +1 = 右
 var pedal := 0.0                      # +1 = 右
@@ -580,10 +581,14 @@ func reset_to_start() -> void:
 	_al_msg_time = 0.0
 	_setup_race()
 	aircraft_type = SceneRouter.aircraft_type
-	flight = Flight.new(ColonyPhysics, AircraftSpec.load_spec(aircraft_type))
+	var type_spec := AircraftSpec.load_spec(aircraft_type)
+	flight = Flight.new(ColonyPhysics, type_spec)
+	hud.aoa_band_low = float(type_spec.get("aoa_band_low", 11.0))        # AOA 指示器の進入の帯(機種ごと。既定は F-16)
+	hud.aoa_band_high = float(type_spec.get("aoa_band_high", 15.0))
 	# JP: 迎角の表づくり(約 0.2 s)は最初の 1 回だけ。作り直すと、再開のたびに止まる
 	if fcs == null:
 		fcs = FCS.new()
+		fcs.apply_spec(AircraftSpec.load_spec(aircraft_type))
 	fcs.reset()
 	fcs.prepare(flight)
 	var start := _start_state()
@@ -615,13 +620,13 @@ func reset_to_start() -> void:
 	var right := fwd.cross(up).normalized()
 	flight.pos = pos
 	flight.vel = fwd * start["speed"]
-	flight.basis = Basis(right, deg_to_rad(0.0 if on_ground else START_ALPHA)) * Basis(right, up, -fwd)
-	flight.thrust = 0.0 if on_ground else START_THRUST
+	flight.basis = Basis(right, deg_to_rad(0.0 if on_ground else flight.START_ALPHA)) * Basis(right, up, -fwd)
+	flight.thrust = 0.0 if on_ground else flight.START_THRUST
 	flight.gear_down = on_ground                                  # 滑走路からの出発は、脚を出して、静止
 	flight.colliders = props.colliders       # 建物の判定のデータは、ColonyProps が作ったものをそのまま使う
 	flight.terrain = shell.terrain           # 地形の高さの表(無ければ null = 平らな床)。ColonyShell が読み込んだものをそのまま使う
-	flight.pitch_trim_dh = 0.0 if on_ground else START_TRIM_DH
-	throttle = 0.0 if on_ground else _throttle_for_thrust(START_THRUST)
+	flight.pitch_trim_dh = 0.0 if on_ground else flight.START_TRIM_DH
+	throttle = 0.0 if on_ground else _throttle_for_thrust(flight.START_THRUST)
 	flight.throttle = throttle
 	if start.get("final", false):                                 # 最終進入からの出発: 脚・フラップ最大・3° の降下・進入速度。スロットルは、進入速度を保つ値(自動着陸の試験と同じ)
 		var glide := deg_to_rad(-AirportScript.ILS_GLIDE_DEG)
@@ -855,7 +860,8 @@ func _refresh_own_visual() -> void:
 	_own_rig = null
 	_own_gear = []
 	_own_brakes = []
-	var made: Dictionary = Visual.create_rigged(name_now)
+	var length: float = float(AircraftSpec.load_spec(aircraft_type).get("length_m", Visual.TARGET_LENGTH))
+	var made: Dictionary = Visual.create_rigged(name_now, length)
 	_own_visual = made["node"]
 	_own_rig = made["rig"]
 	_own_gear = made["gear"]
@@ -919,6 +925,9 @@ func _toggle_autoland() -> void:
 		_cancel_autoland("AUTOLAND 解除")
 		return
 	if flight.crashed:
+		return
+	if aircraft_type != AircraftSpec.DEFAULT_NAME:
+		_say_autoland("AUTOLAND: この機種は手動で(自動着陸は F-16 だけ。ILS の針は使える)")
 		return
 	if not hud.ils_on or _ils_sel < 0 or _ils_sel >= _ils_all.size():
 		_say_autoland("AUTOLAND: ILS の進入が範囲に入っていない(脚を出して、進入路へ)")
@@ -1080,7 +1089,7 @@ func _update_view() -> void:
 		# 脚を出しているときは、外観の脚の底が、実際に接地した車輪の位置(重心の WHEEL_Z − 沈み の下)に来るよう、外観を上下に動かす(外観の中心 = 重心でなく、脚を含めた形の中心。沈み込んで見えるのを防ぐ)
 		var gear_shift := 0.0
 		if flight.gear_down and _own_gear_bottom < 1.0e8:
-			gear_shift = -(flight.Gear.WHEEL_Z - flight.wheel_depth) - _own_gear_bottom
+			gear_shift = -(flight.WHEEL_Z - flight.wheel_depth) - _own_gear_bottom
 		_own_visual.transform = Transform3D(Basis(q), pos + Basis(q) * Vector3(0.0, gear_shift, 0.0))
 	else:
 		camera.global_transform = Transform3D(Basis(q) * look, pos)
@@ -1142,14 +1151,13 @@ func _update_view() -> void:
 ## 水平飛行で支えるべき揚力が、局所の体感重力に比例するため。軸付近(無重力)では 0 に近づく。
 ## 空気の密度 ρ は flight_data の値(コロニーの遠心力による気圧の変化は小さく、そのまま使う)。
 ## CL_MAX は迎角制限(25°)付近の概算の固定値(1.6)に、後縁フラップの揚力(FLAP_CL × 下げ角の割合)を足す。マッハの影響は無視する。
-const STALL_CL_MAX := 1.6
 
 func _stall_speed(d: Dictionary, load_g: float) -> float:
 	var rho: float = d["rho"]
 	if rho <= 0.0:
 		return 0.0
 	var n := maxf(load_g, float(d["felt_g"]))
-	var cl_max: float = STALL_CL_MAX + flight.FLAP_CL * flight.flap_pos / flight.FLAP_MAX_DEG
+	var cl_max: float = flight.STALL_CL_MAX + flight.FLAP_CL * flight.flap_pos / flight.FLAP_MAX_DEG
 	return sqrt(2.0 * flight.MASS * ColonyPhysics.SURFACE_GRAVITY * n / (rho * flight.WING_AREA * cl_max))
 
 
@@ -1717,10 +1725,17 @@ func _spawn_enemies() -> void:
 		var made: Dictionary = Visual.create(enemy_model_path)
 		_enemy_template = made["node"]
 		enemy_model_loaded = made["loaded"]
+	# JP: 敵機は F-16。自機が別の機種のときは、自機の FCS(その機種の空力・上限で作った迎角の表)を共有しない。F-16 用の FCS を別に作る
+	var enemy_fcs = fcs
+	if aircraft_type != AircraftSpec.DEFAULT_NAME:
+		if _enemy_fcs == null:
+			_enemy_fcs = FCS.new()
+			_enemy_fcs.prepare(Flight.new(ColonyPhysics))
+		enemy_fcs = _enemy_fcs
 	for sector in ColonyPhysics.LAND_SECTORS:
 		var angle := float(sector) * ColonyPhysics.SECTOR_DEGREES
 		var e = Enemy.new()
-		e.setup(ColonyPhysics, fcs, shell.terrain, props.colliders, angle, 0.0, _ground_max(angle))
+		e.setup(ColonyPhysics, enemy_fcs, shell.terrain, props.colliders, angle, 0.0, _ground_max(angle))
 		var node := _enemy_template.duplicate() as Node3D
 		_enemies_root.add_child(node)
 		e.visual = node
