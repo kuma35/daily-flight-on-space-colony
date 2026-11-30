@@ -271,6 +271,7 @@ var third_person := false             # 追尾視点(三人称)か。保存し�
 var _own_visual: Node3D               # 自機の外観(追尾視点のときだけ見える)
 var _own_rig                          # AircraftRig(舵面を動かす。モデルに rig.json が無ければ null)
 var _own_gear_bottom := INF           # 外観の脚の最も低い点の高さ(外観の中心から。INF = 脚なし)
+var _own_airbrake = null              # 外観のメッシュから切り出したエアブレーキ(AircraftAirbrake。あれば、下の _own_brakes(コードの板)は使わない)
 var _own_brakes: Array = []           # スピードブレーキの板(左右 2 枚の蝶番ノード。外観の部品が無いので、コードで足す)
 var _own_gear: Array = []             # 脚を出したときだけ見えるノード(自作のジェット機は「Gear」、モデルは rig.json の gear)。表示を切り替えるだけ
 ## いま乗っている機種(`AircraftSpec` の id)。メニューの機体のトグルが読む。
@@ -709,7 +710,7 @@ func _physics_process(delta: float) -> void:
 	stick_roll = clampf(UiState.shape_stick(InputActions.joy_axis(&"joy_left", &"joy_right")) + _key_roll, -1.0, 1.0)
 	pedal = clampf(UiState.shape_stick(InputActions.joy_axis(&"joy_yaw_left", &"joy_yaw_right")) + _key_pedal, -1.0, 1.0)
 	_update_throttle(delta)
-	flight.airbrake = InputActions.pressed(&"airbrake")      # 押している間だけ ON(メニュー中は OFF)
+	flight.airbrake = InputActions.pressed(&"airbrake") and flight.AIRBRAKE_CD > 0.0      # 押している間だけ ON(メニュー中は OFF)。エアブレーキの無い機種(零戦。諸元の airbrake_cd = 0)は、常に OFF
 	flight.brake = 1.0 if InputActions.pressed(&"wheel_brake") else 0.0     # ホイールブレーキ(B。押している間)
 	if _autoland != null:
 		_step_autoland(delta)
@@ -860,6 +861,7 @@ func _refresh_own_visual() -> void:
 	_own_rig = null
 	_own_gear = []
 	_own_brakes = []
+	_own_airbrake = null
 	var length: float = float(AircraftSpec.load_spec(aircraft_type).get("length_m", Visual.TARGET_LENGTH))
 	var made: Dictionary = Visual.create_rigged(name_now, length)
 	_own_visual = made["node"]
@@ -868,7 +870,11 @@ func _refresh_own_visual() -> void:
 	_own_gear_bottom = float(made.get("gear_bottom_y", INF))
 	_own_visual.name = "OwnVisual"
 	_own_visual.visible = third_person
-	_add_airbrake_plates(_own_visual)
+	_own_airbrake = made.get("airbrake")
+	if aircraft_type == AircraftSpec.DEFAULT_NAME and _own_airbrake == null:    # 板の動きは F-16 だけ(F-4EJ は抗力と HUD の表示だけ。零戦はエアブレーキ無し。user 指示 2026-11-30)。モデルに切り出せる板が無いときは、コードで足す板
+		_add_airbrake_plates(_own_visual)
+	elif aircraft_type != AircraftSpec.DEFAULT_NAME:
+		_own_airbrake = null
 	add_child(_own_visual)
 
 
@@ -897,6 +903,9 @@ func _add_airbrake_plates(holder: Node3D) -> void:
 
 
 func _update_airbrake_plates() -> void:
+	if _own_airbrake != null:
+		_own_airbrake.set_open(flight.airbrake_pos)
+		return
 	# 開度・動く速さ・脚を出したときの上限(42°)は、物理の側(`F16Flight.airbrake_pos`)が持つ。外観は、それを角度にするだけ
 	for hinge: Node3D in _own_brakes:
 		hinge.visible = flight.airbrake_pos > 0.01

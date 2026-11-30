@@ -18,6 +18,7 @@ const TARGET_LENGTH := 15.06
 const DEFAULT_MODEL := "user://models/enemy.glb"
 const AircraftModel := preload("res://scripts/aircraft_model.gd")
 const AircraftRig := preload("res://scripts/aircraft_rig.gd")
+const AircraftAirbrake := preload("res://scripts/aircraft_airbrake.gd")
 ## 機体のフォルダを置く場所(リポジトリの外)。検査が、別の場所に差し替える。
 static var models_dir := "user://models"
 ## 自作のジェット機の脚を見分ける高さ(m。機体の座標)。上端がこれより下の部品は脚(インテークの上端は -0.48、主脚の支柱の上端は -0.75)。
@@ -64,7 +65,10 @@ static func create_rigged(name: String, length := TARGET_LENGTH) -> Dictionary:
 	var gear: Array[Node3D] = []
 	if rig != null:
 		gear = rig.gear_nodes
-	return {"node": holder, "loaded": true, "rig": rig, "gear": gear, "gear_bottom_y": gear_bottom_y(holder, gear)}
+	var airbrake = null                        # 外観のメッシュから切り出したエアブレーキの板(rig.json の airbrake。無ければ null = コードで足す板)
+	if typeof(rig_data.get("airbrake", null)) == TYPE_DICTIONARY:
+		airbrake = AircraftAirbrake.attach(holder, rig_data["airbrake"])
+	return {"node": holder, "loaded": true, "rig": rig, "gear": gear, "gear_bottom_y": gear_bottom_y(holder, gear), "airbrake": airbrake}
 
 
 ## 自作のジェット機(脚つき)。脚の部品は「Gear」の 1 つのノードにまとめ、最初は隠す(脚を出したときに見せる)。
