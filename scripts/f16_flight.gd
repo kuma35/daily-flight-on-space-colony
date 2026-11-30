@@ -75,6 +75,10 @@ var START_TRIM_DH := -2.03
 var START_THRUST := 8960.0
 ## 失速速度の目安に使う最大揚力係数(HUD・ILS。f16_scene.gd の `stall_speed`)。
 var STALL_CL_MAX := 1.6
+## 接地の沈下速度の上限(m/s)と、メニューで緩めたときの上限。機種ごと(諸元の `hard_landing_sink`・`hard_landing_sink_relaxed`)。既定は F-16(`f16_gear.gd`)。
+## 空母に着艦する海軍機は、大きな値を持つ(設計沈下率が大きい。2026-11-30 user 指摘)。`hard_landing_sink` 変数が、いまの上限(`_init` で、緩めない値)。
+var HARD_LANDING_SINK := Gear.HARD_LANDING_SINK
+var HARD_LANDING_SINK_RELAXED := Gear.HARD_LANDING_SINK_RELAXED
 var WING_AREA := Aero.WING_AREA
 var WING_SPAN := Aero.WING_SPAN
 var MEAN_CHORD := Aero.MEAN_CHORD
@@ -149,6 +153,7 @@ func _init(physics_node: Node = null, spec: Dictionary = {}) -> void:
 	else:
 		aero = Aero.new()
 	apply_spec(spec)
+	hard_landing_sink = HARD_LANDING_SINK
 
 
 ## 機種の諸元(`AircraftSpec.load_spec`)を反映する。キーは、変数名の小文字(`mass`・`wing_area` など)。
