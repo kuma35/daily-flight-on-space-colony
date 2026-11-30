@@ -32,7 +32,7 @@
 (prerelease)を作った(旧 `preview-20261129` も残してある)。push 前の
 個人情報の確認を、CLAUDE.md に記録。下の 11-29 の内容は、そのまま有効。
 
-**次回やること(user の予約 2026-11-30)**: GitHub の Release(preview)の
+**済み(2026-11-30。preview-20261130 の本文を README に合わせた。旧 20261129 は直さない=user 決定)**: GitHub の Release(preview)の
 本文の「動作確認」の文言が、README.md の動作確認の表・注記とずれている。
 README に合わせて Release の本文を直す(`gh release edit preview-20261130
 -F <本文>`。旧 `preview-20261129` も同様か user に確認)。直したら、

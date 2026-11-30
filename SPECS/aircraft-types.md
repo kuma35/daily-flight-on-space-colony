@@ -47,3 +47,29 @@ user 指示(2026-11-30): F-16 のほかに、日本で採用された機体を�
   トリム(`f16_scene.gd` の `START_*`)・自動着陸の諸元化。
 - 式型の空力(`aero_simple.gd`)、プロペラ推力、尾輪式、FCS の型の選択。
 - `ui.cfg` に最後に乗った機種を保存するか。
+
+## 段階 1: F-4EJ の調査(2026-11-30)
+
+**空力データ**(一次資料の探索。F-16 の TP-1538 のような機体全体の数表は、見つからない):
+
+- Heffley & Jewell, "Aircraft Handling Qualities Data", NASA CR-2144
+  (1972。NTRS 19730003312): **F-4C** の質量・慣性・次元つきの微係数・
+  操舵の特性を、10 の飛行条件(進入を含む)で載せる。機体の数表
+  ではなく、線形の微係数。本文は未読(次の作業)。
+- NASA TN D-7721(Coe・Newsom, 1974): F-4 の模型の、高迎角の
+  ヨー微係数(風洞)。
+- AEDC-TR-74-75: F-4C の外部搭載物の影響(縦の安定)。
+- → 方針: 式型の空力(`aero_simple.gd`)を、CR-2144 の微係数と
+  公表の諸元・性能(失速速度・最大速度)で合わせる。根拠の強さは
+  「試験報告の線形微係数 + 推定」。
+
+**外観モデル**(F-4EJ の塗装・仕様のものは、無料・再配布可で見つからない。
+TurboSquid の F-4EJ 改は有償・編集用途のみ):
+
+- "F4" by manilov.ap: CC BY 4.0、40.5k 三角形、2017、汎用(米軍系)。
+  https://sketchfab.com/3d-models/f7d8189af9fb40db9b4968830aabe29e
+- "McDonnell Douglas F-4 Phantom II" by andertan: CC BY 4.0、62.7k
+  三角形、2024、汎用(米軍系)。
+  https://sketchfab.com/3d-models/mcdonnell-douglas-f-4-phantom-ii-1ea38a66a59048529d27b24a570c5e07
+- どちらも、形式(glTF か)・動翼の部品の分かれ方・テクスチャは、
+  ページに書かれていない(ダウンロードして確かめる)。
