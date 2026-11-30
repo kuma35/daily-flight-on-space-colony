@@ -25,7 +25,72 @@
    折り返さなくてよい(その前後で折り返す)。新しく書く・直す部分
    から守る(既存の行を一括で折り返し直さない)。
 
-## 最新の引き継ぎ(2026-11-30 夜)
+## 最新の引き継ぎ(2026-12-01)
+
+**状態**: `flight-in-colony`。push 済みは `8603c8c` まで(Release
+`preview-20261130b`)。**未 push のコミットが 2 つ**: `5c7f6c1`(零戦の
+調査の記録)・`96fcdc7`(F-16 のエアブレーキ。user 確認 OK でクローズ)。
+push の前に、CLAUDE.md の「push 前の個人情報の確認」をやる。
+
+**この日にやったこと**
+- F-16 のエアブレーキ: 外観モデルのメッシュから板を切り出し、閉じて
+  いる間は元の絵のまま、開くと中身の詰まった楔として蝶番のまわりに
+  回す(`scripts/aircraft_airbrake.gd`・`SPECS/aircraft-visual.md`)。
+  データは、モデルの `rig.json` の `airbrake`(リポジトリの外)。
+- F-4EJ・零戦: エアブレーキの板の動きは F-16 だけ。F-4EJ は抗力と
+  HUD の表示だけ、零戦はエアブレーキ無し。
+- 零戦(段階 2)を実装(**未コミット**): プロペラ推力・反トルク・
+  直結の操縦(自動トリム・荷重の戻し)・尾輪式の脚・外観(manilov.ap の
+  A6m3、CC BY)。`SPECS/aircraft-types.md` の段階 2。
+- F-4EJ の脚の寸法を、FlightGear の F-4(YASim。GPL)の寸法で見直し
+  (**未コミット**。`data/aircraft/f4ej.json`)。
+- F-16 の空力表(`data/f16_aero/tp1538_table3.json`)を、FlightGear の
+  F-16(JSBSim)の表と独立に読み合わせ、食い違った 367 セルを PDF の
+  画像で確認して直した(**未コミット**。333 セル変更。食い違いは 34
+  セルだけ。`AIRCRAFT.md` の末尾・`tools/aero_extract/`)。
+
+**未コミットの変更(実機確認待ち。確認が済んだ分から、分けてコミット)**
+1. 零戦: `data/aircraft/{a6m.json,models/a6m.json,rigs/a6m.json}`・
+   `f16_fcs.gd` の direct モード・`f16_flight.gd` のプロペラ・
+   `f16_gear.gd` の尾輪の操向・`aircraft_flight_check` ほか。
+2. F-4EJ の脚の見直し(`f4ej.json`)・`f16_scene.gd` の出発の高度
+   (`flight.WHEEL_Z`)・検査の分け方(`f16_ground_check`)。
+3. F-16 の空力表の修正 + `tools/aero_extract/{crosscheck_jsbsim,
+   jsbsim_tables,review_sheet}.py` + `f16_fcs_check` の閾値(1.3°)。
+4. 文書: `AIRCRAFT.md`・`CREDITS.md`・`README.md`・
+   `SPECS/aircraft-types.md`・`pending-checks.md`(零戦・F-4EJ の項目)。
+   コミットは、1・2・3 の順に分ける(4 は、それぞれに添える)。
+user は「まだ確認中」(2026-12-01)。結果(OK・症状)を聞いてから。
+
+**リポジトリの外のデータ**(消さない。`aircraft-sources/README.txt`)
+- `~/work/daily-flight-on-space-colony-data/aircraft-sources/`: ダウン
+  ロードした元の zip(外観 4・FlightGear の飛行モデル 4)。
+- `user://models/{k_f16,f4ej,a6m}/`: 取り込み済みの外観。k_f16 の
+  `rig.json` に `airbrake` を足した(元の内容は一時フォルダにあったが、
+  消えているかもしれない。配布の `model-k_f16.zip` は、作り直すときに
+  この `rig.json` を含む)。
+- `user://model_sources/{f4ej,a6m}/`: 取り込み用の元の zip。
+
+**次の作業**
+1. 零戦・F-4EJ・F-16 の空力表の確認結果を聞き、分けてコミット → push
+   (個人情報の確認)→ 配布の zip を作り直して Release(F-16 の板・F-4EJ・
+   零戦の外観(`model-a6m.zip`)が入る。`pack_release_data.py` は、
+   `data/aircraft/models/*.json` の外観を、ライセンスが OK なら自動で
+   詰める)。README の zip の大きさ・Release の本文(動作確認の文言は
+   README と同じ)を更新。
+2. 追加の機体の続き: SPAD XIII(段階 3)・UH-1J(段階 4。ヘリは別の力学)。
+   外観は user がダウンロード(候補の調査から)。
+3. F-16 の空力表: 比べられなかった CY・Cl の δa/δr の表(約 1,500
+   セル)の標本照合(必要なら)。
+4. 既知の制限(`SPECS/aircraft-types.md`): F-4EJ のスピンワード(09)は
+   離陸不可・自動着陸は F-16 のみ・「最終進入から」の出発は F-16 の値・
+   零戦は主脚の無い外観(尾輪だけ出し入れ)・プロペラは円盤で回らない。
+
+---
+
+**(これより後ろは過去の引き継ぎ。特に必要なときだけ読む)**
+
+## 引き継ぎ(2026-11-30 夜。当時の最新)
 
 **状態**: `flight-in-colony`。**追加の機体の段階 0・1(F-4EJ)を実装し、user の実機確認 OK**
 (`SPECS/aircraft-types.md`・`pending-checks.md` の 2026-11-30)。機種の諸元は
