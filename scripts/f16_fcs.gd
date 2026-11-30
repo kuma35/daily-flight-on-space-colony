@@ -170,7 +170,7 @@ func _interp(table: PackedFloat64Array, alpha: float) -> float:
 ## 迎角 alpha(度)での荷重倍数(釣り合いの水平尾翼角のとき)。
 func load_at(f, alpha: float, qbar: float, mach: float) -> float:
 	var thrust_z: float = f.thrust * sin(deg_to_rad(alpha))
-	return (_interp_cfg(_cn_table, _cn_table_flap, alpha, f) * f.lift_scale(mach) * qbar * Aero.WING_AREA + thrust_z) / (f.MASS * G0)
+	return (_interp_cfg(_cn_table, _cn_table_flap, alpha, f) * f.lift_scale(mach) * qbar * f.WING_AREA + thrust_z) / (f.MASS * G0)
 
 
 ## クリーンの表と着陸形態の表を、後縁フラップの下げ角の割合で補間した値。

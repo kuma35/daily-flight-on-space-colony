@@ -17,6 +17,9 @@ const VEHICLE_INDOOR := 0
 const VEHICLE_ROBOT := 1
 const VEHICLE_VEHICLE := 2
 const VEHICLE_F16 := 3
+## 追加の機種(`AircraftSpec.EXTRA` の順)は、VEHICLE_EXTRA0 から。F-16 の右に並ぶ(Alt+5〜)。
+const VEHICLE_EXTRA0 := 4
+const AircraftSpec = preload("res://scripts/aircraft_spec.gd")
 
 @onready var hamburger: Button = $HamburgerButton
 @onready var panel: PanelContainer = $Panel
@@ -26,6 +29,7 @@ const VEHICLE_F16 := 3
 @onready var edit_button: Button = $EditButton
 @onready var aircraft_jump_button: Button = $Panel/Margin/Items/AircraftJumpButton
 @onready var edit_jump_button: Button = $Panel/Margin/Items/EditJumpButton
+var _extra_enabled: Array[bool] = []          # 追加の機種ごとの、データが揃っているか(起動時に決める)
 @onready var vehicle_toggles: Array[Button] = [
 	$AircraftPanel/Margin/Items/Selector/IndoorToggle, $AircraftPanel/Margin/Items/Selector/RobotToggle,
 	$AircraftPanel/Margin/Items/Selector/VehicleToggle, $AircraftPanel/Margin/Items/Selector/F16Toggle]
@@ -98,6 +102,7 @@ func _ready() -> void:
 	aircraft_jump_button.pressed.connect(func() -> void: _show_panel(PANEL_AIRCRAFT))
 	edit_jump_button.pressed.connect(func() -> void: _show_panel(PANEL_EDIT))
 	gravity_option.item_selected.connect(func(i: int) -> void: GravityState.set_mode(i as GravityState.GravityMode))
+	_build_extra_toggles()
 	for i in vehicle_toggles.size():
 		vehicle_toggles[i].pressed.connect(_on_vehicle_toggle.bind(i))
 	reset_button.pressed.connect(_on_reset)
@@ -168,10 +173,42 @@ func _unhandled_input(event: InputEvent) -> void:
 ## 機体選択のキー(Alt+1〜4。`InputActions.ALT_BINDINGS`)なら、機体の番号(VEHICLE_*)。違えば -1。
 func _select_action_index(event: InputEvent) -> int:
 	var names := [&"select_indoor", &"select_robot", &"select_vehicle", &"select_f16"]
+	for id in AircraftSpec.extra_ids():
+		names.append(StringName("select_" + id))
 	for i in names.size():
 		if event.is_action_pressed(names[i]):
-			return i
+			return i if _vehicle_enabled(i) else -1               # データが揃っていない機種のキーは、無効
 	return -1
+
+
+## 追加の機種のトグルを、F-16 の右に足す(起動時に 1 度)。飛行データと外観が揃っていない機種は、薄くして(disabled)、押せない。
+func _build_extra_toggles() -> void:
+	var selector := vehicle_toggles[VEHICLE_F16].get_parent()
+	var ids := AircraftSpec.extra_ids()
+	_extra_enabled.clear()
+	for i in ids.size():
+		var ok := AircraftSpec.is_available_at_startup(ids[i])
+		_extra_enabled.append(ok)
+		var b := Button.new()
+		b.toggle_mode = true
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.text = "%s (Alt+%d)" % [AircraftSpec.label(ids[i]), VEHICLE_EXTRA0 + i + 1]
+		b.disabled = not ok
+		if not ok:
+			b.tooltip_text = "飛行データか外観モデルが無いので、選べない"
+		selector.add_child(b)
+		vehicle_toggles.append(b)
+
+
+## 機体 index が選べるか(追加の機種は、データが揃っているとき。それ以外は常に)。
+func _vehicle_enabled(index: int) -> bool:
+	var k := index - VEHICLE_EXTRA0
+	return k < 0 or (k < _extra_enabled.size() and _extra_enabled[k])
+
+
+## 飛行の場面の機体(F-16 か、追加の機種)か。
+func _is_flight(index: int) -> bool:
+	return index == VEHICLE_F16 or index >= VEHICLE_EXTRA0
 
 
 ## 機体選択のキー(2026-11-28)。✈ の枠が開いていれば、トグルを押したのと同じ(開いたまま・場面が変わるときは移った先で開き直す)。
@@ -274,7 +311,8 @@ func _current_vehicle() -> int:
 	if scene == null:
 		return VEHICLE_INDOOR
 	if scene.has_method("toggle_third_person"):
-		return VEHICLE_F16
+		var k := AircraftSpec.extra_ids().find(String(scene.get("aircraft_type")))
+		return VEHICLE_F16 if k < 0 else VEHICLE_EXTRA0 + k
 	if scene.has_method("toggle_hide_select"):
 		return VEHICLE_VEHICLE if bool(scene.get("riding")) else VEHICLE_ROBOT
 	return VEHICLE_INDOOR
@@ -290,7 +328,7 @@ func _refresh_aircraft_panel() -> void:
 ## 機体のトグルを押した: いまの機体と違えば、その機体へ切り替える(場面の読み込みが入ることがある)。
 func _on_vehicle_toggle(index: int) -> void:
 	var current := _current_vehicle()
-	if index == current or SceneRouter.busy:
+	if index == current or SceneRouter.busy or not _vehicle_enabled(index):
 		_select_vehicle(current)
 		return
 	# JP: 場面が変わる切り替えは、メニューを閉じ、移った先で ✈ の機体の枠を開き直す(`reopen_aircraft_menu`)。同じ場面の中(ロボット ⇔ ビークル)は、枠を開いたまま
@@ -316,25 +354,31 @@ func _switch_vehicle(from: int, to: int) -> void:
 	if scene == null:
 		return
 	var outdoor := from == VEHICLE_ROBOT or from == VEHICLE_VEHICLE
+	if _is_flight(to):                                    # F-16 か追加の機種: 同じ飛行の場面を、機種を決めて開く
+		var k := to - VEHICLE_EXTRA0
+		var prev_type: String = SceneRouter.aircraft_type
+		SceneRouter.aircraft_type = AircraftSpec.extra_ids()[k] if k >= 0 else AircraftSpec.DEFAULT_NAME
+		if outdoor:
+			scene.board_f16()
+		else:
+			SceneRouter.go_f16()                          # 屋内・飛行の場面から: 飛行の場面の既定の出発(機種を変えるときは、場面を開き直す)
+		if not SceneRouter.busy:
+			SceneRouter.aircraft_type = prev_type         # 場面の移動が始まらなかった: 機種だけ変わらないよう、戻す
+		return
 	match to:
 		VEHICLE_INDOOR:
 			SceneRouter.go_indoor()
-		VEHICLE_F16:
-			if outdoor:
-				scene.board_f16()
-			else:
-				SceneRouter.go_f16()                      # 屋内から: 飛行の場面の既定の出発
 		VEHICLE_ROBOT:
 			if outdoor:
 				scene.request_riding(false)
-			elif from == VEHICLE_F16:
+			elif _is_flight(from):
 				scene.leave_to_outdoor(true)
 			else:
 				SceneRouter.go_outdoor_robot_from_indoor()
 		VEHICLE_VEHICLE:
 			if outdoor:
 				scene.request_riding(true)
-			elif from == VEHICLE_F16:
+			elif _is_flight(from):
 				scene.leave_to_outdoor(false)
 			else:
 				SceneRouter.go_outdoor()
@@ -343,8 +387,9 @@ func _switch_vehicle(from: int, to: int) -> void:
 func _select_vehicle(index: int) -> void:
 	for i in vehicle_toggles.size():
 		vehicle_toggles[i].set_pressed_no_signal(i == index)
-	var f16 := index == VEHICLE_F16
+	var f16 := _is_flight(index)
 	f16_page.visible = f16
+	aircraft_row.visible = index == VEHICLE_F16           # 外観の選択は F-16 用(追加の機種は、機種ごとの外観)
 	var indoor := index == VEHICLE_INDOOR
 	indoor_page.visible = indoor
 	if indoor:

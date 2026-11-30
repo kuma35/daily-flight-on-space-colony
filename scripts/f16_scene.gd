@@ -15,6 +15,7 @@ const Missile = preload("res://scripts/f16_missile.gd")
 const Radar = preload("res://scripts/f16_radar.gd")
 const Enemy = preload("res://scripts/enemy_f16.gd")
 const Visual = preload("res://scripts/aircraft_visual.gd")
+const AircraftSpec = preload("res://scripts/aircraft_spec.gd")
 const AirportScript = preload("res://scripts/airport.gd")
 const Autoland = preload("res://scripts/f16_autoland.gd")
 const ApproachRings = preload("res://scripts/approach_rings.gd")
@@ -271,6 +272,8 @@ var _own_rig                          # AircraftRig(舵面を動かす。モデ�
 var _own_gear_bottom := INF           # 外観の脚の最も低い点の高さ(外観の中心から。INF = 脚なし)
 var _own_brakes: Array = []           # スピードブレーキの板(左右 2 枚の蝶番ノード。外観の部品が無いので、コードで足す)
 var _own_gear: Array = []             # 脚を出したときだけ見えるノード(自作のジェット機は「Gear」、モデルは rig.json の gear)。表示を切り替えるだけ
+## いま乗っている機種(`AircraftSpec` の id)。メニューの機体のトグルが読む。
+var aircraft_type := "f16"
 var _own_visual_name := "\u0001"      # いま作ってある外観のフォルダ名(UiState.aircraft_visual と比べて、変わったら作り直す。最初は必ず作る)
 var enemy_model_path := Visual.DEFAULT_MODEL      # 敵機の外観のファイル(無ければ自作のジェット機)。差し替えるときは、ここか user://models/enemy.glb(AircraftVisual)
 var _enemies: Array = []                           # EnemyF16(対戦モードのとき)
@@ -576,7 +579,8 @@ func reset_to_start() -> void:
 	_al_parked = false
 	_al_msg_time = 0.0
 	_setup_race()
-	flight = Flight.new(ColonyPhysics)
+	aircraft_type = SceneRouter.aircraft_type
+	flight = Flight.new(ColonyPhysics, AircraftSpec.load_spec(aircraft_type))
 	# JP: 迎角の表づくり(約 0.2 s)は最初の 1 回だけ。作り直すと、再開のたびに止まる
 	if fcs == null:
 		fcs = FCS.new()
@@ -840,6 +844,8 @@ func _refresh_own_visual() -> void:
 	if not third_person:
 		return
 	var name_now: String = UiState.aircraft_visual
+	if aircraft_type != AircraftSpec.DEFAULT_NAME:                   # 追加の機種は、その機種の外観(諸元の `visual`)。無ければ自作のジェット機
+		name_now = String(AircraftSpec.load_spec(aircraft_type).get("visual", ""))
 	if name_now == _own_visual_name and _own_visual != null:
 		return
 	_own_visual_name = name_now
@@ -1144,7 +1150,7 @@ func _stall_speed(d: Dictionary, load_g: float) -> float:
 		return 0.0
 	var n := maxf(load_g, float(d["felt_g"]))
 	var cl_max: float = STALL_CL_MAX + flight.FLAP_CL * flight.flap_pos / flight.FLAP_MAX_DEG
-	return sqrt(2.0 * flight.MASS * ColonyPhysics.SURFACE_GRAVITY * n / (rho * flight.Aero.WING_AREA * cl_max))
+	return sqrt(2.0 * flight.MASS * ColonyPhysics.SURFACE_GRAVITY * n / (rho * flight.WING_AREA * cl_max))
 
 
 ## 機首の方位(度、0〜360)。0° = 軸方向(+X)、90° = その右(局所の水平面で、軸方向から上を見て右へ回る向き)。

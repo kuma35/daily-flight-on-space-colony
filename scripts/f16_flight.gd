@@ -15,12 +15,12 @@ const Gear = preload("res://scripts/f16_gear.gd")
 const Collision = preload("res://scripts/colony_collision.gd")
 
 ## 質量・慣性(NASA TP-1538 の Table I。重量 20,500 lb)
-const MASS := 9295.0                 # kg(91,188 N ÷ 9.81)
-const IXX := 12875.0
-const IYY := 75674.0
-const IZZ := 85552.0
-const IXZ := 1331.0
-const ENGINE_H := 216.9              # エンジンの角運動量(機首方向)kg m^2/s
+var MASS := 9295.0                 # kg(91,188 N ÷ 9.81)
+var IXX := 12875.0
+var IYY := 75674.0
+var IZZ := 85552.0
+var IXZ := 1331.0
+var ENGINE_H := 216.9              # エンジンの角運動量(機首方向)kg m^2/s
 
 ## 大気(等温 288.15 K)
 const RHO0 := 1.225
@@ -30,38 +30,42 @@ const SOUND := 340.3
 
 ## 推力(近似)。Block 52 の F100-PW-229(静止アフターバーナーで約 129.7 kN)を目安に、M0.2 付近の値として。
 ## 報告書の Table VI は、エンジン名の記載がなく文字認識も崩れているため使っていない(`AIRCRAFT.md`)。
-const THRUST_MAX := 117000.0
-const THRUST_MIL_RATIO := 0.59       # 報告書の表の比(軍用/最大)から
-const THRUST_IDLE_RATIO := 0.04
-const THRUST_LAG := 1.0              # s
-const MIL_THROTTLE := 0.77           # スロットルのこの位置が軍用推力
+var THRUST_MAX := 117000.0
+var THRUST_MIL_RATIO := 0.59       # 報告書の表の比(軍用/最大)から
+var THRUST_IDLE_RATIO := 0.04
+var THRUST_LAG := 1.0              # s
+var MIL_THROTTLE := 0.77           # スロットルのこの位置が軍用推力
 
 ## 舵面の限界(Table I)と、操縦入力の向き(F16Aero の符号の確認から: 機首上げ = δh 負、右ロール = δa 負、右ヨー = δr 負)
-const DH_MAX := 25.0
-const DA_MAX := 21.5
-const DR_MAX := 30.0
+var DH_MAX := 25.0
+var DA_MAX := 21.5
+var DR_MAX := 30.0
 ## 接地中の方向舵の効き(割合)。ペダルは前輪の操向に使うので、方向舵は弱める(全舵の方向舵で横すべりが付くと、翼が傾く。user の報告 2026-11-26)。
 const RUDDER_GROUND_GAIN := 0.25
 ## エアブレーキが ON のときに足す抗力係数(基準面積 WING_AREA あたり)。開度は固定。大雑把な値で、150 m/s のとき約 0.75 G の減速。
-const AIRBRAKE_CD := 0.25
+var AIRBRAKE_CD := 0.25
 ## エアブレーキの開閉: 全閉 ⇔ 全開で AIRBRAKE_TIME 秒(2026-11-28 user 指示。実機は数秒かかる)。抗力は、開度(0〜1。1 = 全開 60°)に比例させる。
 ## 脚を出している間は、下の板が地面に触れないよう、42° までしか開かない(開度の上限 = 42 / 60)。
 const AIRBRAKE_TIME := 3.0
 const AIRBRAKE_GEAR_LIMIT := 0.7
 ## 脚(主脚・前脚・扉)を出したときに足す抗力係数(基準面積 WING_AREA あたり)。出典なしの近似(AIRCRAFT.md「脚・フラップの近似」。戦闘機の脚の抗力 ΔCD ≈ 0.015〜0.025 の中ほど)。
-const GEAR_CD := 0.02
+var GEAR_CD := 0.02
 ## 脚の制限速度(m/s。約 300 kt)。超えて脚を出していると、HUD が警告する(壊れはしない。最初は警告だけ)。
-const GEAR_LIMIT_MPS := 154.0
+var GEAR_LIMIT_MPS := 154.0
 ## 後縁フラップ(フラッペロン)の下げ角(度)の最大と、その速度の範囲(実機は、脚を出すか ALT FLAPS で、約 240 kt 以下で最大、約 370 kt で 0 まで引き込む。真速度と同じとみなす近似)。
-const FLAP_MAX_DEG := 20.0
+var FLAP_MAX_DEG := 20.0
 ## 後縁フラップの動く速さ(度/s)。即時に切り替えると、揚力 +0.35 が 1 ステップで入り、制御則の水平飛行が約 +0.8 G 跳ねる(critic の実測)。20° で約 2.5 s。
-const FLAP_RATE_DPS := 8.0
-const FLAP_FULL_BELOW_MPS := 123.0
-const FLAP_ZERO_ABOVE_MPS := 190.0
+var FLAP_RATE_DPS := 8.0
+var FLAP_FULL_BELOW_MPS := 123.0
+var FLAP_ZERO_ABOVE_MPS := 190.0
 ## フラップ最大(20°)のときに足す係数。出典なしの近似(揚力 +0.35・抗力 +0.03・頭下げのピッチングモーメント −0.05)。下げ角に比例。
-const FLAP_CL := 0.35
-const FLAP_CD := 0.03
-const FLAP_CM := -0.05
+var FLAP_CL := 0.35
+var FLAP_CD := 0.03
+var FLAP_CM := -0.05
+## 基準寸法(機種ごと。既定は F-16 = `F16Aero` の値)。力は WING_AREA、ロール・ヨーのモーメントは WING_SPAN、ピッチは MEAN_CHORD で無次元化する。
+var WING_AREA := Aero.WING_AREA
+var WING_SPAN := Aero.WING_SPAN
+var MEAN_CHORD := Aero.MEAN_CHORD
 
 var physics: Node                    # ColonyPhysics(Autoload)
 var aero                             # F16Aero
@@ -120,9 +124,24 @@ var thrust_enabled := true
 var thrust_hold := false
 
 
-func _init(physics_node: Node = null) -> void:
+func _init(physics_node: Node = null, spec: Dictionary = {}) -> void:
 	physics = physics_node
 	aero = Aero.new()
+	apply_spec(spec)
+
+
+## 機種の諸元(`AircraftSpec.load_spec`)を反映する。キーは、変数名の小文字(`mass`・`wing_area` など)。
+## 知らないキー(`name`・`length_m` など、他の層が使うもの)は無視する。空なら F-16 の既定のまま。
+func apply_spec(spec: Dictionary) -> void:
+	if spec.is_empty():
+		return
+	var names := {}
+	for p in get_property_list():
+		names[String(p["name"])] = true
+	for key in spec:
+		var up := String(key).to_upper()
+		if names.has(up) and typeof(get(up)) == TYPE_FLOAT and (typeof(spec[key]) == TYPE_FLOAT or typeof(spec[key]) == TYPE_INT):
+			set(up, float(spec[key]))
 
 
 # --- 座標の変換 ----------------------------------------------------------------
@@ -240,8 +259,8 @@ func evaluate(p: Vector3, v: Vector3, b: Basis, w: Vector3) -> Dictionary:
 			cx += d_cl * sa - d_cd * ca
 			cz += -d_cl * ca - d_cd * sa
 			cm += FLAP_CM * flap_frac
-		f = Vector3(cx, cy, cz) * (qbar * Aero.WING_AREA)
-		m = Vector3(cl * Aero.WING_SPAN, cm * Aero.MEAN_CHORD, cn * Aero.WING_SPAN) * (qbar * Aero.WING_AREA)
+		f = Vector3(cx, cy, cz) * (qbar * WING_AREA)
+		m = Vector3(cl * WING_SPAN, cm * MEAN_CHORD, cn * WING_SPAN) * (qbar * WING_AREA)
 	if thrust_enabled:
 		f.x += thrust
 	return {"force": f, "moment": m, "alpha": alpha, "beta": beta, "speed": speed, "qbar": qbar, "mach": mach, "rho": rho}

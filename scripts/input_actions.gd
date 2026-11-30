@@ -104,12 +104,17 @@ const BINDINGS := {
 }
 
 ## 機体の選択(Alt + 数字。物理キー。2026-11-28 ユーザー指示)。メニュー(✈)が閉じていれば、メニューを開かず即座に切り替える。開いていれば、トグルを押したのと同じ。
-## 1 = 室内、2 = ロボット(室外)、3 = ビークル、4 = F-16(`menu_ui.gd` の VEHICLE_*)。
+## 1 = 室内、2 = ロボット(室外)、3 = ビークル、4 = F-16、5〜 = 追加の機種(F-4EJ・零戦・SPAD XIII・UH-1J。`menu_ui.gd` の VEHICLE_*。データが揃った機種だけ有効)。
 const ALT_BINDINGS := {
 	&"select_indoor": KEY_1,
 	&"select_robot": KEY_2,
 	&"select_vehicle": KEY_3,
 	&"select_f16": KEY_4,
+	# 追加の機種(`AircraftSpec.EXTRA` の順。データが揃っていなければ、メニューが無視する)
+	&"select_f4ej": KEY_5,
+	&"select_a6m": KEY_6,
+	&"select_spad13": KEY_7,
+	&"select_uh1j": KEY_8,
 }
 
 ## アクション名 -> 追加で割り当てるマウスのボタン(BINDINGS のキーに足す)。
