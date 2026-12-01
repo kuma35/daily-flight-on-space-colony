@@ -61,7 +61,11 @@ This work is based on "F4" (https://sketchfab.com/3d-models/f4-f7d8189af9fb40db9
 
 This work is based on "A6m3" (https://sketchfab.com/3d-models/a6m3-5db42f9a1fda4c5492561b61f87a9058) by manilov.ap (https://sketchfab.com/manilov.ap) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
 
-追加の機体の諸元(寸法・質量・慣性・脚の位置など)は、公表値のほか、FlightGear の A6M2 と McDonnell-F-4-Phantom(どちらも GPL v2 以降。作者: Tatsuhiro Nishioka、BARANGER Emmanuel ほか)の飛行モデルから、物理量(寸法・慣性・脚の位置・ばね・推力など)を、単位を換算して使いました(3D モデル・空力の数表・コードは使っていません)。
+追加の機体(SPAD XIII。任意。無ければ、その機体は選べません)の外観モデル:
+
+This work is based on "SPAD S.XIII C.1" (https://sketchfab.com/3d-models/spad-sxiii-c1-cf42c16ff70c4e1c9a086368a5f3d6d7) by mgg8 (https://sketchfab.com/mgg8) licensed under CC0-1.0 (https://creativecommons.org/publicdomain/zero/1.0/). (Credit is not mandatory; given here anyway.)
+
+追加の機体の諸元(寸法・質量・慣性・脚の位置など)は、公表値のほか、FlightGear の A6M2(GPL v2 以降。作者: Tatsuhiro Nishioka)と McDonnell-F-4-Phantom(GPL v2。作者: BARANGER Emmanuel ほか)の飛行モデルから、物理量(寸法・慣性・脚の位置・ばね・推力など)を、単位を換算して使いました。SPAD VII(GPL v2。作者: Emmanuel BARANGER)は、寸法の目安として参照しただけです(3D モデル・空力の数表・コードは使っていません)。
 
 ## 空力データ
 

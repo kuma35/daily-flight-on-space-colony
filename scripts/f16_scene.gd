@@ -25,6 +25,7 @@ const START_ALTITUDE := 200.0
 ## 脚を出して静止したときの、重心の接地面からの高さ(m)。F-16 の値: 脚の高さ 1.9 m − 静的な沈み 約 0.16 m(`f16_gear.gd`)。機種ごとは `flight.WHEEL_Z - 0.16`(`_ground_start`)。
 const GROUND_REST_ALTITUDE := 1.74
 const START_SPEED := 150.0
+const CHASE_GROUND_MARGIN := 0.3        # 追尾のカメラが、地面の上に保つ高さ(m)
 const START_ALPHA := 2.19            # 度
 const START_TRIM_DH := -2.03         # 度
 const START_THRUST := 8960.0         # N
@@ -272,6 +273,8 @@ var _own_visual: Node3D               # 自機の外観(追尾視点のときだ
 var _own_rig                          # AircraftRig(舵面を動かす。モデルに rig.json が無ければ null)
 var _own_prop_blades: Node3D = null      # プロペラの羽根(スロットル 0 のとき)
 var _own_prop_disc: Node3D = null        # 外観の半透明の円盤(スロットルが 0 でないとき)
+var _own_ground_level := false          # 地上では、外観を水平に見せる(諸元の `ground_visual_level`。外観の車輪と橇が水平な姿勢で作られている尾輪式の機体。物理の姿勢は 3 点姿勢のまま)
+var _ground_level_blend := 0.0
 var _own_visual_offset := Vector3.ZERO   # 外観の中心を、重心からずらす量(外観の局所。諸元の `visual_offset`)
 var _own_gear_bottom := INF           # 外観の脚の最も低い点の高さ(外観の中心から。INF = 脚なし)
 var _own_airbrake = null              # 外観のメッシュから切り出したエアブレーキ(AircraftAirbrake。あれば、下の _own_brakes(コードの板)は使わない)
@@ -400,7 +403,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"toggle_hud"):
 		hud_layer.visible = not hud_layer.visible
 	elif event.is_action_pressed(&"gear_toggle"):
-		if not (flight.gear_down and flight.wow):           # 接地中は、脚を上げられない(実機の WOW スイッチ。上げると、腹が地面に触れて墜落する)
+		if not flight.gear_fixed and not (flight.gear_down and flight.wow):           # 接地中は、脚を上げられない(実機の WOW スイッチ。上げると、腹が地面に触れて墜落する)
 			flight.gear_down = not flight.gear_down         # 脚の上げ下げ(即時。アニメーションは無い)。外観・抗力・フラップが変わる
 	elif event.is_action_pressed(&"ils_select"):
 		if _autoland == null:                              # 自動着陸の間は、進入の選択を変えない(針と食い違うため)
@@ -626,7 +629,7 @@ func reset_to_start() -> void:
 	flight.vel = fwd * start["speed"]
 	flight.basis = Basis(right, deg_to_rad(flight.ground_pitch_deg if on_ground else flight.START_ALPHA)) * Basis(right, up, -fwd)
 	flight.thrust = 0.0 if on_ground else flight.START_THRUST
-	flight.gear_down = on_ground                                  # 滑走路からの出発は、脚を出して、静止
+	flight.gear_down = on_ground or flight.gear_fixed             # 滑走路からの出発は、脚を出して、静止(固定脚は、いつも出ている)
 	flight.colliders = props.colliders       # 建物の判定のデータは、ColonyProps が作ったものをそのまま使う
 	flight.terrain = shell.terrain           # 地形の高さの表(無ければ null = 平らな床)。ColonyShell が読み込んだものをそのまま使う
 	flight.pitch_trim_dh = 0.0 if on_ground else flight.START_TRIM_DH
@@ -873,6 +876,8 @@ func _refresh_own_visual() -> void:
 	_own_gear_bottom = float(made.get("gear_bottom_y", INF))
 	_own_visual_offset = Vector3.ZERO
 	var spec_v: Dictionary = AircraftSpec.load_spec(aircraft_type)
+	_own_ground_level = spec_v.get("ground_visual_level", false) == true and flight.ground_pitch_deg > 0.0
+	_ground_level_blend = 1.0 if flight.wow else 0.0                    # 地上で始めて V を押したとき、水平から機首上げへ回って見えないように
 	if spec_v.has("visual_offset"):                          # 外観の中心が重心とずれる機種: 外観を、その分だけ動かす(脚の底をそろえる移動はしない)。外観に無い主脚は、車輪の位置に足す
 		var vo: Array = spec_v["visual_offset"]
 		_own_visual_offset = Vector3(0.0, -float(vo[1]), -float(vo[0]))
@@ -891,7 +896,7 @@ func _refresh_own_visual() -> void:
 		var pr: Dictionary = spec_v["prop"]
 		var vo2: Array = spec_v["visual_offset"]
 		var hub: Array = pr["hub"]
-		var made_p: Dictionary = Visual.add_prop_blades(_own_visual, Vector2(float(hub[0]), float(hub[1])), float(pr["diameter_m"]), int(pr["blades"]), Vector2(float(vo2[0]), float(vo2[1])))
+		var made_p: Dictionary = Visual.add_prop_blades(_own_visual, Vector2(float(hub[0]), float(hub[1])), float(pr["diameter_m"]), int(pr["blades"]), Vector2(float(vo2[0]), float(vo2[1])), float(pr.get("angle_deg", 0.0)), _prop_color(pr))
 		_own_prop_blades = made_p["blades"]
 		_own_prop_disc = made_p["disc"]
 	_own_visual.name = "OwnVisual"
@@ -902,6 +907,14 @@ func _refresh_own_visual() -> void:
 	elif aircraft_type != AircraftSpec.DEFAULT_NAME:
 		_own_airbrake = null
 	add_child(_own_visual)
+
+
+## 諸元の `prop` の `color`([r, g, b])。無ければ、機体と同じ色(`Color(-1, 0, 0)` = 指定なし)。
+func _prop_color(pr: Dictionary) -> Color:
+	var c = pr.get("color", null)
+	if typeof(c) == TYPE_ARRAY and c.size() == 3:
+		return Color(float(c[0]), float(c[1]), float(c[2]))
+	return Color(-1.0, 0.0, 0.0)
 
 
 ## スピードブレーキの外観: ノズルの左右に 1 組ずつ、上下 2 枚(計 4 枚)の「ワニ口」。前縁が蝶番で、後縁が上下に開く(F-16 の実機。user の説明)。
@@ -1125,12 +1138,24 @@ func _update_view() -> void:
 	if third_person:
 		# JP: 追尾: 見回しの向きに合わせて、機体のまわりを回る(機体の局所で、後ろ = +z、上 = +y)。HUD は機体の向きの前方が画面中央の約束なので、見回さない間は合う
 		var cam_basis := Basis(q) * look
-		camera.global_transform = Transform3D(cam_basis, pos + cam_basis * Vector3(0.0, CHASE_UP, CHASE_BACK) * chase_zoom)
+		var cam_pos: Vector3 = pos + cam_basis * Vector3(0.0, CHASE_UP, CHASE_BACK) * chase_zoom
+		# JP: 追尾のカメラは、地面(舗装・芝の重ね高さを含む)より下へ潜らない。潜りそうなら、その場の上向きへ持ち上げる(見回しの向きは、そのまま)
+		var cam_h: float = flight.Gear.height_above_surface_at(flight, cam_pos)
+		if cam_h < CHASE_GROUND_MARGIN:
+			cam_pos += ColonyPhysics.up_at(cam_pos) * (CHASE_GROUND_MARGIN - cam_h)
+		camera.global_transform = Transform3D(cam_basis, cam_pos)
 		# 脚を出しているときは、外観の脚の底が、実際に接地した車輪の位置(重心の WHEEL_Z − 沈み の下)に来るよう、外観を上下に動かす(外観の中心 = 重心でなく、脚を含めた形の中心。沈み込んで見えるのを防ぐ)
 		var gear_shift := 0.0
 		if flight.gear_down and _own_gear_bottom < 1.0e8:
 			gear_shift = -(flight.WHEEL_Z - flight.wheel_depth) - _own_gear_bottom
-		_own_visual.transform = Transform3D(Basis(q), pos + Basis(q) * (Vector3(0.0, gear_shift, 0.0) + _own_visual_offset))
+		var vis_local := Transform3D(Basis.IDENTITY, Vector3(0.0, gear_shift, 0.0) + _own_visual_offset)
+		if _own_ground_level:                                  # 地上(接地中)は、主脚の接地点のまわりに、機首を下げて、外観を水平に見せる(橇の先端と車輪が、そろって地面に着く)。離陸すると、ゆっくり元の機首上げに戻る
+			_ground_level_blend = move_toward(_ground_level_blend, 1.0 if flight.wow else 0.0, 2.0 * get_process_delta_time())
+			var pb: Vector3 = flight.ground_pivot_body()
+			var pivot := Vector3(0.0, -pb.z, -pb.x)                # 機体軸 → 外観の局所(x 前 → −Z、z 下 → −Y)
+			var rv := Basis(Vector3.RIGHT, -deg_to_rad(flight.ground_pitch_deg) * _ground_level_blend)
+			vis_local = Transform3D(rv, pivot - rv * pivot) * vis_local
+		_own_visual.transform = Transform3D(Basis(q), pos) * vis_local
 	else:
 		camera.global_transform = Transform3D(Basis(q) * look, pos)
 	var d: Dictionary = flight.flight_data()
@@ -1197,7 +1222,7 @@ func _stall_speed(d: Dictionary, load_g: float) -> float:
 	if rho <= 0.0:
 		return 0.0
 	var n := maxf(load_g, float(d["felt_g"]))
-	var cl_max: float = flight.STALL_CL_MAX + flight.FLAP_CL * flight.flap_pos / flight.FLAP_MAX_DEG
+	var cl_max: float = flight.STALL_CL_MAX + flight.FLAP_CL * flight.flap_pos / maxf(flight.FLAP_MAX_DEG, 0.001)
 	return sqrt(2.0 * flight.MASS * ColonyPhysics.SURFACE_GRAVITY * n / (rho * flight.WING_AREA * cl_max))
 
 

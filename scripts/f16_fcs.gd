@@ -190,7 +190,7 @@ func load_at(f, alpha: float, qbar: float, mach: float) -> float:
 
 ## クリーンの表と着陸形態の表を、後縁フラップの下げ角の割合で補間した値。
 func _interp_cfg(clean: PackedFloat64Array, flap: PackedFloat64Array, alpha: float, f) -> float:
-	var frac := clampf(f.flap_pos / f.FLAP_MAX_DEG, 0.0, 1.0)
+	var frac := clampf(f.flap_pos / maxf(f.FLAP_MAX_DEG, 0.001), 0.0, 1.0)
 	var c := _interp(clean, alpha)
 	return c if frac <= 0.0 else lerpf(c, _interp(flap, alpha), frac)
 

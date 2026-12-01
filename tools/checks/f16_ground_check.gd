@@ -264,7 +264,7 @@ func _land(alt0: float, gamma: float, speed: float, pitch: float, brake_after: f
 func _check_landing() -> void:
 	print("\n[着陸・ブレーキ]")
 	if not _spec.is_empty() and Flight.new(_physics, _spec).ground_pitch_deg > 0.0:          # 尾輪式(零戦): 遅い進入(約 45 m/s)・3 点に近い姿勢で降りる
-		var tail := _land(3.0, -1.5, 45.0, 9.0, -1.0)
+		var tail := _land(3.0, -1.5, float(_spec.get("test_land_speed", 45.0)), Flight.new(_physics, _spec).ground_pitch_deg - 1.3, -1.0)
 		print("  尾輪式の軟着陸(沈下 %.1f m/s)・ブレーキなし: 停止まで %.0f m(%.0f s)・墜落 %s %s" % [tail["td_sink"], tail["stop_dist"], tail["t_stop"], tail["crashed"], tail["reason"] + " " + str(tail.get("detail", ""))])
 		_expect("尾輪式: 軟着陸して、墜落せず、止まる", not tail["crashed"] and tail["stop_dist"] > 0.0, true)
 		return

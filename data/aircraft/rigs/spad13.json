@@ -1,0 +1,17 @@
+{
+ "_comment": "mgg8 の SPAD S.XIII C.1(CC0)用の対応表。向きは yaw 180(機首 +Z)。モデルの赤い 2 翅のプロペラ(カウルのリングのメッシュ Object_6 の一部)は、prop_carve で取り除き、諸元の prop で、濃い茶色の羽根を足す(スロットル 0 のとき羽根・0 以外で円盤)。",
+ "yaw_deg": 180,
+ "surfaces": [],
+ "hide": [],
+ "gear": [],
+ "prop_carve": {
+  "node": "Object_6",
+  "axis": [
+   0.0,
+   0.5
+  ],
+  "z_max": -2.88,
+  "r_min": 0.12,
+  "r_ring": 0.62
+ }
+}

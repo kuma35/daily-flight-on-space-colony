@@ -113,3 +113,10 @@ TurboSquid の F-4EJ 改は有償・編集用途のみ):
 user がダウンロードした元の zip は、リポジトリの外 `~/work/daily-flight-on-space-colony-data/aircraft-sources/` に、内容が分かるサブフォルダ名で保存した(外観のモデル 4 件 = 使用 2・候補 2、FlightGear の飛行モデル 3 件(A6M2・F-4・F-16)= 参考)。一覧・sha256・取得元・フォルダ名の読み方は、同じフォルダの `README.txt`。ゲームに取り込むときは `user://model_sources/<id>/` へ置いて `import_model.py <id>`。
 
 - **FlightGear の F-16(JSBSim。GPLv2。2026-11-30 に保存。450 MB)**: 空力の出典は、このゲームと同じ NASA TP-1538 と、**高迎角(50° 以上)の NASA TN D-8176**。ファイル中に「TP-1538 の前縁フラップの向きは、文書の誤りだと思う」というコメントがある(`jsb-aerodynamics-block15.xml`)。**使い道(2026-11-30 実施。`AIRCRAFT.md` 末尾)**: (1) 文字認識の表を、この数表で独立に読み合わせ、食い違った 367 セルを PDF の画像で確認して直した(333 セルを変更)、(2) 前縁フラップの向き: 報告書どおりで変更なし、(3) 迎角 50° 以上: TP-1538 の表に含まれていて、TN D-8176 は不要。
+
+
+## 段階 3: SPAD XIII の実装(2026-12-01。進行中)
+
+- **飛行**: `data/aircraft/spad13.json`(完了。根拠は `AIRCRAFT.md`)。固定脚(`gear_fixed`。`f16_flight.gd`・`f16_scene.gd` の G の処理)・フラップ無し(0 割り防止)。検査は、`aircraft_spec_check`・`aircraft_flight_check` が通った。`f16_ground_check`(AC=spad13)は、F-16 前提の数値の NG と、全引きのまま離地すると失速して墜落する NG が出る(複葉機として許容。`AIRCRAFT.md`)。
+- **外観**: mgg8「SPAD S.XIII C.1」(CC0・132k 面)に決めた(2026-12-01。Flying Circus はデフォルメで不採用)。`data/aircraft/models/spad13.json`・`rigs/spad13.json`(yaw 180。舵面なし)。車輪・プロペラ・尾橇は胴体に含まれる。諸元の `visual_offset`(重心 = 外観の中心の前 1.5 m)と、車輪・硬い点は、外観の実測から(物理の尾橇の接地点は、機首上げ約 7° の 3 点姿勢になるよう、橇の先端より高くした。外観は、車輪と橇の先端が水平な姿勢で作られているので、地上では、主脚の接地点まわりに機首を下げて、外観を水平に見せる(諸元の `ground_visual_level`。`f16_scene.gd` の `_update_view`)。FlightGear の外観(.ac・GPLv2)は使わない。
+- 外観を取り込むと(`import_model.py spad13`)、メニューの SPAD XIII が選べる(Alt+7)。

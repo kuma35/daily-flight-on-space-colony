@@ -1,0 +1,11 @@
+{
+  "_comment": "SPAD XIII の外観モデルの取り込み手順(tools/models/import_model.py)。元の zip は user が Sketchfab からダウンロードして、user://model_sources/spad13/ に置く。mgg8 の SPAD S.XIII C.1(CC0)。機体の骨組みだけ(プロペラ・車輪・支柱の一部が無い)。",
+  "id": "spad13",
+  "dest": "spad13",
+  "title": "SPAD S.XIII C.1",
+  "author": "mgg8",
+  "source_url": "https://sketchfab.com/3d-models/spad-sxiii-c1-cf42c16ff70c4e1c9a086368a5f3d6d7",
+  "license": "CC0-1.0",
+  "zip_sha256": "134ed6be18809c179dad93b5e42720d7f38676545a5d248490146b189ad6106f",
+  "rig": "rigs/spad13.json"
+}

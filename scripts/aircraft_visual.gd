@@ -68,6 +68,8 @@ static func create_rigged(name: String, length := TARGET_LENGTH) -> Dictionary:
 	var airbrake = null                        # 外観のメッシュから切り出したエアブレーキの板(rig.json の airbrake。無ければ null = コードで足す板)
 	if typeof(rig_data.get("airbrake", null)) == TYPE_DICTIONARY:
 		airbrake = AircraftAirbrake.attach(holder, rig_data["airbrake"])
+	if typeof(rig_data.get("prop_carve", null)) == TYPE_DICTIONARY:        # モデルのプロペラの三角形を取り除く(代わりの羽根は、諸元の `prop` で足す)
+		remove_prop_mesh(holder, rig_data["prop_carve"])
 	return {"node": holder, "loaded": true, "rig": rig, "gear": gear, "gear_bottom_y": gear_bottom_y(holder, gear), "airbrake": airbrake}
 
 
@@ -128,17 +130,19 @@ static func _body_material() -> StandardMaterial3D:
 
 ## プロペラの羽根(スロットル 0 のときに見せる)。ハブ hub(機体軸の x, z)に、直径 diameter の n 枚を、真上から等間隔(3 枚なら 0°・120°・240°)に並べる。
 ## JP: 外観の半透明の円盤(`VINT`)は、スロットルが 0 でないときの絵。戻り値: {"blades": Node3D(最初は隠す), "disc": 円盤のノードか null}。
-static func add_prop_blades(holder: Node3D, hub: Vector2, diameter: float, n: int, offset: Vector2) -> Dictionary:
+static func add_prop_blades(holder: Node3D, hub: Vector2, diameter: float, n: int, offset: Vector2, angle_deg := 0.0, color := Color(-1.0, 0.0, 0.0)) -> Dictionary:
 	var blades := Node3D.new()
 	blades.name = "PropBlades"
 	blades.visible = false
 	blades.position = _body_to_holder(Vector3(hub.x, 0.0, hub.y), offset)
 	var mat := _body_material()
+	if color.r >= 0.0:                                                  # 色の指定(木のプロペラの濃い茶色など)。無ければ、機体と同じ色
+		mat.albedo_color = color
 	var r := diameter * 0.5
 	var root := 0.12
 	for k in n:
 		var arm := Node3D.new()
-		arm.rotation = Vector3(0.0, 0.0, deg_to_rad(360.0 * k / n))        # 機首から見て、真上から時計回りでなく反時計回り(3 枚は等間隔なので、向きは見た目に影響しない)
+		arm.rotation = Vector3(0.0, 0.0, deg_to_rad(angle_deg + 360.0 * k / n))        # 機首から見て、真上から時計回りに angle_deg(10 時の位置 = −60°。等間隔に n 枚)
 		var blade := MeshInstance3D.new()
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -159,7 +163,68 @@ static func add_prop_blades(holder: Node3D, hub: Vector2, diameter: float, n: in
 		blades.add_child(arm)
 	holder.add_child(blades)
 	var disc = holder.find_child("VINT*", true, false)
+	if disc == null:                                                     # 外観に回転の円盤が無いモデル: 羽根と同じ色の、半透明の円盤を足す(スロットルが 0 でないとき)
+		var dm := MeshInstance3D.new()
+		dm.name = "PropDisc"
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = r
+		cyl.bottom_radius = r
+		cyl.height = 0.02
+		dm.mesh = cyl
+		var dmat := StandardMaterial3D.new()
+		dmat.albedo_color = Color(mat.albedo_color.r, mat.albedo_color.g, mat.albedo_color.b, 0.3)
+		dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		dmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		dm.material_override = dmat
+		dm.rotation = Vector3(PI * 0.5, 0.0, 0.0)                          # 円筒の軸(Y)を、機首の向き(Z)へ
+		holder.add_child(dm)
+		dm.position = blades.position
+		dm.visible = false
+		disc = dm
 	return {"blades": blades, "disc": disc}
+
+
+## モデルのメッシュに含まれるプロペラの三角形を、取り除く(代わりの羽根を `add_prop_blades` で足すため)。
+## JP: cfg(モデルの rig.json の `prop_carve`): {"node": メッシュのノード名, "axis": [x, y](プロペラの軸の位置。holder の座標。機首 −Z・上 +Y)、"z_max": この z(m)より前(−Z 側)の三角形だけ、"r_min": 軸からこの距離(m)より外の三角形だけ(中心のハブは残す)、"r_ring"(任意): この距離より外の三角形は、z によらず取り除く(カウルのリングは、z_max より後ろ・r_ring の内側にあるので残る)}。
+## 三角形の重心で決める。戻り値は、取り除いた三角形の数(0 = 何もしなかった。警告を出す)。
+static func remove_prop_mesh(holder: Node3D, cfg: Dictionary) -> int:
+	var mi := holder.find_child(str(cfg.get("node", "")), true, false) as MeshInstance3D
+	var axis: Array = cfg.get("axis", [])
+	if mi == null or mi.mesh == null or axis.size() != 2 or not (cfg.has("z_max") and cfg.has("r_min")):
+		push_warning("prop_carve: ノードか範囲の指定が不正: %s" % str(cfg))
+		return 0
+	var rel: Transform3D = AircraftAirbrake._rel_transform(mi, holder)
+	var z_max := float(cfg["z_max"])
+	var r_min := float(cfg["r_min"])
+	var r_ring := float(cfg.get("r_ring", INF))                           # この半径(m)より外の三角形は、z によらず取り除く(カウルのリングの外。羽根の根元以外の部分)
+	var ax := Vector2(float(axis[0]), float(axis[1]))
+	var out := ArrayMesh.new()
+	var removed := 0
+	var src: Mesh = mi.mesh
+	for s in src.get_surface_count():
+		var arr: Array = src.surface_get_arrays(s)
+		var vs: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
+		if idx.is_empty():
+			out.add_surface_from_arrays(src.surface_get_primitive_type(s), arr)
+			out.surface_set_material(out.get_surface_count() - 1, src.surface_get_material(s))
+			continue
+		var keep := PackedInt32Array()
+		for t in idx.size() / 3:
+			var c: Vector3 = (rel * vs[idx[t * 3]] + rel * vs[idx[t * 3 + 1]] + rel * vs[idx[t * 3 + 2]]) / 3.0
+			var rr := Vector2(c.x - ax.x, c.y - ax.y).length()
+			if rr > r_min and (c.z < z_max or rr > r_ring):
+				removed += 1
+			else:
+				keep.append(idx[t * 3])
+				keep.append(idx[t * 3 + 1])
+				keep.append(idx[t * 3 + 2])
+		AircraftAirbrake._add_surface(out, arr, keep, src.surface_get_material(s), src.surface_get_primitive_type(s), true)
+	if removed == 0:
+		push_warning("prop_carve: 範囲の中に三角形が無い: %s" % str(cfg))
+		return 0
+	mi.mesh = out
+	return removed
 
 
 ## 機体軸の点を、外観(holder)の座標へ。外観は 前 = −Z・上 = +Y・右 = +X。offset = 外観の中心の、機体軸での (x, z)。

@@ -119,6 +119,8 @@ var airbrake := false             # エアブレーキの指令(開く = true)�
 var airbrake_pos := 0.0           # エアブレーキの開度(0〜1。1 = 全開 60°)。抗力と外観(f16_scene.gd)に使う
 ## 脚が下りているか(即時に切り替わる。アニメーション・途中の状態は無い)。下りていると抗力が増え、後縁フラップが速度に応じて下がる(空港 段階 2)。
 var gear_down := false
+## 固定脚(諸元の `gear_fixed`。複葉機など): 脚は上げられない(常に `gear_down`)。
+var gear_fixed := false
 ## フラップの手動の切り替え(実機の ALT FLAPS)。ON なら、脚が上がっていても、後縁フラップが下がる。
 var alt_flaps := false
 ## 後縁フラップの実際の下げ角(度)。目標(`flap_deflection`)へ、FLAP_RATE_DPS で動く(`step`)。力の計算(`evaluate`)・HUD・外観は、これを使う。
@@ -186,6 +188,9 @@ func apply_spec(spec: Dictionary) -> void:
 		for a in spec["hard_points"]:
 			hs.append(Vector3(float(a[0]), float(a[1]), float(a[2])))
 		hard_points = hs
+	if spec.get("gear_fixed", false) == true:
+		gear_fixed = true
+		gear_down = true
 	for key in spec:
 		var up := String(key).to_upper()
 		if names.has(up) and typeof(get(up)) == TYPE_FLOAT and (typeof(spec[key]) == TYPE_FLOAT or typeof(spec[key]) == TYPE_INT):
@@ -223,6 +228,11 @@ func _compute_ground_attitude() -> void:
 	ground_pitch_deg = rad_to_deg(atan2(mz - t.z, mx - t.x))          # 尾輪のほうが、機体軸で高い(z が小さい)ほど、機首が上がる
 	_ground_main_x = mx
 	_ground_main_z = mz
+
+
+## 主脚の接地点(機体軸。尾輪式のとき。原点 = 重心)。外観を、地上で水平に見せるときの回転の中心。
+func ground_pivot_body() -> Vector3:
+	return Vector3(_ground_main_x, 0.0, _ground_main_z)
 
 
 ## 脚を出して静止したときの、重心の接地面からの高さ(m。静的な沈み 約 0.16 m を引く)。
@@ -344,7 +354,7 @@ func evaluate(p: Vector3, v: Vector3, b: Basis, w: Vector3) -> Dictionary:
 			cl *= k
 		cx -= _drag_rise(mach) + AIRBRAKE_CD * airbrake_pos
 		# 脚・後縁フラップ: 風軸の揚力・抗力の増分(ΔCL・ΔCD)を、機体軸へ直す(CX = CL sinα − CD cosα、CZ = −CL cosα − CD sinα)。ピッチングモーメントも足す
-		var flap_frac := flap_pos / FLAP_MAX_DEG
+		var flap_frac := flap_pos / maxf(FLAP_MAX_DEG, 0.001)        # フラップの無い機種(FLAP_MAX_DEG = 0)で 0 割りにしない
 		var d_cl := FLAP_CL * flap_frac * clampf((30.0 - alpha) / 10.0, 0.0, 1.0)         # 失速(迎角 25°付近)を過ぎたら、フラップの揚力は消える(深い失速でフラップが揚力を足し続けないように)
 		var d_cd := FLAP_CD * flap_frac + (GEAR_CD if gear_down else 0.0)
 		if d_cl != 0.0 or d_cd != 0.0:

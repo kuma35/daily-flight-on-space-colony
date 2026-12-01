@@ -579,6 +579,7 @@ FlightGear 版(Claude が取得)を、一時フォルダへ展開して調べ、
 | 自機の外観(追尾視点。**試用中**。リポジトリに入れない) | F-16 Fighting Falcon | k.botond431 | https://sketchfab.com/3d-models/f-16-fighting-falcon-f4a4568d8a624026a675090852fb9546 | CC BY 4.0(`license.txt` の表示) | **2026-11-20**(ユーザーがダウンロード。zip の sha256 `bb6b7d4f421de047bcc828ace64077658bb48edc6ababa39b453d303d2a419a9`) | 無し(zip の中身のまま。`rig.json` と `credit.txt` を足した) | `user://models/k_f16/`(`scene.gltf`・`scene.bin`・`textures/`・`rig.json`・`credit.txt`)。**リポジトリには入れない** | 出所の調査(上の「k.botond431 の出所の調査」)は、流用の証拠なし・確証なし。公開物には、出所を確認できるまで入れない |
 | 追加の機体 F-4EJ の外観(オプション。配布に同梱) | F4 | manilov.ap | https://sketchfab.com/3d-models/f4-f7d8189af9fb40db9b4968830aabe29e | CC BY 4.0(zip の license.txt の表示) | **2026-11-30**(user がダウンロード。zip の sha256 `4b09577996f0b934b3be16f6944ff8c9630792d694fada7219995f213dfd709c`) | 無し(zip の中身のまま。`rig.json`(`data/aircraft/rigs/f4ej.json`)と `credit.txt` を足した。Sketchfab の書き出しが約 56.7° 回っているので yaw_deg 236.7) | `user://models/f4ej/`。取り込みは `python3 tools/models/import_model.py f4ej`(元の zip は `user://model_sources/f4ej/`)。**リポジトリには入れない** | 米軍仕様の汎用 F-4(F-4EJ ではない。user 了承)。動翼は別部品でないので動かない。脚(`gear`)は出し入れできる。40.5k 三角形・メッシュ約 119 |
 | 追加の機体 零戦の外観(オプション。配布に同梱) | A6m3 | manilov.ap | https://sketchfab.com/3d-models/a6m3-5db42f9a1fda4c5492561b61f87a9058 | CC BY 4.0(zip の license.txt の表示) | **2026-11-30**(user がダウンロード。zip の sha256 `5a02116bc454982e02b6df6340f4b34b7781ac21557eb8fcf25cc18f73e00503`) | 無し(zip の中身のまま。`rig.json`(`data/aircraft/rigs/a6m.json`)と `credit.txt` を足した。機首は既に -Z) | `user://models/a6m/`。取り込みは `python3 tools/models/import_model.py a6m`(元の zip は `user://model_sources/a6m/`)。**リポジトリには入れない** | A6M3(32 型)。方向舵(RUL_NAPR)だけ別部品で動く。プロペラは半透明の円盤(回さない)。**主脚が無い(脚を上げた形)**・尾輪(SHASSI_ZAD)だけが脚の出し入れ。24.3k 三角形 |
+| 追加の機体 SPAD XIII の外観(オプション。配布に同梱) | SPAD S.XIII C.1 | mgg8 | https://sketchfab.com/3d-models/spad-sxiii-c1-cf42c16ff70c4e1c9a086368a5f3d6d7 | **CC0 1.0**(zip の license.txt の表示。表示は不要) | **2026-12-01**(user がダウンロード。zip の sha256 `134ed6be18809c179dad93b5e42720d7f38676545a5d248490146b189ad6106f`) | 無し(zip の中身のまま。`rig.json`(`data/aircraft/rigs/spad13.json`)と `credit.txt` を足した。機首は +Z なので yaw_deg 180) | `user://models/spad13/`。取り込みは `python3 tools/models/import_model.py spad13`(元の zip は `user://model_sources/spad13/`)。**リポジトリには入れない** | 米軍仕様の塗装(US の星)の SPAD XIII C.1。**外観は、車輪と橇の先端が水平な姿勢で作られているので、物理の尾橇の接地点(3 点姿勢の機首上げ約 7°)と合わせるため、地上では外観を水平に見せる(`ground_visual_level`)。車輪・支柱・尾橇は、メッシュに含まれる(別部品でない)ので、出し入れ・舵面の動きは無い。赤い 2 翅のプロペラは、カウルのリングのメッシュ(Object_6)に含まれるので、三角形を取り除いて(`rig.json` の `prop_carve`。`AircraftVisual.remove_prop_mesh`)、代わりに、濃い茶色の 2 翅(諸元の `prop`。停止 = スロットル 0 のとき、上のブレードが正面から見て 10 時の位置)と、半透明の円盤(スロットルが 0 でないとき)を足した**。約 132k 三角形。代わりの候補だった The Flying Circus - SPAD XIII(Lander Van Regenmortel。CC BY。約 4k 面)は、デフォルメの形で目的に合わず、不採用(user 判断 2026-12-01) |
 
 - **2026-11-27 user の決定: 自機の外観(k_f16)を、出典を明記して、配布データに同梱する**(`tools/pack_release_data.py` が `model-k_f16.zip` にし、CC BY 4.0 の表示 `NOTICE-k_f16.txt` を付ける)。**下の出所の疑いは残る**(権利者から求めがあれば、配布から外す)。リポジトリには入れない(従来どおり)。README・`CREDITS.md` に表示した。
 - 元の .blend の sha256: `3c138841c3c4d35ccb2ac4c8ff78f9318939bcce8de1c5c15c44175266495de1`
@@ -928,3 +929,14 @@ F-16 を参考にした HUD を、2D の描画部品として作った。描く�
   - **結果: OCR の誤りは、比べられた約 12,900 セルのうち約 370(2.9%)で、全部直した**。補正前の標本照合 63% → 直したあと、比べられた約 11,500 セル(CY・Cl の δa/δr の表を除く)のうち、OCR と FlightGear の食い違いは **34 セルだけ**(画像で OCR が正しいと確認した、FlightGear 側の誤記)。δh の表も、1.25 倍を除くと 99〜100% 一致。比べられなかった CY・Cl の δa/δr の表(約 1,500 セル)は、未確認のまま。
   - F-16 の飛行への影響は小さい(全引きの横滑り角が 1.20° → 1.21° など。`f16_fcs_check` の閾値を 1.3° に緩めた)。
 - **残り**: CY(δa=20°・δr=30°)・Cl(δa=20°・δr=30°)とその前縁フラップ版の表(約 1,500 セル)は、FlightGear 側の持ち方が単純でなく比べられなかった。必要なら、頁の画像で標本照合する。
+
+
+## SPAD XIII の飛行データの根拠(2026-12-01。式型 `scripts/aero_simple.gd` + プロペラ推力)
+
+**根拠は弱い**(公表の諸元からの推定)。FlightGear の Aircraft-2024 に SPAD XIII は無い(近いのは SPAD VII。YASim・Alpha・GPLv2)ので、数表・モデルは写さず、寸法の目安だけ参考にした。
+
+- 諸元: 翼幅 8.1 m・全長 6.3 m・翼面積 約 20 m²・全備 約 820 kg・ヒスパノ・スイザ 8B 約 220 PS(163 kW)・最高速度 約 220 km/h・失速 約 80 km/h(1 G で約 22.5 m/s = 44 kt。複葉の揚力係数の上限 1.3)。
+- 抗力: 寄生抗力係数 0.040(最高速度で、推力 × 効率 0.7 と釣り合うように選んだ。固定脚・支柱を含む)・誘導抗力係数 0.12(複葉・アスペクト比 3.3)。
+- プロペラ: 固定ピッチ。静止推力 2.8 kN・効率 0.7・反トルク 430 N m(推定)。
+- 制御: 直結(`"fcs": "direct"`。自動トリムは地上でも効く)。フラップ・エアブレーキ無し。**固定脚**(諸元の `gear_fixed`。G を効かせない・常に出ている)。尾橇(尾輪式の 3 点姿勢)。
+- 検査: 手放し 20 s で高度のずれ 10.7 m・離陸は手放しで約 205 m・30 m/s。全引きのまま離地すると、複葉機は失速して墜落する(`f16_ground_check` の「引いたまま離地」が NG。零戦は OK)。他の NG は F-16 前提の数値。軟着陸は、`test_land_speed` 26 m/s(これより速いと、自動トリムが浮き上がらせて、失速して落ちる)。

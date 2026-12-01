@@ -118,7 +118,7 @@ func _check_type(id: String) -> void:
 	var v_stall := sqrt(2.0 * f.MASS * 9.81 / (rho * f.WING_AREA * f.STALL_CL_MAX))
 	print("  最大の揚力係数 %.2f(諸元 %.2f)・1 G の失速速度(海面)%.1f m/s = %.0f kt" % [cl_max, want, v_stall, v_stall / 0.5144])
 	_expect("%s 失速: 最大の揚力係数が諸元の ±15%%" % id, absf(cl_max - want) < 0.15 * want, true)
-	_expect("%s 失速: 1 G の失速速度が 25〜90 m/s" % id, v_stall > 25.0 and v_stall < 90.0, true)
+	_expect("%s 失速: 1 G の失速速度が 15〜90 m/s" % id, v_stall > 15.0 and v_stall < 90.0, true)
 
 
 func _expect(label: String, actual: Variant, expected: Variant = true) -> void:
