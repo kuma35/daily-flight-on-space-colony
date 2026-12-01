@@ -22,7 +22,7 @@ const ApproachRings = preload("res://scripts/approach_rings.gd")
 
 ## 開始の状態: 軸方向の水平飛行の釣り合い(`f16_flight_check` の軸方向。高度 200 m、V=150 m/s)。
 const START_ALTITUDE := 200.0
-## 脚を出して静止したときの、重心の接地面からの高さ(m)。脚の高さ 1.9 m − 静的な沈み 約 0.16 m(`f16_gear.gd`)。
+## 脚を出して静止したときの、重心の接地面からの高さ(m)。F-16 の値: 脚の高さ 1.9 m − 静的な沈み 約 0.16 m(`f16_gear.gd`)。機種ごとは `flight.WHEEL_Z - 0.16`(`_ground_start`)。
 const GROUND_REST_ALTITUDE := 1.74
 const START_SPEED := 150.0
 const START_ALPHA := 2.19            # 度
@@ -270,6 +270,9 @@ var _missile_body: MeshInstance3D
 var third_person := false             # 追尾視点(三人称)か。保存しない(起動のたびに一人称)
 var _own_visual: Node3D               # 自機の外観(追尾視点のときだけ見える)
 var _own_rig                          # AircraftRig(舵面を動かす。モデルに rig.json が無ければ null)
+var _own_prop_blades: Node3D = null      # プロペラの羽根(スロットル 0 のとき)
+var _own_prop_disc: Node3D = null        # 外観の半透明の円盤(スロットルが 0 でないとき)
+var _own_visual_offset := Vector3.ZERO   # 外観の中心を、重心からずらす量(外観の局所。諸元の `visual_offset`)
 var _own_gear_bottom := INF           # 外観の脚の最も低い点の高さ(外観の中心から。INF = 脚なし)
 var _own_airbrake = null              # 外観のメッシュから切り出したエアブレーキ(AircraftAirbrake。あれば、下の _own_brakes(コードの板)は使わない)
 var _own_brakes: Array = []           # スピードブレーキの板(左右 2 枚の蝶番ノード。外観の部品が無いので、コードで足す)
@@ -441,7 +444,7 @@ var dev_cfg_path := DEV_CFG          # 検査が、利用者の dev.cfg を触�
 ## 地形の上空から始めて確かめるために使う(地形の陸は、セクタ 2 = 角度 120°)。
 ## エアレースのときは、位置・高度・向きをコースの出発が決める(dev.cfg・屋外から乗った位置より優先。速さは dev.cfg の speed_ms が残る)。
 func _start_state() -> Dictionary:
-	var start := {"angle": 0.0, "axial": 0.0, "altitude": START_ALTITUDE, "speed": START_SPEED, "heading": 1.0}
+	var start := {"angle": 0.0, "axial": 0.0, "altitude": START_ALTITUDE, "speed": flight.START_SPEED, "heading": 1.0}
 	var cfg := ConfigFile.new()
 	if use_dev_cfg and cfg.load(dev_cfg_path) == OK:
 		start["angle"] = float(cfg.get_value("f16_start", "angle_deg", start["angle"]))
@@ -473,7 +476,7 @@ func _start_state() -> Dictionary:
 		# 端の壁(軸方向 ±15000 m)の手前 SPAWN_END_MARGIN(m)以内で、壁のほうを向くなら、反対向きにする(150 m/s で数秒で壁に当たるため)
 		if float(start["axial"]) * float(start["heading"]) > ColonyPhysics.LENGTH * 0.5 - SPAWN_END_MARGIN:
 			start["heading"] = -float(start["heading"])
-		start["speed"] = START_SPEED                         # 速度は、dev.cfg の [f16_start] でなく、既定(屋外の位置が優先)
+		start["speed"] = flight.START_SPEED                         # 速度は、dev.cfg の [f16_start] でなく、既定(屋外の位置が優先)
 		start["altitude"] = spawn_altitude(start["angle"], start["axial"], start["heading"])
 	return start
 
@@ -502,7 +505,7 @@ func _ground_start() -> Dictionary:
 			d = Vector2(da, float(w["axial"]) - float(from_outdoor["axial_m"])).length()
 		if best.is_empty() or d < best_d:
 			best_d = d
-			best = {"angle": w["angle"], "axial": w["axial"], "altitude": GROUND_REST_ALTITUDE + float(terrain.surface_info(w["angle"], w["axial"])["lift"]),
+			best = {"angle": w["angle"], "axial": w["axial"], "altitude": flight.ground_rest_height() + float(terrain.surface_info(w["angle"], w["axial"])["lift"]),
 				"speed": 0.0, "heading": 1.0, "fwd": w["dir"], "ground": true}
 	return best
 
@@ -621,7 +624,7 @@ func reset_to_start() -> void:
 	var right := fwd.cross(up).normalized()
 	flight.pos = pos
 	flight.vel = fwd * start["speed"]
-	flight.basis = Basis(right, deg_to_rad(0.0 if on_ground else flight.START_ALPHA)) * Basis(right, up, -fwd)
+	flight.basis = Basis(right, deg_to_rad(flight.ground_pitch_deg if on_ground else flight.START_ALPHA)) * Basis(right, up, -fwd)
 	flight.thrust = 0.0 if on_ground else flight.START_THRUST
 	flight.gear_down = on_ground                                  # 滑走路からの出発は、脚を出して、静止
 	flight.colliders = props.colliders       # 建物の判定のデータは、ColonyProps が作ったものをそのまま使う
@@ -868,6 +871,29 @@ func _refresh_own_visual() -> void:
 	_own_rig = made["rig"]
 	_own_gear = made["gear"]
 	_own_gear_bottom = float(made.get("gear_bottom_y", INF))
+	_own_visual_offset = Vector3.ZERO
+	var spec_v: Dictionary = AircraftSpec.load_spec(aircraft_type)
+	if spec_v.has("visual_offset"):                          # 外観の中心が重心とずれる機種: 外観を、その分だけ動かす(脚の底をそろえる移動はしない)。外観に無い主脚は、車輪の位置に足す
+		var vo: Array = spec_v["visual_offset"]
+		_own_visual_offset = Vector3(0.0, -float(vo[1]), -float(vo[0]))
+		_own_gear_bottom = INF
+		if spec_v.has("gear_draw"):
+			var ws := []
+			for w in flight.wheels:
+				ws.append(w)
+			var drawn: Node3D = Visual.add_drawn_gear(_own_visual, ws, spec_v["gear_draw"], Vector2(float(vo[0]), float(vo[1])))
+			var gl: Array = _own_gear.duplicate()
+			gl.append(drawn)
+			_own_gear = gl
+	_own_prop_blades = null
+	_own_prop_disc = null
+	if spec_v.has("prop") and spec_v.has("visual_offset"):    # プロペラ機: スロットル 0 のときだけ、羽根(3 枚)を見せ、外観の半透明の円盤は隠す
+		var pr: Dictionary = spec_v["prop"]
+		var vo2: Array = spec_v["visual_offset"]
+		var hub: Array = pr["hub"]
+		var made_p: Dictionary = Visual.add_prop_blades(_own_visual, Vector2(float(hub[0]), float(hub[1])), float(pr["diameter_m"]), int(pr["blades"]), Vector2(float(vo2[0]), float(vo2[1])))
+		_own_prop_blades = made_p["blades"]
+		_own_prop_disc = made_p["disc"]
 	_own_visual.name = "OwnVisual"
 	_own_visual.visible = third_person
 	_own_airbrake = made.get("airbrake")
@@ -915,6 +941,11 @@ func _update_airbrake_plates() -> void:
 
 ## 水平尾翼・エルロン・ラダー・前縁フラップ・スピードブレーキを、いまの舵角に合わせる(追尾視点のときだけ)。
 func _apply_own_rig(alpha_deg: float) -> void:
+	if _own_prop_blades != null:
+		var idle: bool = flight.throttle < 0.02
+		_own_prop_blades.visible = idle
+		if is_instance_valid(_own_prop_disc):
+			_own_prop_disc.visible = not idle
 	for g in _own_gear:                                  # 脚を出したときだけ見える部品(着陸時の外観)。表示の切り替えだけ
 		if is_instance_valid(g) and (g as Node3D).visible != flight.gear_down:
 			(g as Node3D).visible = flight.gear_down
@@ -1099,7 +1130,7 @@ func _update_view() -> void:
 		var gear_shift := 0.0
 		if flight.gear_down and _own_gear_bottom < 1.0e8:
 			gear_shift = -(flight.WHEEL_Z - flight.wheel_depth) - _own_gear_bottom
-		_own_visual.transform = Transform3D(Basis(q), pos + Basis(q) * Vector3(0.0, gear_shift, 0.0))
+		_own_visual.transform = Transform3D(Basis(q), pos + Basis(q) * (Vector3(0.0, gear_shift, 0.0) + _own_visual_offset))
 	else:
 		camera.global_transform = Transform3D(Basis(q) * look, pos)
 	var d: Dictionary = flight.flight_data()

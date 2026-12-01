@@ -147,8 +147,9 @@ static func forces(f, p: Vector3, v: Vector3, b: Basis, w: Vector3) -> Dictionar
 		var fwd_w: Vector3 = f.to_world(Vector3.RIGHT, b)
 		var fwd: Vector3 = (fwd_w - up * fwd_w.dot(up)).normalized()
 		var right: Vector3 = fwd.cross(up).normalized()
-		if wheel["nose"]:
-			var steer := deg_to_rad(steer_deg(f.yaw, speed, f.WHEELBASE))
+		var steer_gain: float = float(wheel.get("steer", 1.0 if wheel["nose"] else 0.0))      # 操向の係数(前輪 1。尾輪は、諸元の `steer`: 尾輪式は −1 = 右ペダルで尾輪が左へ向き、機首が右へ回る)
+		if steer_gain != 0.0:
+			var steer := deg_to_rad(steer_gain * steer_deg(f.yaw, speed, f.WHEELBASE))
 			fwd = (fwd * cos(steer) + right * sin(steer)).normalized()
 			right = fwd.cross(up).normalized()
 		var vt: Vector3 = vw - up * vn

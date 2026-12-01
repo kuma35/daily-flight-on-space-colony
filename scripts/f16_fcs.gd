@@ -58,11 +58,17 @@ var DH_RATE_MAX := 60.0            # 水平尾翼の速度制限(度/s。実機�
 ## 機種の諸元(`AircraftSpec`)の、制御則の上限(NZ_MAX・NZ_MIN・ALPHA_MAX・ALPHA_MIN・ROLL_RATE_MAX・DH_RATE_MAX。キーは小文字)を反映する。空なら F-16 の既定。
 ## 迎角の表(`prepare`)は、反映のあとで作る。
 func apply_spec(spec: Dictionary) -> void:
+	direct = String(spec.get("fcs", "fbw")) == "direct"
 	for key in spec:
 		var up := String(key).to_upper()
-		if up in ["NZ_MAX", "NZ_MIN", "ALPHA_MAX", "ALPHA_MIN", "ROLL_RATE_MAX", "DH_RATE_MAX"] and (typeof(spec[key]) == TYPE_FLOAT or typeof(spec[key]) == TYPE_INT):
+		if up in ["NZ_MAX", "NZ_MIN", "ALPHA_MAX", "ALPHA_MIN", "ROLL_RATE_MAX", "DH_RATE_MAX", "DIRECT_VREF"] and (typeof(spec[key]) == TYPE_FLOAT or typeof(spec[key]) == TYPE_INT):
 			set(up, float(spec[key]))
 
+
+## 直結(諸元の `"fcs": "direct"`。プロペラ機など、フライ・バイ・ワイヤでない機体): スティック = 舵の角度、ペダル = 方向舵。荷重・迎角の制限・自動の経路保持は無い。
+var direct := false
+## 直結の昇降舵の効きの基準速度(m/s。これ以上では、舵の効きを (基準 ÷ 速さ)² に絞る = 高速で舵を引ききっても、機体が壊れる荷重にならない。操縦桿の重さの代わり)。諸元の `direct_vref`。
+var DIRECT_VREF := 130.0
 
 var k_alpha := 1.5                   # 度 / 度(迎角の差)
 var k_q := 0.4                       # 度 / (度/s)
@@ -212,12 +218,17 @@ func share_tables_from(other) -> void:
 
 ## 迎角の表を作る(最初の update() で約 0.2 s かかる。飛行の開始前に呼ぶとカクつかない)。
 func prepare(f) -> void:
+	if direct:
+		return
 	if _dh_table.is_empty():
 		_build_tables(f)
 
 
 ## 操縦入力から、機体の操縦入力と水平尾翼のトリムを決める。dt 秒進めるごとに呼ぶ。
 func update(f, stick_pitch: float, stick_roll: float, pedal: float, dt: float) -> void:
+	if direct:
+		_update_direct(f, stick_pitch, stick_roll, pedal, dt)
+		return
 	prepare(f)
 	var info: Dictionary = f.evaluate(f.pos, f.vel, f.basis, f.omega)
 	var speed: float = info["speed"]
@@ -353,3 +364,50 @@ func update(f, stick_pitch: float, stick_roll: float, pedal: float, dt: float) -
 	f.yaw = clampf(pedal - k_yaw_r * (f.omega.z - r_lp) - k_yaw_b * beta, -1.0, 1.0)
 
 	last = {"q_ref": rad_to_deg(q_ref), "n_hold": n_hold, "nz_cmd": nz_cmd, "nz": nz, "n_meas": n_meas, "load_err": load_err, "nz_body_cmd": nz_body_cmd, "alpha_cmd": a_cmd, "dh": f.pitch_trim_dh, "integ": integ, "r_lift": r_lift, "s_ref": s_ref, "w_air": w_air}
+
+
+## 直結: 舵角 = 入力 × 最大舵角(水平尾翼は、トリム `pitch_trim_dh` に足す)。荷重・迎角の制限は無い(失速・引き起こしの限界は、機体の空力)。
+func _update_direct(f, stick_pitch: float, stick_roll: float, pedal: float, dt: float) -> void:
+	engaged = false
+	var info: Dictionary = f.evaluate(f.pos, f.vel, f.basis, f.omega)
+	var nz := measured_load(f, info)
+	# 操縦桿を引く側は、荷重が上限(NZ_MAX)を超えたら、舵を戻す(人間が出せる荷重の限界。機体は壊れないので、舵のきき過ぎで宙返り・失速して回るのを防ぐ)
+	var pull := clampf(stick_pitch, -1.0, 1.0)
+	if pull > 0.0 and nz > NZ_MAX:
+		pull *= clampf(1.0 - (nz - NZ_MAX) / 0.8, 0.0, 1.0)
+	elif pull < 0.0 and nz < NZ_MIN:
+		pull *= clampf(1.0 - (NZ_MIN - nz) / 0.8, 0.0, 1.0)
+	var sp: float = info["speed"]
+	if sp > DIRECT_VREF:
+		pull *= clampf((DIRECT_VREF / sp) * (DIRECT_VREF / sp), 0.3, 1.0)
+	f.pitch = pull
+	f.roll = clampf(stick_roll, -1.0, 1.0)
+	f.yaw = clampf(pedal, -1.0, 1.0)
+	_auto_trim(f, info, dt)                                  # 地上でも効かせる: 手放しで加速すると、3 点姿勢のまま自分で浮く(実機の零戦と同じ。トリムが 0 のままだと、速さとともに機首が下がり、尾が浮いて、前のめりになる)
+	last = {"direct": true, "nz": nz, "nz_cmd": 0.0, "nz_body_cmd": 0.0, "load_err": 0.0, "dh": -f.DH_MAX * f.pitch + f.pitch_trim_dh}
+
+
+## 直結の機体の自動トリム(地上でも効く): スティックを放すと、いまの速さで 1 G(局所の水平飛行に要る荷重)を支える迎角へ、水平尾翼のトリムが追従する(手放しで水平に近い飛行。昇降舵の入力は、その上に足す)。
+## JP: 迎角は、揚力係数の式から二分法で求め、そのときのモーメントが 0 になる水平尾翼角を `_solve_trim_dh`(迎角の表と同じ)で求める。
+func _auto_trim(f, info: Dictionary, dt: float) -> void:
+	var qbar: float = info["qbar"]
+	if qbar < 50.0:
+		return
+	var n_hold := maxf(hold_load(f, path_normal(f)), 0.05)
+	var frac := clampf(f.flap_pos / maxf(f.FLAP_MAX_DEG, 0.001), 0.0, 1.0)
+	var cl_need: float = n_hold * f.MASS * G0 / (qbar * f.WING_AREA) - f.FLAP_CL * frac
+	var lo := ALPHA_MIN
+	var hi := ALPHA_MAX
+	for k in 20:
+		var mid := 0.5 * (lo + hi)
+		var c: Dictionary = f.aero.coefficients(mid, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 150.0, f.xcg)
+		var cl: float = -float(c["CZ"]) * cos(deg_to_rad(mid)) + float(c["CX"]) * sin(deg_to_rad(mid))
+		if cl < cl_need:
+			lo = mid
+		else:
+			hi = mid
+	var a_t := 0.5 * (lo + hi)
+	var dh_t := lerpf(_solve_trim_dh(f, a_t, false), _solve_trim_dh(f, a_t, true), frac)          # フラップの下げ角の割合で補間(段差を作らない)
+	var step := DH_RATE_MAX * dt
+	f.pitch_trim_dh = clampf(f.pitch_trim_dh + clampf(dh_t - f.pitch_trim_dh, -step, step), -f.DH_MAX, f.DH_MAX)
+

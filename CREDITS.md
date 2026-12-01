@@ -57,6 +57,12 @@ This work is based on "F-16 Fighting Falcon" (https://sketchfab.com/3d-models/f-
 
 This work is based on "F4" (https://sketchfab.com/3d-models/f4-f7d8189af9fb40db9b4968830aabe29e) by manilov.ap (https://sketchfab.com/manilov.ap) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
 
+追加の機体(零戦。任意。無ければ、その機体は選べません)の外観モデル:
+
+This work is based on "A6m3" (https://sketchfab.com/3d-models/a6m3-5db42f9a1fda4c5492561b61f87a9058) by manilov.ap (https://sketchfab.com/manilov.ap) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+
+追加の機体の諸元(寸法・質量・慣性・脚の位置など)は、公表値のほか、FlightGear の A6M2 と McDonnell-F-4-Phantom(どちらも GPL v2 以降。作者: Tatsuhiro Nishioka、BARANGER Emmanuel ほか)の飛行モデルから、物理量(寸法・慣性・脚の位置・ばね・推力など)を、単位を換算して使いました(3D モデル・空力の数表・コードは使っていません)。
+
 ## 空力データ
 
 F-16 の空力係数は NASA TP-1538 (Nguyen et al., 1979, "Simulator Study of Stall/Post-Stall Characteristics of a Fighter Airplane With Relaxed Longitudinal Static Stability") の風洞データをもとに作成しました。

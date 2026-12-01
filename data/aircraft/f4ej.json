@@ -5,7 +5,7 @@
   "length_m": 19.2,
   "aero": "simple",
   "thrust": "jet",
-  "_comment": "F-4EJ(航空自衛隊)。**諸元は公表値、空力は公表の諸元・性能からの推定で、根拠が弱い**(NASA CR-2144 の F-4C の微係数は、スキャン画像で読めず未使用。AIRCRAFT.md)。2026-11-30。",
+  "_comment": "F-4EJ(航空自衛隊)。**諸元は公表値、空力は公表の諸元・性能からの推定で、根拠が弱い**(NASA CR-2144 の F-4C の微係数は、スキャン画像で読めず未使用。AIRCRAFT.md)。2026-11-30。 脚の位置(軸距 8.0 m・輪距 5.5 m・重心の高さ 約 2.5 m)は、FlightGear の F-4(YASim。GPLv2)の寸法を参考にした(2026-11-30)。",
   "mass": 18000.0,
   "ixx": 34000.0,
   "iyy": 165000.0,
@@ -29,7 +29,7 @@
   "flap_zero_above_mps": 129.0,
   "flap_cl": 0.5,
   "flap_cd": 0.05,
-  "flap_cm": -0.10,
+  "flap_cm": -0.1,
   "wing_area": 49.2,
   "wing_span": 11.71,
   "mean_chord": 4.89,
@@ -42,22 +42,102 @@
   "alpha_min": -10.0,
   "roll_rate_max": 3.5,
   "dh_rate_max": 40.0,
-  "wheel_z": 2.1,
-  "wheelbase": 7.1,
+  "wheel_z": 2.5,
+  "wheelbase": 8.0,
   "wheels": [
-    {"name": "nose", "pos": [4.7, 0.0, 2.1], "k": 2.3e5, "c_comp": 3.1e4, "c_reb": 4.3e4, "nose": true},
-    {"name": "main_l", "pos": [-2.4, -2.7, 2.1], "k": 4.3e5, "c_comp": 6.8e4, "c_reb": 9.7e4, "nose": false},
-    {"name": "main_r", "pos": [-2.4, 2.7, 2.1], "k": 4.3e5, "c_comp": 6.8e4, "c_reb": 9.7e4, "nose": false}
+    {
+      "name": "nose",
+      "pos": [
+        5.6,
+        0.0,
+        2.5
+      ],
+      "k": 230000.0,
+      "c_comp": 31000.0,
+      "c_reb": 43000.0,
+      "nose": true
+    },
+    {
+      "name": "main_l",
+      "pos": [
+        -2.4,
+        -2.75,
+        2.5
+      ],
+      "k": 430000.0,
+      "c_comp": 68000.0,
+      "c_reb": 97000.0,
+      "nose": false
+    },
+    {
+      "name": "main_r",
+      "pos": [
+        -2.4,
+        2.75,
+        2.5
+      ],
+      "k": 430000.0,
+      "c_comp": 68000.0,
+      "c_reb": 97000.0,
+      "nose": false
+    }
   ],
-  "hard_points": [[0.0, 0.0, 0.0], [8.4, 0.0, 0.1], [-9.8, 0.0, 0.1], [-0.8, -5.85, -0.8], [-0.8, 5.85, -0.8], [0.4, 0.0, 1.0]],
+  "hard_points": [
+    [
+      0,
+      0,
+      0
+    ],
+    [
+      8.4,
+      0,
+      0.1
+    ],
+    [
+      -9.8,
+      0,
+      0.3
+    ],
+    [
+      -0.8,
+      -5.85,
+      -0.8
+    ],
+    [
+      -0.8,
+      5.85,
+      -0.8
+    ],
+    [
+      0.4,
+      0,
+      1.2
+    ]
+  ],
   "start_alpha": 4.278,
   "start_trim_dh": -0.376,
   "start_thrust": 20741.0,
   "aero_simple": {
-    "wing_area": 49.2, "wing_span": 11.71, "mean_chord": 4.89, "xcg_ref": 0.35,
-    "cl_alpha": 3.3, "alpha_stall": 25.0, "cd0": 0.0215, "k_induced": 0.16,
-    "cm0": 0.01, "cm_alpha": -0.2, "cm_dh": -0.0131, "cm_q": -4.0, "cz_q": -3.0,
-    "cy_beta": -0.9, "cl_beta": -0.10, "cn_beta": 0.10,
-    "cl_p": -0.35, "cl_dr": 0.0002, "cn_r": -0.25, "cl_da": -0.0022, "cn_dr": -0.0018
+    "wing_area": 49.2,
+    "wing_span": 11.71,
+    "mean_chord": 4.89,
+    "xcg_ref": 0.35,
+    "cl_alpha": 3.3,
+    "alpha_stall": 25.0,
+    "cd0": 0.0215,
+    "k_induced": 0.16,
+    "cm0": 0.01,
+    "cm_alpha": -0.2,
+    "cm_dh": -0.0131,
+    "cm_q": -4.0,
+    "cz_q": -3.0,
+    "cy_beta": -0.9,
+    "cl_beta": -0.1,
+    "cn_beta": 0.1,
+    "cl_p": -0.35,
+    "cl_dr": 0.0002,
+    "cn_r": -0.25,
+    "cl_da": -0.0022,
+    "cn_dr": -0.0018
   }
 }

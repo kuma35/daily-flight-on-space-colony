@@ -1,0 +1,16 @@
+{
+ "_comment": "manilov.ap の A6m3(CC BY 4.0)用の対応表。機首は既に -Z(yaw_deg 不要)。方向舵 RUL_NAPR だけが別部品(蝶番は前縁 z=3.76)。昇降舵・エルロンは主翼・水平尾翼と一体なので動かさない。プロペラ(VINT)は半透明の円盤なので回さない。脚は、尾輪(SHASSI_ZAD)だけがある(主脚の無い、脚を上げた形)。2026-11-30。",
+ "yaw_deg": 0,
+ "surfaces": [
+  {
+   "nodes": ["RUL_NAPR"],
+   "pivot": [0.0, 0.0, 3.76],
+   "axis": [0, 1, 0],
+   "source": "dr",
+   "gain": -1.0,
+   "max_deg": 30
+  }
+ ],
+ "hide": [],
+ "gear": ["SHASSI_ZAD"]
+}

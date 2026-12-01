@@ -79,6 +79,14 @@ var STALL_CL_MAX := 1.6
 ## 空母に着艦する海軍機は、大きな値を持つ(設計沈下率が大きい。2026-11-30 user 指摘)。`hard_landing_sink` 変数が、いまの上限(`_init` で、緩めない値)。
 var HARD_LANDING_SINK := Gear.HARD_LANDING_SINK
 var HARD_LANDING_SINK_RELAXED := Gear.HARD_LANDING_SINK_RELAXED
+## プロペラ機(諸元の `prop_power` が 0 より大きいとき。ジェットの推力の式の代わり)。推力 = スロットル × min(静止推力, 効率 × 出力 ÷ 速さ) × 密度比。
+## prop_power = 出力(W)、prop_eta = プロペラ効率、prop_static = 静止推力(N)、prop_torque = 全開のときの反トルク(N m。機体は逆向きに左ロールを受ける)。
+var PROP_POWER := 0.0
+var PROP_ETA := 0.8
+var PROP_STATIC := 8000.0
+var PROP_TORQUE := 0.0
+## 開始の速さ(m/s)。機種ごと(ジェットは 150。プロペラ機は、その最高速度の手前)。
+var START_SPEED := 150.0
 var WING_AREA := Aero.WING_AREA
 var WING_SPAN := Aero.WING_SPAN
 var MEAN_CHORD := Aero.MEAN_CHORD
@@ -172,6 +180,7 @@ func apply_spec(spec: Dictionary) -> void:
 			d["pos"] = Vector3(float(a[0]), float(a[1]), float(a[2]))
 			ws.append(d)
 		wheels = ws
+		_compute_ground_attitude()
 	if spec.has("hard_points") and typeof(spec["hard_points"]) == TYPE_ARRAY:    # 硬い点: [[x,y,z]...](重心・機首・尾部・左翼端・右翼端・腹の順)
 		var hs := []
 		for a in spec["hard_points"]:
@@ -181,6 +190,47 @@ func apply_spec(spec: Dictionary) -> void:
 		var up := String(key).to_upper()
 		if names.has(up) and typeof(get(up)) == TYPE_FLOAT and (typeof(spec[key]) == TYPE_FLOAT or typeof(spec[key]) == TYPE_INT):
 			set(up, float(spec[key]))
+
+
+## 地上で静止したときの機首上げ角(度。尾輪式の機体の 3 点姿勢。前輪式は 0 = 水平)。主脚と尾輪の接地点を結ぶ線が、地面に乗る姿勢。`_compute_ground_attitude` が、車輪から決める。
+var ground_pitch_deg := 0.0
+var _ground_main_x := 0.0
+var _ground_main_z := 0.0
+
+## 尾輪式(前輪が無い)の機体の、地上の姿勢を車輪の位置から決める。前輪があれば、水平のまま(0)。
+func _compute_ground_attitude() -> void:
+	ground_pitch_deg = 0.0
+	var mains := []
+	var tail = null
+	for w in wheels:
+		if w["nose"]:
+			return
+		if tail == null or w["pos"].x < tail["pos"].x:
+			tail = w
+	for w in wheels:
+		if w != tail:
+			mains.append(w)
+	if tail == null or mains.is_empty():
+		return
+	var mx := 0.0
+	var mz := 0.0
+	for w in mains:
+		mx += (w["pos"] as Vector3).x / mains.size()
+		mz += (w["pos"] as Vector3).z / mains.size()
+	var t: Vector3 = tail["pos"]
+	if mx - t.x < 0.5:
+		return
+	ground_pitch_deg = rad_to_deg(atan2(mz - t.z, mx - t.x))          # 尾輪のほうが、機体軸で高い(z が小さい)ほど、機首が上がる
+	_ground_main_x = mx
+	_ground_main_z = mz
+
+
+## 脚を出して静止したときの、重心の接地面からの高さ(m。静的な沈み 約 0.16 m を引く)。
+func ground_rest_height() -> float:
+	if ground_pitch_deg == 0.0:
+		return WHEEL_Z - 0.16
+	var th := deg_to_rad(ground_pitch_deg)
+	return _ground_main_z * cos(th) - _ground_main_x * sin(th) - 0.16
 
 
 # --- 座標の変換 ----------------------------------------------------------------
@@ -246,6 +296,11 @@ func lef_deflection(alpha_deg: float) -> float:
 ## スロットルの位置からの推力の目標値(N)。密度で減る。
 func thrust_target(p: Vector3) -> float:
 	var sigma := air_density(p) / RHO0
+	if PROP_POWER > 0.0:                                            # プロペラ機: 出力 ÷ 速さ(低速は静止推力で頭打ち)。アイドルは、わずかな抵抗(風車)
+		var v_air := maxf(vel.length(), 15.0)
+		var avail := minf(PROP_STATIC, PROP_ETA * PROP_POWER / v_air) * sigma
+		var idle := -0.03 * avail * clampf(v_air / 30.0, 0.0, 1.0) if vel.length() > 1.0 else 0.0         # アイドルの風車の抵抗(止まっているときは 0)
+		return lerpf(idle, avail, clampf(throttle, 0.0, 1.0))
 	var tmax := THRUST_MAX * pow(sigma, 0.8)
 	var tmil := tmax * THRUST_MIL_RATIO
 	var tidle := tmax * THRUST_IDLE_RATIO
@@ -302,6 +357,8 @@ func evaluate(p: Vector3, v: Vector3, b: Basis, w: Vector3) -> Dictionary:
 		m = Vector3(cl * WING_SPAN, cm * MEAN_CHORD, cn * WING_SPAN) * (qbar * WING_AREA)
 	if thrust_enabled:
 		f.x += thrust
+		if PROP_TORQUE > 0.0:                                          # プロペラの反トルク(左ロール)。出力 ∝ スロットル × 密度
+			m.x -= PROP_TORQUE * clampf(throttle, 0.0, 1.0) * rho / RHO0
 	return {"force": f, "moment": m, "alpha": alpha, "beta": beta, "speed": speed, "qbar": qbar, "mach": mach, "rho": rho}
 
 

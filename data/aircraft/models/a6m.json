@@ -1,0 +1,11 @@
+{
+  "_comment": "零戦の外観モデルの取り込み手順(tools/models/import_model.py)。元の zip は user が Sketchfab からダウンロードして、user://model_sources/a6m/ に置く。",
+  "id": "a6m",
+  "dest": "a6m",
+  "title": "A6m3",
+  "author": "manilov.ap",
+  "source_url": "https://sketchfab.com/3d-models/a6m3-5db42f9a1fda4c5492561b61f87a9058",
+  "license": "CC-BY-4.0",
+  "zip_sha256": "5a02116bc454982e02b6df6340f4b34b7781ac21557eb8fcf25cc18f73e00503",
+  "rig": "rigs/a6m.json"
+}

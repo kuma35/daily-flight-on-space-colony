@@ -1,0 +1,171 @@
+{
+  "name": "a6m",
+  "label": "零戦",
+  "visual": "a6m",
+  "length_m": 9.06,
+  "aero": "simple",
+  "thrust": "prop",
+  "fcs": "direct",
+  "_comment": "零戦(A6M2〜A6M3 相当)。諸元は公表値と FlightGear の A6M2(GPLv2+、JSBSim)の物理量(寸法・慣性・脚の位置・ばね)を参考にし、空力は式型の推定。根拠は弱い(AIRCRAFT.md)。2026-11-30。",
+  "mass": 2500.0,
+  "ixx": 4208.0,
+  "iyy": 4254.0,
+  "izz": 7834.0,
+  "ixz": 0.0,
+  "engine_h": 1500.0,
+  "prop_power": 700000.0,
+  "prop_eta": 0.8,
+  "prop_static": 8000.0,
+  "prop_torque": 1200.0,
+  "thrust_lag": 0.6,
+  "dh_max": 25.0,
+  "da_max": 20.0,
+  "dr_max": 25.0,
+  "airbrake_cd": 0.0,
+  "gear_cd": 0.04,
+  "gear_limit_mps": 100.0,
+  "flap_max_deg": 40.0,
+  "flap_rate_dps": 10.0,
+  "flap_full_below_mps": 55.0,
+  "flap_zero_above_mps": 85.0,
+  "flap_cl": 0.45,
+  "flap_cd": 0.08,
+  "flap_cm": -0.08,
+  "wing_area": 22.438,
+  "wing_span": 12.0,
+  "mean_chord": 2.5,
+  "stall_cl_max": 1.2,
+  "hard_landing_sink": 5.5,
+  "hard_landing_sink_relaxed": 7.0,
+  "aoa_band_low": 2.5,
+  "aoa_band_high": 6.5,
+  "nz_max": 6.0,
+  "nz_min": -2.5,
+  "alpha_max": 13.0,
+  "alpha_min": -8.0,
+  "roll_rate_max": 2.8,
+  "direct_vref": 115.0,
+  "dh_rate_max": 60.0,
+  "wheel_z": 1.8,
+  "wheelbase": 6.5,
+  "wheels": [
+    {
+      "name": "tail",
+      "pos": [
+        -4.75,
+        0.0,
+        0.62
+      ],
+      "k": 30000.0,
+      "c_comp": 6000.0,
+      "c_reb": 8000.0,
+      "nose": false,
+      "steer": -1.0
+    },
+    {
+      "name": "main_l",
+      "pos": [
+        1.75,
+        -1.8,
+        1.8
+      ],
+      "k": 86000.0,
+      "c_comp": 17000.0,
+      "c_reb": 24000.0,
+      "nose": false
+    },
+    {
+      "name": "main_r",
+      "pos": [
+        1.75,
+        1.8,
+        1.8
+      ],
+      "k": 86000.0,
+      "c_comp": 17000.0,
+      "c_reb": 24000.0,
+      "nose": false
+    }
+  ],
+  "hard_points": [
+    [
+      0.0,
+      0.0,
+      0.0
+    ],
+    [
+      3.4,
+      0.0,
+      1.2
+    ],
+    [
+      -5.0,
+      0.0,
+      -0.2
+    ],
+    [
+      0.2,
+      -6.0,
+      -0.2
+    ],
+    [
+      0.2,
+      6.0,
+      -0.2
+    ],
+    [
+      0.7,
+      0.0,
+      1.1
+    ]
+  ],
+  "start_speed": 100.0,
+  "start_alpha": 0.005,
+  "start_trim_dh": -0.002,
+  "start_thrust": 3150.0,
+  "aero_simple": {
+    "wing_area": 22.438,
+    "wing_span": 12.0,
+    "mean_chord": 2.5,
+    "xcg_ref": 0.35,
+    "cl_alpha": 4.5,
+    "alpha_stall": 16.0,
+    "cl0": 0.17,
+    "cd0": 0.022,
+    "k_induced": 0.05,
+    "cm0": 0.0,
+    "cm_alpha": -0.45,
+    "cm_dh": -0.0175,
+    "cm_q": -8.0,
+    "cz_q": -4.0,
+    "cy_beta": -0.8,
+    "cl_beta": -0.08,
+    "cn_beta": 0.08,
+    "cl_p": -0.5,
+    "cn_r": -0.12,
+    "cl_da": -0.003,
+    "cn_da": 0.0004,
+    "cy_dr": 0.003,
+    "cn_dr": -0.0015,
+    "cl_dr": 0.0003
+  },
+  "test_v_rot": 38.0,
+  "test_pitch_deg": 8.0,
+  "visual_offset": [
+    -0.73,
+    0.0
+  ],
+  "gear_draw": [
+    "main_l",
+    "main_r"
+  ],
+  "_hard_points_note": "機首 = プロペラの下端、腹 = 増槽の底。実物(プロペラ下端 1.67 m・増槽 1.33 m)より小さく簡略化(ブレーキで前のめりになっても、プロペラが少し触れたくらいでは墜落しない。プロジェクトの衝突判定の方針)。",
+  "prop": {
+    "diameter_m": 2.9,
+    "hub": [
+      3.345,
+      0.135
+    ],
+    "blades": 3
+  }
+}

@@ -78,6 +78,8 @@ func _make_flight(s: float, t: float, alt: float, dirv: Vector3, gear := true) -
 	var up: Vector3 = _physics.up_at(fl.pos)
 	var d := (dirv - up * dirv.dot(up)).normalized()
 	fl.basis = Basis(d.cross(up).normalized(), up, -d)
+	if gear:
+		fl.basis = Basis(d.cross(up).normalized(), deg_to_rad(fl.ground_pitch_deg)) * fl.basis        # 尾輪式は、3 点姿勢(機首上げ。脚を出した場面だけ)
 	fl.thrust = 0.0
 	_shared_fcs.reset()
 	_shared_fcs.prepare(fl)
@@ -86,7 +88,7 @@ func _make_flight(s: float, t: float, alt: float, dirv: Vector3, gear := true) -
 
 ## 静止の接地の高さ(重心。舗装の上)。
 func _rest_alt() -> float:
-	return 0.27 + (float(_spec.get("wheel_z", 1.9))) - 0.16
+	return 0.27 + Flight.new(_physics, _spec).ground_rest_height()
 
 
 func _new_fcs(fl) -> FCS:
@@ -144,6 +146,7 @@ func _takeoff(kind: String, sign: float, v_rot: float) -> Dictionary:
 		var up: Vector3 = _physics.up_at(fl.pos)
 		var dirv: Vector3 = (_physics.spinward_at(fl.pos) as Vector3).normalized() * sign
 		fl.basis = Basis(dirv.cross(up).normalized(), up, -dirv)
+		fl.basis = Basis(dirv.cross(up).normalized(), deg_to_rad(fl.ground_pitch_deg)) * fl.basis
 	var fcs := _new_fcs(fl)
 	for k in 180:                                   # 先に 3 s 静止(沈みを落ち着かせる)
 		fcs.update(fl, 0.0, 0.0, 0.0, DT)
@@ -159,9 +162,18 @@ func _takeoff(kind: String, sign: float, v_rot: float) -> Dictionary:
 		var spd: float = fl.vel.length()
 		var pitch_now: float = fl.flight_data()["pitch_deg"]
 		var pull := 0.0
-		if spd > v_rot and not lifted:
-			pull = clampf(0.15 * (11.0 - pitch_now), -0.3, 1.0)
-		fcs.update(fl, pull, 0.0, 0.0, DT)
+		var v_r: float = float(_spec.get("test_v_rot", v_rot)) if not _spec.is_empty() else v_rot
+		var pitch_t: float = float(_spec.get("test_pitch_deg", 11.0))
+		if spd > v_r and not lifted:
+			pull = clampf(0.15 * (pitch_t - pitch_now), -0.3, 1.0)
+		elif not lifted and _shared_fcs.direct:                                # 直結の機体: 回転の前は、ピッチ 0° を保つ
+			pull = 0.0 if fl.ground_pitch_deg > 0.0 else clampf(0.1 * (0.0 - pitch_now), -0.3, 0.3)          # 尾輪式は、手放し(3 点姿勢のまま加速して、自分で浮く)
+		var roll_cmd := 0.0
+		if _shared_fcs.direct:                                                # 直結の機体(人が操縦する): 翼を水平に、離地後は上昇のピッチを保つ
+			roll_cmd = clampf(-0.04 * float(fl.flight_data()["roll_deg"]) - 0.3 * fl.omega.x, -1.0, 1.0)
+			if lifted:
+				pull = clampf(0.1 * (pitch_t - pitch_now), -0.3, 0.5)
+		fcs.update(fl, pull, roll_cmd, 0.0, DT)
 		fl.step(DT)
 		t += DT
 		if lifted and t - t_lift < 2.0:
@@ -178,6 +190,8 @@ func _takeoff(kind: String, sign: float, v_rot: float) -> Dictionary:
 		if fl.crashed:
 			out["crashed"] = true
 			out["reason"] = fl.crash_reason
+			if not _spec.is_empty():
+				print("    (墜落: %s %s・t=%.1f s・速さ %.1f m/s・ピッチ %.1f°・バンク %.1f°)" % [fl.crash_reason, fl.crash_detail, t, fl.vel.length(), fl.flight_data()["pitch_deg"], fl.flight_data()["roll_deg"]])
 			break
 	if not lifted:
 		print("    (離地せず: 40 s 後 %.1f m/s・走った距離 %.0f m・迎角 %.1f°)" % [fl.vel.length(), fl.pos.distance_to(p0), fl.flight_data()["alpha"]])
@@ -236,6 +250,7 @@ func _land(alt0: float, gamma: float, speed: float, pitch: float, brake_after: f
 		if fl.crashed:
 			out["crashed"] = true
 			out["reason"] = fl.crash_reason
+			out["detail"] = "%s t=%.1f pitch=%.1f v=%.1f" % [fl.crash_detail, t, fl.flight_data()["pitch_deg"], fl.vel.length()]
 			if fl.crash_reason == "hard_landing":
 				out["td_sink"] = fl.touchdown_sink
 			break
@@ -248,6 +263,11 @@ func _land(alt0: float, gamma: float, speed: float, pitch: float, brake_after: f
 
 func _check_landing() -> void:
 	print("\n[着陸・ブレーキ]")
+	if not _spec.is_empty() and Flight.new(_physics, _spec).ground_pitch_deg > 0.0:          # 尾輪式(零戦): 遅い進入(約 45 m/s)・3 点に近い姿勢で降りる
+		var tail := _land(3.0, -1.5, 45.0, 9.0, -1.0)
+		print("  尾輪式の軟着陸(沈下 %.1f m/s)・ブレーキなし: 停止まで %.0f m(%.0f s)・墜落 %s %s" % [tail["td_sink"], tail["stop_dist"], tail["t_stop"], tail["crashed"], tail["reason"] + " " + str(tail.get("detail", ""))])
+		_expect("尾輪式: 軟着陸して、墜落せず、止まる", not tail["crashed"] and tail["stop_dist"] > 0.0, true)
+		return
 	var braked := _land(6.0, -2.0, 75.0, 7.0, 1.0)
 	print("  軟着陸(沈下 %.1f m/s)・ブレーキ: 停止まで %.0f m(%.0f s)・墜落 %s" % [braked["td_sink"], braked["stop_dist"], braked["t_stop"], braked["reason"]])
 	_expect("軟着陸: 墜落しない・止まる", not braked["crashed"] and braked["stop_dist"] > 0.0, true)

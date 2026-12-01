@@ -578,6 +578,7 @@ FlightGear 版(Claude が取得)を、一時フォルダへ展開して調べ、
 | ~~敵機の外観~~ **使用をやめた(2026-11-13)。この行の「改変」「置き場所」「状態」は当時の記録で、今は当てはまらない(変換スクリプトはデータ置き場へ移動、`user://models/` のファイルは削除、敵機は自作のモデル)** | F16-C Falcon | Carlos.Maciel | https://sketchfab.com/3d-models/f16-c-falcon-4bc2ff75dc584af2afd0aa6bd8b79015 | CC BY 4.0(ページの表示。作者が Sketchfab に 2022-02-28 に公開) | **2026-11-06**(ユーザーがダウンロード。Sketchfab の glTF は "ARCHIVE UNAVAILABLE" で、.blend だけ) | Blender 4.0.2 で .glb に変換: 操縦士・射出座席を外す、全長を実機の 15.06 m に拡大(約 1.65 倍。元は約 9.1 m)、原点を外形の中心へ。変換は `tools/models/blend_to_glb_f16c.py` | データ置き場 `~/work/daily-flight-on-space-colony-data/models/CarlosMaciel/F16-C_Falcon/`(`source/` に元の .blend、`textures/` に PNG 4 枚、`export/F16-C_Falcon.glb`)。ゲームは `user://models/F16-C_Falcon.glb` を実行時に読む。**リポジトリには入れない** | **敵機の外観として組み込み済み**(`scripts/aircraft_visual.gd`。2026-11-06)。差し替えは、同名のファイルを置き換えるか、`enemy_model_path` を変える(全長は自動で 15.06 m に合わせる) |
 | 自機の外観(追尾視点。**試用中**。リポジトリに入れない) | F-16 Fighting Falcon | k.botond431 | https://sketchfab.com/3d-models/f-16-fighting-falcon-f4a4568d8a624026a675090852fb9546 | CC BY 4.0(`license.txt` の表示) | **2026-11-20**(ユーザーがダウンロード。zip の sha256 `bb6b7d4f421de047bcc828ace64077658bb48edc6ababa39b453d303d2a419a9`) | 無し(zip の中身のまま。`rig.json` と `credit.txt` を足した) | `user://models/k_f16/`(`scene.gltf`・`scene.bin`・`textures/`・`rig.json`・`credit.txt`)。**リポジトリには入れない** | 出所の調査(上の「k.botond431 の出所の調査」)は、流用の証拠なし・確証なし。公開物には、出所を確認できるまで入れない |
 | 追加の機体 F-4EJ の外観(オプション。配布に同梱) | F4 | manilov.ap | https://sketchfab.com/3d-models/f4-f7d8189af9fb40db9b4968830aabe29e | CC BY 4.0(zip の license.txt の表示) | **2026-11-30**(user がダウンロード。zip の sha256 `4b09577996f0b934b3be16f6944ff8c9630792d694fada7219995f213dfd709c`) | 無し(zip の中身のまま。`rig.json`(`data/aircraft/rigs/f4ej.json`)と `credit.txt` を足した。Sketchfab の書き出しが約 56.7° 回っているので yaw_deg 236.7) | `user://models/f4ej/`。取り込みは `python3 tools/models/import_model.py f4ej`(元の zip は `user://model_sources/f4ej/`)。**リポジトリには入れない** | 米軍仕様の汎用 F-4(F-4EJ ではない。user 了承)。動翼は別部品でないので動かない。脚(`gear`)は出し入れできる。40.5k 三角形・メッシュ約 119 |
+| 追加の機体 零戦の外観(オプション。配布に同梱) | A6m3 | manilov.ap | https://sketchfab.com/3d-models/a6m3-5db42f9a1fda4c5492561b61f87a9058 | CC BY 4.0(zip の license.txt の表示) | **2026-11-30**(user がダウンロード。zip の sha256 `5a02116bc454982e02b6df6340f4b34b7781ac21557eb8fcf25cc18f73e00503`) | 無し(zip の中身のまま。`rig.json`(`data/aircraft/rigs/a6m.json`)と `credit.txt` を足した。機首は既に -Z) | `user://models/a6m/`。取り込みは `python3 tools/models/import_model.py a6m`(元の zip は `user://model_sources/a6m/`)。**リポジトリには入れない** | A6M3(32 型)。方向舵(RUL_NAPR)だけ別部品で動く。プロペラは半透明の円盤(回さない)。**主脚が無い(脚を上げた形)**・尾輪(SHASSI_ZAD)だけが脚の出し入れ。24.3k 三角形 |
 
 - **2026-11-27 user の決定: 自機の外観(k_f16)を、出典を明記して、配布データに同梱する**(`tools/pack_release_data.py` が `model-k_f16.zip` にし、CC BY 4.0 の表示 `NOTICE-k_f16.txt` を付ける)。**下の出所の疑いは残る**(権利者から求めがあれば、配布から外す)。リポジトリには入れない(従来どおり)。README・`CREDITS.md` に表示した。
 - 元の .blend の sha256: `3c138841c3c4d35ccb2ac4c8ff78f9318939bcce8de1c5c15c44175266495de1`
@@ -896,3 +897,16 @@ F-16 を参考にした HUD を、2D の描画部品として作った。描く�
 - 脚の位置・硬い点: 実機の寸法(軸距 7.1 m・輪距 5.4 m)からの概算。
 - 離陸(`f16_ground_check` を AC=f4ej で実行): 軸方向 約 614 m・93 m/s で離地、27 も離地。**スピンワード(09)は、推力重量比が F-16 より低く、滑走路 2.5 km では離地できない**。着陸・ブレーキは F-16 と同様に OK。
 - 自動着陸(U)は、F-16 の調整なので、F-4EJ では断る(手動)。
+
+
+## 零戦(A6M)の飛行データの根拠(2026-11-30。式型 `scripts/aero_simple.gd` + プロペラ推力)
+
+**根拠は弱い**(公表の諸元と、FlightGear の A6M2 の物理量・性能の要約からの推定)。
+
+- 参照: FlightGear A6M2(GPLv2+、作者 Tatsuhiro Nishioka。JSBSim。`A6M2-jsbsim.xml`)。**数表(CN・CX の迎角の表)は写さず**、物理量(寸法・慣性 Ixx 3104・Iyy 3138・Izz 5778 slug ft² を kg m² に換算・脚の位置とばね 5896 lb/ft を N/m に換算)と、ヘッダの要約(CL-alpha 4.5/rad・CL0 0.17・CLmax 1.2・CD0 0.02)を、**単位を換算して使った**(`a6m.json`)。GPL の数表を取り込むかは、必要になったときに user に確認する。
+- 諸元: 翼面積 22.438 m²・翼幅 12.0 m・全長 9.06 m・栄 12 型 940 hp(約 700 kW)。質量 2,500 kg(全備の目安)。
+- プロペラ: 推力 = スロットル × min(静止推力 8 kN, 0.8 × 700 kW ÷ 速さ) × 密度比。反トルク 1,200 N m(全開・海面。左ロール)。ジャイロ(engine_h 1,500)は、操縦しやすさのため、実機の回転体の値より小さくした。
+- 制御: **直結**(`"fcs": "direct"`。フライ・バイ・ワイヤではない)。スティック = 舵の角度。**自動トリム**(地上でも効く。手放しで、いまの速さの 1 G を支える迎角へ。地上では、3 点姿勢のまま加速して自分で浮く。トリムが 0 のままだと、速さとともに機首が下がり、尾が浮いて前のめりになる)。荷重が上限(6 G)を超えたら、引く入力を戻す(人間の限界)。速度が基準(115 m/s)を超えたら、昇降舵の効きを絞る。
+- 検査: 手放し 20 s で高度のずれ 0.2 m 以下(推力を固定・反トルクなしの条件。ゲームでは、スロットルの反トルクで、約 3°/s の左ロールがかかり、エルロンで直す)。失速速度(海面・1 G)約 38.6 m/s = 75 kt。離陸は、手放しで、軸方向 約 270 m・約 35.6 m/s(約 69 kt)で浮く(`f16_ground_check`、AC=a6m)。27・09 も離陸できる。
+- 着陸の検査: `f16_ground_check` の軟着陸・墜落の条件は F-16 用の数値なので、AC=a6m では NG が出る(想定)。零戦は、尾輪式の分岐(ブレーキなしの軟着陸)だけ見て、あとは手動で確認する。
+- 参考: FlightGear の McDonnell-F-4-Phantom(YASim、GPLv2。Baranger Emmanuel ほか): F-4EJ の脚の寸法(軸距 約 8.0 m・輪距 5.5 m・重心の高さ 約 2.5 m)・J79 の推力(乾 11,905 lbf・AB 17,845 lbf)の確認に使った(寸法・物理量のみ)。

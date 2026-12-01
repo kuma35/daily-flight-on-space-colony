@@ -82,6 +82,91 @@ static func _builtin_with_gear() -> Dictionary:
 	return {"node": node, "loaded": false, "rig": null, "gear": gear, "gear_bottom_y": gear_bottom_y(node, gear)}
 
 
+## 外観に無い主脚を、車輪の位置(機体軸。x 前・y 右・z 下。原点 = 重心)に合わせて足す(支柱と車輪の簡単な形。出す・仕舞うアニメは無く、表示の切り替えだけ)。
+## wheels = 諸元の車輪(`pos` は Vector3)、names = 描く車輪の名前、offset = 外観の中心の、機体軸での位置(x, z)。戻り値は、最初は隠した 「Gear」のノード(holder の子)。
+static func add_drawn_gear(holder: Node3D, wheels: Array, names: Array, offset: Vector2) -> Node3D:
+	var gear := Node3D.new()
+	gear.name = "DrawnGear"
+	gear.visible = false
+	var mat := _body_material()
+	for w in wheels:
+		if not names.has(w["name"]):
+			continue
+		var p: Vector3 = w["pos"]
+		var radius := 0.33
+		var top_z := 0.45                                             # 支柱の付け根 = 翼の下面(機体軸 z)
+		var centre := _body_to_holder(Vector3(p.x, p.y, p.z - radius), offset)
+		var attach := _body_to_holder(Vector3(p.x, p.y, top_z), offset)
+		var tyre := MeshInstance3D.new()
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = radius
+		cyl.bottom_radius = radius
+		cyl.height = 0.22
+		tyre.mesh = cyl
+		tyre.material_override = mat
+		tyre.position = centre
+		tyre.rotation = Vector3(0.0, 0.0, PI * 0.5)                   # 軸を左右(X)に
+		gear.add_child(tyre)
+		var strut := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		box.size = Vector3(0.12, attach.y - centre.y, 0.22)
+		strut.mesh = box
+		strut.material_override = mat
+		strut.position = Vector3(centre.x, 0.5 * (attach.y + centre.y), centre.z)
+		gear.add_child(strut)
+	holder.add_child(gear)
+	return gear
+
+
+## 足した部品(脚・プロペラ)の色: 機体と同じ色(外観モデルの地の色に合わせた近似)。
+static func _body_material() -> StandardMaterial3D:
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.84, 0.82, 0.76)
+	mat.roughness = 0.8
+	return mat
+
+
+## プロペラの羽根(スロットル 0 のときに見せる)。ハブ hub(機体軸の x, z)に、直径 diameter の n 枚を、真上から等間隔(3 枚なら 0°・120°・240°)に並べる。
+## JP: 外観の半透明の円盤(`VINT`)は、スロットルが 0 でないときの絵。戻り値: {"blades": Node3D(最初は隠す), "disc": 円盤のノードか null}。
+static func add_prop_blades(holder: Node3D, hub: Vector2, diameter: float, n: int, offset: Vector2) -> Dictionary:
+	var blades := Node3D.new()
+	blades.name = "PropBlades"
+	blades.visible = false
+	blades.position = _body_to_holder(Vector3(hub.x, 0.0, hub.y), offset)
+	var mat := _body_material()
+	var r := diameter * 0.5
+	var root := 0.12
+	for k in n:
+		var arm := Node3D.new()
+		arm.rotation = Vector3(0.0, 0.0, deg_to_rad(360.0 * k / n))        # 機首から見て、真上から時計回りでなく反時計回り(3 枚は等間隔なので、向きは見た目に影響しない)
+		var blade := MeshInstance3D.new()
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		# 根元の幅 0.22 m・先端の幅 0.12 m の、薄い台形(厚さ 0.03 m の箱)
+		var w0 := 0.11
+		var w1 := 0.06
+		var hz := 0.015
+		var pts := [Vector3(-w0, root, -hz), Vector3(w0, root, -hz), Vector3(w1, r, -hz), Vector3(-w1, r, -hz),
+			Vector3(-w0, root, hz), Vector3(w0, root, hz), Vector3(w1, r, hz), Vector3(-w1, r, hz)]
+		var quads := [[0, 1, 2, 3], [5, 4, 7, 6], [4, 0, 3, 7], [1, 5, 6, 2], [3, 2, 6, 7], [4, 5, 1, 0]]
+		for q in quads:
+			for i in [0, 1, 2, 0, 2, 3]:
+				st.add_vertex(pts[q[i]])
+		st.generate_normals()
+		blade.mesh = st.commit()
+		blade.material_override = mat
+		arm.add_child(blade)
+		blades.add_child(arm)
+	holder.add_child(blades)
+	var disc = holder.find_child("VINT*", true, false)
+	return {"blades": blades, "disc": disc}
+
+
+## 機体軸の点を、外観(holder)の座標へ。外観は 前 = −Z・上 = +Y・右 = +X。offset = 外観の中心の、機体軸での (x, z)。
+static func _body_to_holder(p: Vector3, offset: Vector2) -> Vector3:
+	return Vector3(p.y, -(p.z - offset.y), -(p.x - offset.x))
+
+
 ## 機体の名前のフォルダ(存在するときだけ。名前が空・不正・フォルダが無いときは "")。
 static func model_dir(name: String) -> String:
 	if not is_valid_name(name):
