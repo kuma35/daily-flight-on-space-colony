@@ -85,6 +85,14 @@ A に加えて、次が必要です。
 | HP ENVY Laptop 13-ba1015TX | Windows 11 / i7-1165G7 / NVIDIA MX450 / 16 GB | full-windows | 動作確認済み |
 | ASUS ZENBOOK(UX21A) | i7-3517U(Intel HD Graphics 4000(IVB CT2))/ 4 GB | full-linux with `--compat` | `./run.sh --compat` ロード時間が長い。 24fps出ない。 複雑な地形・建物が視界に入るとしばらくフリーズしたり落ちたりする。 |
 
+### Linux の Wayland での注意
+
+`--display-driver wayland` を付けて起動しないでください。機体を切り替えた
+(Alt+4〜6 や ✈ メニュー)直後に、スロットルのキー(`[` `]`)が効きません
+(ジョイスティックのレバーは効きます)。付けずに `godot4 --path .` で起動して
+ください(既定は X11 / XWayland で、正常に動きます)。起動時に「X11 が使えない」
+旨のエラーが出ることがありますが、動作に問題はありません。
+
 ### 別の方法: clone して、データ zip を足す
 
 ツールを使う人・コードを見たい人向けです。
@@ -120,7 +128,8 @@ A に加えて、次が必要です。
 ├─ terrain/<名前>/       地形(必須。セクタごとに 1 つ)
 ├─ endcap/south/         コロニーの南の端の山(富士山。任意)
 ├─ models/k_f16/         機体の外観モデル(追尾視点。任意)
-└─ models/f4ej/          F-4EJ の外観モデル(追加の機体。任意。無いと、その機体は選べない)
+├─ models/f4ej/          F-4EJ の外観モデル(追加の機体。任意。無いと、その機体は選べない)
+└─ models/a6m/           零戦の外観モデル(同上)
 ```
 
 [!NOTE]
@@ -141,7 +150,7 @@ A に加えて、次が必要です。
 3. ✈ メニュー(`F2`)で、機体・遊び方(通常・エアレース・射撃練習・対戦)・
    出発(空中・滑走路・最終進入)などを選べます。**機体を切り替えると、
    メニューを開いたまま一時停止する**ので、設定等してから、メニュー閉じてスタートです。
-4. メニューを開かずにALT+1,ALT+2,ALT+3,ALT+4(F-16),ALT+5(F-4EJ。追加の機体。外観モデルがあるときだけ。ほかの追加の機体は準備中で、メニューでは薄く、キーも効きません)では切り替え後メニューを開かず一時停止しません。
+4. メニューを開かずにALT+1,ALT+2,ALT+3,ALT+4(F-16),ALT+5(F-4EJ)・ALT+6(零戦)(追加の機体。外観モデルがあるときだけ。ほかの追加の機体は準備中で、メニューでは薄く、キーも効きません)では切り替え後メニューを開かず一時停止しません。
    その場でロボット(屋外)とビークルとF-16を相互に切り替えたいときに使用します。
 
 ### F-16 の操作(キーボード)
@@ -228,6 +237,13 @@ A に加えて、次が必要です。
 
 > This work is based on "F4"
 > (https://sketchfab.com/3d-models/f4-f7d8189af9fb40db9b4968830aabe29e)
+> by manilov.ap (https://sketchfab.com/manilov.ap)
+> licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+
+**零戦の外観モデル**(追加の機体。任意)の表示:
+
+> This work is based on "A6m3"
+> (https://sketchfab.com/3d-models/a6m3-5db42f9a1fda4c5492561b61f87a9058)
 > by manilov.ap (https://sketchfab.com/manilov.ap)
 > licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
 
