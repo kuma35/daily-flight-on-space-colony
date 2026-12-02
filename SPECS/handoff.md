@@ -25,7 +25,77 @@
    折り返さなくてよい(その前後で折り返す)。新しく書く・直す部分
    から守る(既存の行を一括で折り返し直さない)。
 
-## 最新の引き継ぎ(2026-12-01)
+## 最新の引き継ぎ(2026-12-02)
+
+**状態**: `flight-in-colony`。push 済みは `4235039` まで(Release
+`preview-20261202`。SPAD XIII 入り。古い preview は消した)。**未 push の
+コミットが 2 つ**: `5c25f63`(UH-1J)・`be366e1`(別 PC の確認は帰宅後、の
+記録)。作業ツリーはきれい。push の前に、CLAUDE.md の「push 前の個人情報の
+確認」をやる。
+
+**追加の機体は全部揃った**(F-4EJ・零戦・SPAD XIII・UH-1J。user の実機確認
+OK は、UH-1J の「補助なし」と「着陸・オートローテーション」の 2 項目を除く)。
+
+**この 2 日にやったこと**
+- 零戦: 手放しで 3 点姿勢から浮くよう、車輪の位置・自動トリム(地上でも効く)・
+  外観(主脚を描く・3 翅プロペラ。停止時とそれ以外で切り替え)を直した。
+- F-16 の空力表(TP-1538)の読み合わせの修正をコミットした。
+- SPAD XIII: 固定脚(`gear_fixed`)・外観(mgg8 の C.1・CC0。赤い翅を
+  `prop_carve` で取り除き、濃い茶色の 2 翅に差し替え)・地上で外観を水平に
+  見せる(`ground_visual_level`)・追尾カメラが地面の下へ潜らない(0.3 m)。
+- UH-1J(ヘリ。段階 4): ヘリ用の自作の式(`F16Flight._evaluate_heli`)・
+  `"fcs": "heli"`(補助あり・なしをメニューで切り替え。`UiState.heli_assist`)・
+  スキッド(`mu_skid`)・ホイールブレーキ無し(`wheel_brake` 0)・ヘリ用の HUD・
+  回るロータ(`AircraftVisual.add_rotor`)・外観は manilov.ap の Uh1(CC BY。
+  mgg8 の UH-1H(CC0)は、ロータが胴体のメッシュに含まれるので不採用)。
+  根拠は `AIRCRAFT.md` の末尾。`SPECS/aircraft-types.md` の段階 4。
+- Release を `preview-20261202` に作り直した(遊ぶ用 6 種 + edit-tools)。
+  UH-1J は、まだ入っていない(未 push・Release 前)。
+
+**次の作業(帰宅後。順序は user 決定)**
+1. UH-1J の未確認 2 項目の実機確認(`pending-checks.md` の UH-1J の節)。
+   「補助なし」(メニューのチェックを切る)は、難しいが、すぐには落ちない
+   のが目標。着陸は、スキッドで接地・コレクティブ最小のオートローテーション
+   で降下率 約 7 m/s。ホバーの操作感が合わなければ、`data/aircraft/uh1j.json`
+   の値(`rotor_tilt_deg`・`rotor_damp_p/q`・`tail_auth`・`heli_*`)を調整。
+2. push(個人情報の確認つき)→ Release の作り直し(`python3
+   tools/pack_play_bundles.py` → `--verify` → 個人情報の grep → `gh release
+   create preview-<日付>`。前の preview は消す。README の取得例・zip の大きさを
+   更新)。UH-1J の外観(`model-uh1j.zip`)も自動で入る(CC BY)。
+3. 別 PC・Windows の動作確認(保留していたが、機体が揃ったので、帰宅後に)。
+   Release の zip を渡す手順を案内する。
+4. その他: Wayland ドライバでスロットルのキーが効かない件(既知・未解決。
+   `--display-driver wayland` を付けない運用。`README.md`)。F-16 の空力表の
+   CY・Cl の δa/δr の表(約 1,500 セル)は、比べられていない。UH-1J の
+   既知の制限: 地上のロール抑え(`f16_gear.gd` の `ROLL_HOLD_K`)が F-16 向けの
+   まま・オートローテーションの再突入(着地の引き起こし)は簡略・HUD の
+   ヘリ用はヘリパッド・ILS 無し。空港のヘリパッドは無い。
+
+**リポジトリの外のデータ**(消さない)
+- `user://models/{k_f16,f4ej,a6m,spad13,uh1j}/`: 取り込み済みの外観(k_f16 の
+  `rig.json` に `airbrake`)。`user://model_sources/{f4ej,a6m,spad13,spad13_b,
+  uh1j,uh1j_a_unused}/`: 取り込み用の元の zip(`spad13_b` = 不採用の Flying
+  Circus、`uh1j_a_unused` = 不採用の mgg8 の UH-1H)。
+- `~/work/daily-flight-on-space-colony-data/aircraft-sources/`: FlightGear 等の
+  元の zip(参考用)。`~/work/daily-flight-on-space-colony-releases/play-<日付>/`: 作った
+  Release の zip(古い日付は、消してよい)。
+
+**教訓**
+- 外観モデルの部品が胴体のメッシュに含まれる(ロータ・プロペラなど)ときは、
+  三角形の重心の範囲で取り除く(`remove_prop_mesh`。モデルごとの範囲は
+  `rig.json` の `prop_carve`)。別部品のモデルは、`rig.json` の `hide` で足りる。
+- 外観が水平な姿勢で作られた尾輪式(SPAD)は、物理の 3 点姿勢と合わないので、
+  地上では外観を主脚まわりに回して水平に見せる(`ground_visual_level`)。
+- ヘリは、中立のサイクリックを、ホバーの釣り合い(トリム)にしておく。補助は、
+  トリムの残りだけを打ち消す(二重に打ち消すと、手放しで流れ続ける)。
+- critic のレビューは毎回、重大でない食い違い(文書・0 割り・設定の逆効果)を
+  見つけた。コミット前に、必ず回す。
+
+---
+
+**(これより後ろは過去の引き継ぎ。特に必要なときだけ読む)**
+
+## 引き継ぎ(2026-12-01)(当時の最新)
 
 **状態**: `flight-in-colony`。push 済みは `8603c8c` まで(Release
 `preview-20261130b`)。**未 push のコミットが 2 つ**: `5c7f6c1`(零戦の
