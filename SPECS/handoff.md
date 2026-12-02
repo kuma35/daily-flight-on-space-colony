@@ -25,7 +25,58 @@
    折り返さなくてよい(その前後で折り返す)。新しく書く・直す部分
    から守る(既存の行を一括で折り返し直さない)。
 
-## 最新の引き継ぎ(2026-12-02)
+## 最新の引き継ぎ(2026-12-03)
+
+**状態**: `flight-in-colony`。**未 push**(origin より 16 コミット先。最後は
+handoff 更新のコミット。その前は `e784639`)。作業ツリーはきれい。
+
+**Android 版(SH-54D)を進めた**。計画は `SPECS/android-plan.md`、計測は
+`SPECS/android.md`、実機の確認は `SPECS/pending-checks-android.md`(PC 版の
+`pending-checks.md` と分ける。user 指示)。
+- 実機の起動(端末を USB でつなぐ。地形は PC で軽くしたもの):
+  `python3 -I tools/android_pack.py hamamatsu kurashiki2 okutama2 --out /tmp/android_terrain --lod2 3 --min-side 20 --min-height 20 --override okutama2:5:8`
+  → `tools/android/build_perf_apk.sh --terrain-dir /tmp/android_terrain --flight --settings "render_scale=0.4;shadows=0" --ui "end_mountain=false;building_detail=true;help_visible=false;start_mode=4"`
+  (`/tmp/android_terrain` は再起動で消える。消えたら作り直す)。
+- タッチ操作(`scripts/android/touch_controls.gd`。`tools/android/flight_stats.gd`
+  が root に置く)は、操縦の対象で配置を替える:
+  - F-16: スティック・ラダー・スロットル(初期は下端。空中スタートは触るまで
+    出発の推力)、ボタンはゲームの GUN・ゲームの MSL・A-BRK(トグル。
+    再スタートで OFF)・GEAR・VIEW・CENTER。W-BRK・FLAP・TGT・HUD のボタンは
+    消して自動にした(接地中の THR 0% で自動ブレーキ。速さに応じて段階的)。
+  - ロボット・ビークル: スティック = 前後と向き、スロットル = BOOST、
+    ボタンは UP・DOWN・CENTER とビークルだけ GEAR(走行 ⇔ 飛行)。効かない
+    ボタン・BOOST は暗く描く。
+  - 見回しは画面の中央だけ(F-16 の追尾視点はピンチでズームも)。Android では、
+    タッチから作られるマウスの動きでは見回さない。色は HUD の色に合わせる。
+- 実機の確認待ちの項目: `pending-checks-android.md` の先頭の節
+  「ロボット・ビークルのタッチ操作」の残り(スティック・BOOST・UP/DOWN・
+  見回し)。ほかの節は、すべて確認済み。
+- 既知: 端末が落ちるのは、他アプリのメモリ圧迫(lmkd)が原因らしい
+  (YouTube 等を閉じると落ちない)。
+
+**次の作業**
+1. ロボット・ビークルのタッチ操作の実機確認(user)。
+2. 左下の状態表示とメッセージの帯が、スロットル・スティックと重なる件。
+3. push(事前に個人情報を確認)。
+4. Android の残りの段階: E(発熱・長時間・ライフサイクル)、F(署名・
+   README・アプリ内の出典)。他の機体(F-4EJ・零戦・SPAD・UH-1J)の
+   タッチ操作は未確認(UH-1J のコレクティブの扱いなど)。
+5. 前回からの残り(別 PC・Windows の確認、速度表示の既定値など)は、
+   下の 2026-12-02 の節。
+
+**教訓**
+- Sonnet 5.5 の safeguard が、ゲームの GUN・MSL・標的の語を兵器開発と
+  誤解して止めた。応答・計画・依頼文・コミットでは「ゲームの GUN」の
+  ように、ゲーム内のものと明記する(user 指示)。
+- adb の `input` では 2 本指(ピンチ)を再現できない。実機の確認は user に頼む。
+- 自動ブレーキを全量で掛けると、着陸直後の高速で機首が下がって墜落する
+  (自動着陸と同じ、速さに応じた掛け方を使う)。
+
+---
+
+**(これより後ろは過去の引き継ぎ。特に必要なときだけ読む)**
+
+## 引き継ぎ 2026-12-02(当時の最新)
 
 **状態**: `flight-in-colony`。**push 済み(`270809f`)**。作業ツリーはきれい。
 Release `preview-20261202` は、UH-1J 入りの zip(遊ぶ用 6 種 + edit-tools +
