@@ -17,15 +17,16 @@ const THROTTLE_LEN := 520.0
 const MARGIN_X := 110.0
 const BTN_SIZE := Vector2(150.0, 100.0)
 
-## ボタン: [表示, アクション, 押している間だけか(true)/ 1 回押すだけか(false)]
+## ボタン: [表示, アクション, 種類]。種類: "hold" = 押している間だけ、"tap" = 1 回押すだけ、
+## "toggle" = 押すたびに ON / OFF(ON の間、アクションを押し続ける。A-BRK。user 指示 2026-12-03)
 ## JP: 画面が小さいので、自動にできる操作のボタンは置かない(user 指示 2026-12-03):
 ## ホイールブレーキ = 接地中に THR 0% で自動(`f16_scene.gd` の AUTO_WHEEL_BRAKE)、
 ## フラップ = 脚を出すと自動(`F16Flight.flap_deflection`)、標的 = 自動の捕捉だけ(`F16Missile.update_seeker`)、
 ## HUD = 常に表示。
 const BUTTONS := [
-	["GUN", &"fire_gun", true], ["MSL", &"fire_missile", true],
-	["A-BRK", &"airbrake", true],
-	["GEAR", &"gear_toggle", false], ["VIEW", &"toggle_view", false],
+	["GUN", &"fire_gun", "hold"], ["MSL", &"fire_missile", "hold"],
+	["A-BRK", &"airbrake", "toggle"],
+	["GEAR", &"gear_toggle", "tap"], ["VIEW", &"toggle_view", "tap"],
 ]
 
 ## 指の番号 -> 何を触っているか("stick" / "pedal" / "throttle" / ボタンの添字)
@@ -34,12 +35,13 @@ var _stick := Vector2.ZERO          # -1〜1(右・下が +)
 var _pedal := 0.0                   # -1〜1(右が +)
 var _throttle := 0.0                # 0〜1(1 = 全開)。つまみの位置。最初は下端(user 指示 2026-12-03)
 var _sent := {}                     # アクション名 -> 最後に送った強さ
-var _down := {}                     # ボタンの添字 -> 押している
+var _down := {}                     # ボタンの添字 -> 押している(toggle は ON)
 var _vs := Vector2(2432.0, 1080.0)   # 画面(ビューポート)の大きさ。CanvasLayer の下の Control は size が 0 になるので、ビューポートから取る
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_to_group(&"touch_controls")         # 場面の再スタートで、トグルを OFF に戻す(f16_scene.gd の reset_to_start)
 	# JP: レバーは、つまみに触れるまで送らない(軸は 0 のまま)。場面は、入ったときのレバーの位置を基準にし、
 	# そこから動くまで飛行側の値(空中スタートの推力など)を使う。最初に下端を送ると、送った時刻によっては
 	# 空中スタートでいきなり推力 0 になる。触れた瞬間に、つまみの位置へ合う。
@@ -168,14 +170,31 @@ func _send_lever() -> void:
 
 func _press_button(i: int, down: bool) -> void:
 	var action: StringName = BUTTONS[i][1]
-	var hold: bool = BUTTONS[i][2]
-	if hold:
+	var kind: String = BUTTONS[i][2]
+	if kind == "toggle":
+		# 押したときだけ切り替える。離しても変えない
+		if down:
+			var on: bool = not _down.get(i, false)
+			_set_strength(action, 1.0 if on else 0.0)
+			_down[i] = on
+			queue_redraw()
+		return
+	if kind == "hold":
 		_set_strength(action, 1.0 if down else 0.0)
 	elif down:
 		# 1 回押すアクション: 押して、すぐ離す
 		_send_action(action, true, 1.0)
 		_send_action(action, false, 0.0)
 	_down[i] = down
+	queue_redraw()
+
+
+## トグルのボタン(A-BRK)を、すべて OFF に戻す。場面の再スタート(場面に入った時・墜落・出発の選択など)で呼ばれる。
+func release_toggles() -> void:
+	for i in BUTTONS.size():
+		if BUTTONS[i][2] == "toggle" and _down.get(i, false):
+			_down[i] = false
+			_set_strength(BUTTONS[i][1], 0.0)
 	queue_redraw()
 
 

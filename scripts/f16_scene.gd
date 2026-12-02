@@ -589,6 +589,8 @@ func spawn_altitude(angle: float, axial: float, heading: float) -> float:
 
 ## 開始の状態に戻す(メニューの「初期位置に戻す」からも呼ばれる)。
 func reset_to_start() -> void:
+	# JP: タッチ操作(Android)のトグル(A-BRK)は、再スタート(場面に入った時・墜落・出発の選択など)で OFF に戻す(user 指示 2026-12-03)。PC では group が空で何もしない
+	get_tree().call_group(&"touch_controls", &"release_toggles")
 	if _autoland != null:
 		_al_log_end("RESET(最初からやり直し)")
 	_autoland = null
