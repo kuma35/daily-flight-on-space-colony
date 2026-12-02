@@ -27,14 +27,12 @@
 
 ## 最新の引き継ぎ(2026-12-02)
 
-**状態**: `flight-in-colony`。push 済みは `4235039` まで(Release
-`preview-20261202`。SPAD XIII 入り。古い preview は消した)。**未 push の
-コミットが 2 つ**: `5c25f63`(UH-1J)・`be366e1`(別 PC の確認は帰宅後、の
-記録)。作業ツリーはきれい。push の前に、CLAUDE.md の「push 前の個人情報の
-確認」をやる。
+**状態**: `flight-in-colony`。**push 済み(`270809f`)**。作業ツリーはきれい。
+Release `preview-20261202` は、UH-1J 入りの zip(遊ぶ用 6 種 + edit-tools +
+SHA256SUMS)に差し替えた(同じタグ。`--clobber`。大きさは README の表と一致)。
 
 **追加の機体は全部揃った**(F-4EJ・零戦・SPAD XIII・UH-1J。user の実機確認
-OK は、UH-1J の「補助なし」と「着陸・オートローテーション」の 2 項目を除く)。
+OK。UH-1J の「補助なし」「着陸」も、2026-12-02 夜に OK)。
 
 **この 2 日にやったこと**
 - 零戦: 手放しで 3 点姿勢から浮くよう、車輪の位置・自動トリム(地上でも効く)・
@@ -49,21 +47,22 @@ OK は、UH-1J の「補助なし」と「着陸・オートローテーショ�
   回るロータ(`AircraftVisual.add_rotor`)・外観は manilov.ap の Uh1(CC BY。
   mgg8 の UH-1H(CC0)は、ロータが胴体のメッシュに含まれるので不採用)。
   根拠は `AIRCRAFT.md` の末尾。`SPECS/aircraft-types.md` の段階 4。
-- Release を `preview-20261202` に作り直した(遊ぶ用 6 種 + edit-tools)。
-  UH-1J は、まだ入っていない(未 push・Release 前)。
+- 2026-12-02 夜(UH-1J の確認のあと): 速度テープを、機首方向の符号つき(後進は
+  負)+ `LAT`(横方向)にした。F2 メニューのチェック(`UiState.heli_signed_speed`、
+  既定オン)で、従来の全体の速さに戻せる。補助なしのペダル中立のテール推力を
+  コレクティブに応じて減らした(着陸後に回り続けない。`q_neutral`)。ロータは、
+  地上でコレクティブ 0 になると約 15 秒で止まる(外観だけ。`_rotor_spin`。
+  推力には影響しない)。コミット `7a292ad`。critic の指摘(視点で止まる・高度テープの
+  負目盛り)は直した。
+- `SPECS/android-plan.md`(Android 版の計画案。ターゲット SH-54D)を足した
+  (`270809f`)。リポジトリは分けない案。user への質問 5 つは未回答。**保留**。
+- Release を `preview-20261202` に作り直した(UH-1J 入り)。
 
-**次の作業(帰宅後。順序は user 決定)**
-1. UH-1J の未確認 2 項目の実機確認(`pending-checks.md` の UH-1J の節)。
-   「補助なし」(メニューのチェックを切る)は、難しいが、すぐには落ちない
-   のが目標。着陸は、スキッドで接地・コレクティブ最小のオートローテーション
-   で降下率 約 7 m/s。ホバーの操作感が合わなければ、`data/aircraft/uh1j.json`
-   の値(`rotor_tilt_deg`・`rotor_damp_p/q`・`tail_auth`・`heli_*`)を調整。
-2. push(個人情報の確認つき)→ Release の作り直し(`python3
-   tools/pack_play_bundles.py` → `--verify` → 個人情報の grep → `gh release
-   create preview-<日付>`。前の preview は消す。README の取得例・zip の大きさを
-   更新)。UH-1J の外観(`model-uh1j.zip`)も自動で入る(CC BY)。
-3. 別 PC・Windows の動作確認(保留していたが、機体が揃ったので、帰宅後に)。
-   Release の zip を渡す手順を案内する。
+**次の作業(順序は user 決定)**
+1. 別 PC・Windows の動作確認(Release の zip を渡す手順を案内する)。
+   Windows 版は、実行ファイルの形式の確認までで、起動は未確認。
+2. 速度表示(符号つき・全体)の既定値を、使ってみて決める。
+3. Android 版: `SPECS/android-plan.md` の採否と質問への回答(保留中)。
 4. その他: Wayland ドライバでスロットルのキーが効かない件(既知・未解決。
    `--display-driver wayland` を付けない運用。`README.md`)。F-16 の空力表の
    CY・Cl の δa/δr の表(約 1,500 セル)は、比べられていない。UH-1J の
