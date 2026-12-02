@@ -1,7 +1,13 @@
 extends Control
-## Touch overlay for the F-16 scene: virtual stick, rudder, throttle slider and buttons.
+## Touch overlay for the F-16 scene and for the robot / vehicle: virtual stick, rudder, throttle slider and buttons.
 ##
-## JP: F-16 の飛行の場面用のタッチ操作(仮想スティック・ラダー・スロットル・ボタン)。
+## JP: F-16 の飛行の場面と、ロボット・ビークル(屋外・部屋)のタッチ操作(仮想スティック・ラダー・スロットル・ボタン)。
+## 配置は、操縦の対象で切り替える(`_layout`。user 指示 2026-12-03):
+## - F-16: スティック = 操縦桿、ラダー、スロットル、ボタン(ゲームの GUN・ゲームの MSL・A-BRK・GEAR・VIEW・CENTER)。
+## - ロボット・ビークル: スティック = 前後(上下)と向きを変える(左右)、スロットル = ブースト(つまみが 55% を超えると。
+##   `InputActions.boost_pressed`)、ラダーなし、ボタンは UP(上昇)・DOWN(下降)・CENTER(見回しを正面へ。PC の C)と、
+##   ビークルだけ GEAR(走行 ⇔ 飛行。PC の G。表記は F-16 に合わせて GEAR。user 指示 2026-12-03)。
+##   ビークルの走行のときは、UP・DOWN が効かないので暗く描く(押しても送らない)。
 ## 入力は、既存のジョイスティックのアクション(joy_push など)の強さと、キーと同じアクション名に、
 ## `Input.parse_input_event()` で流し込む(`input_actions.gd` の冒頭の方針)。飛行側のコードは変えない。
 ## 画面を持つ端末の物理サイズは約 15×7cm(1080px で約 7cm)。部品は指で押せる大きさにしてある。
@@ -25,11 +31,20 @@ const BTN_SIZE := Vector2(150.0, 100.0)
 ## ホイールブレーキ = 接地中に THR 0% で自動(`f16_scene.gd` の AUTO_WHEEL_BRAKE)、
 ## フラップ = 脚を出すと自動(`F16Flight.flap_deflection`)、標的 = 自動の捕捉だけ(`F16Missile.update_seeker`)、
 ## HUD = 常に表示。
-const BUTTONS := [
+const BUTTONS_FLIGHT := [
 	["GUN", &"fire_gun", "hold"], ["MSL", &"fire_missile", "hold"],
 	["A-BRK", &"airbrake", "toggle"],
 	["GEAR", &"gear_toggle", "tap"], ["VIEW", &"toggle_view", "tap"],
+	["CENTER", &"center_view", "tap"],
 ]
+
+## ロボット・ビークル用のボタン(GEAR = 走行 ⇔ 飛行は、ビークルだけ。`_buttons`)。CENTER = 見回しを正面へ戻す(PC の C)
+const BUTTONS_GROUND := [
+	["UP", &"ascend", "hold"], ["DOWN", &"descend", "hold"], ["CENTER", &"center_view", "tap"],
+	["GEAR", &"toggle_flight_mode", "tap"],
+]
+## ロボット・ビークルのグループ(player_controller.gd・vehicle_controller.gd が入る。apply_touch_look を持つ)
+const LOOK_GROUP := &"touch_look"
 
 ## 指の番号 -> 何を触っているか("stick" / "pedal" / "throttle" / "look" / ボタンの添字)
 var _touches := {}
@@ -39,6 +54,7 @@ var _throttle := 0.0                # 0〜1(1 = 全開)。つまみの位置。�
 var _sent := {}                     # アクション名 -> 最後に送った強さ
 var _down := {}                     # ボタンの添字 -> 押している(toggle は ON)
 var _look_pos := {}                 # 見回しの指の番号 -> 今の位置(2 本ならピンチでズーム)
+var _layout := "flight"             # "flight"(F-16)/ "robot" / "vehicle"
 var _vs := Vector2(2432.0, 1080.0)   # 画面(ビューポート)の大きさ。CanvasLayer の下の Control は size が 0 になるので、ビューポートから取る
 
 
@@ -56,6 +72,69 @@ func _process(_delta: float) -> void:
 	if v != _vs:
 		_vs = v
 		queue_redraw()
+	var layout := _current_layout()
+	if layout != _layout:
+		_switch_layout(layout)
+	elif layout != "flight":
+		queue_redraw()                       # 走行 ⇔ 飛行・重力の有無で、UP・DOWN・BOOST の明るさが変わる
+
+
+## 操縦の対象(操作しているロボット・ビークル。無ければ F-16 の場面)。
+func _active_body() -> Node:
+	for node in get_tree().get_nodes_in_group(LOOK_GROUP):
+		if node.get(&"active"):
+			return node
+	return null
+
+
+func _current_layout() -> String:
+	var body := _active_body()
+	if body == null:
+		return "flight"
+	return "vehicle" if body.has_method(&"toggle_mode") else "robot"
+
+
+## 配置を替える: 持っている指・ボタンを、すべて離す。ロボット・ビークルへ移ったら、スロットル(ブースト)を下端へ。
+func _switch_layout(layout: String) -> void:
+	for index in _touches.keys():
+		_touch_up(index)
+	release_toggles()
+	_down.clear()                          # ボタンの添字は配置ごとに違う
+	_layout = layout
+	if layout != "flight":
+		_throttle = 0.0
+		_send_lever()
+	queue_redraw()
+
+
+func _buttons() -> Array:
+	if _layout == "flight":
+		return BUTTONS_FLIGHT
+	if _layout == "vehicle":
+		return BUTTONS_GROUND
+	return BUTTONS_GROUND.slice(0, 3)       # ロボットは、走行 ⇔ 飛行(GEAR)が無い
+
+
+## ボタンが効かない(暗く描き、押しても送らない)か。
+## ビークルが走行のときの UP・DOWN。ロボットが重力下のときの DOWN(下降は無重力のときだけ。player_controller.gd)。
+func _button_disabled(i: int) -> bool:
+	if _layout == "flight":
+		return false
+	var action: StringName = _buttons()[i][1]
+	if action != &"ascend" and action != &"descend":
+		return false
+	var body := _active_body()
+	if body == null:
+		return false
+	if body.has_method(&"toggle_mode"):                            # ビークル(配置の切り替えの前のフレームでも、型で見分ける)
+		return body.get(&"mode") == 0                              # vehicle_controller.gd の Mode.GROUND
+	return action == &"descend" and not GravityState.is_weightless_at(body.global_position)
+
+
+## ブースト(スロットル)が効かないか(暗く描くだけ。送るのは止めない)。ブーストは、ビークルの飛行のときだけ効く。
+func _boost_disabled() -> bool:
+	var body := _active_body()
+	return body == null or not body.has_method(&"toggle_mode") or body.get(&"mode") == 0
 
 
 func _stick_center() -> Vector2:
@@ -120,10 +199,10 @@ func _touch_down(index: int, p: Vector2) -> void:
 		_touches[index] = "stick"
 	elif absf(p.x - _throttle_x()) < 110.0 and p.y > _throttle_top() - 80.0 and p.y < _throttle_top() + THROTTLE_LEN + 80.0:
 		_touches[index] = "throttle"
-	elif absf(p.x - _pedal_center().x) < PEDAL_HALF + 80.0 and absf(p.y - _pedal_center().y) < 110.0:
+	elif _layout == "flight" and absf(p.x - _pedal_center().x) < PEDAL_HALF + 80.0 and absf(p.y - _pedal_center().y) < 110.0:
 		_touches[index] = "pedal"
 	else:
-		for i in BUTTONS.size():
+		for i in _buttons().size():
 			if _button_rect(i).grow(10.0).has_point(p):
 				_touches[index] = i
 				_press_button(i, true)
@@ -136,11 +215,12 @@ func _touch_down(index: int, p: Vector2) -> void:
 		_touch_move(index, p)
 
 
-## 見回しの指の動き。1 本なら見回し(f16_scene.gd の apply_touch_look)。
+## 見回しの指の動き。1 本なら見回し(f16_scene.gd・player_controller.gd・vehicle_controller.gd の apply_touch_look)。
 ## 2 本ならピンチ: 指の間が広がる(ピンチアウト)= 機体に寄る、狭まる(ピンチイン)= 引く(apply_touch_zoom。user 指示 2026-12-03)。
-## どちらも、追尾視点のときだけ効く。
+## F-16 では、どちらも追尾視点のときだけ効く。ロボット・ビークルは、見回しだけ(ピンチは無し)。
 func _drag_look(index: int, p: Vector2, relative: Vector2) -> void:
-	var scene := get_tree().current_scene
+	var body := _active_body()
+	var scene: Node = body if body != null else get_tree().current_scene
 	if _look_pos.size() >= 2:
 		var keys := _look_pos.keys()
 		var other: int = keys[0] if keys[0] != index else keys[1]
@@ -209,8 +289,10 @@ func _send_lever() -> void:
 
 
 func _press_button(i: int, down: bool) -> void:
-	var action: StringName = BUTTONS[i][1]
-	var kind: String = BUTTONS[i][2]
+	var action: StringName = _buttons()[i][1]
+	var kind: String = _buttons()[i][2]
+	if down and _button_disabled(i):
+		return
 	if kind == "toggle":
 		# 押したときだけ切り替える。離しても変えない
 		if down:
@@ -231,10 +313,11 @@ func _press_button(i: int, down: bool) -> void:
 
 ## トグルのボタン(A-BRK)を、すべて OFF に戻す。場面の再スタート(場面に入った時・墜落・出発の選択など)で呼ばれる。
 func release_toggles() -> void:
-	for i in BUTTONS.size():
-		if BUTTONS[i][2] == "toggle" and _down.get(i, false):
+	var buttons := _buttons()
+	for i in buttons.size():
+		if buttons[i][2] == "toggle" and _down.get(i, false):
 			_down[i] = false
-			_set_strength(BUTTONS[i][1], 0.0)
+			_set_strength(buttons[i][1], 0.0)
 	queue_redraw()
 
 
@@ -265,21 +348,27 @@ func _draw() -> void:
 	draw_circle(c, STICK_R, fill)
 	draw_arc(c, STICK_R, 0.0, TAU, 64, ink, 4.0)
 	draw_circle(c + _stick * STICK_R, 70.0, knob)
-	# ラダー
-	var pc := _pedal_center()
-	draw_rect(Rect2(pc.x - PEDAL_HALF, pc.y - 40.0, PEDAL_HALF * 2.0, 80.0), fill)
-	draw_rect(Rect2(pc.x - PEDAL_HALF, pc.y - 40.0, PEDAL_HALF * 2.0, 80.0), ink, false, 4.0)
-	draw_circle(Vector2(pc.x + _pedal * PEDAL_HALF, pc.y), 56.0, knob)
+	# ラダー(F-16 だけ)
+	if _layout == "flight":
+		var pc := _pedal_center()
+		draw_rect(Rect2(pc.x - PEDAL_HALF, pc.y - 40.0, PEDAL_HALF * 2.0, 80.0), fill)
+		draw_rect(Rect2(pc.x - PEDAL_HALF, pc.y - 40.0, PEDAL_HALF * 2.0, 80.0), ink, false, 4.0)
+		draw_circle(Vector2(pc.x + _pedal * PEDAL_HALF, pc.y), 56.0, knob)
 	# スロットル
 	var tx := _throttle_x()
 	var top := _throttle_top()
-	draw_rect(Rect2(tx - 30.0, top, 60.0, THROTTLE_LEN), fill)
-	draw_rect(Rect2(tx - 30.0, top, 60.0, THROTTLE_LEN), ink, false, 4.0)
-	draw_circle(Vector2(tx, top + (1.0 - _throttle) * THROTTLE_LEN), 64.0, Color(hud, 0.65))
-	# ボタン
+	var ta := 0.3 if _layout != "flight" and _boost_disabled() else 1.0       # ブーストが効かないとき(ロボット・ビークルの走行)は暗く
+	draw_rect(Rect2(tx - 30.0, top, 60.0, THROTTLE_LEN), Color(hud, 0.12 * ta))
+	draw_rect(Rect2(tx - 30.0, top, 60.0, THROTTLE_LEN), Color(hud, 0.8 * ta), false, 4.0)
+	draw_circle(Vector2(tx, top + (1.0 - _throttle) * THROTTLE_LEN), 64.0, Color(hud, 0.65 * ta))
 	var font := ThemeDB.fallback_font
-	for i in BUTTONS.size():
+	if _layout != "flight":
+		draw_string(font, Vector2(tx - 80.0, top - 24.0), "BOOST", HORIZONTAL_ALIGNMENT_CENTER, 160.0, 32, Color(hud, 0.95 * ta))
+	# ボタン
+	var buttons := _buttons()
+	for i in buttons.size():
 		var r := _button_rect(i)
-		draw_rect(r, Color(hud, 0.4) if _down.get(i, false) else fill)
-		draw_rect(r, ink, false, 4.0)
-		draw_string(font, r.position + Vector2(0.0, r.size.y * 0.62), BUTTONS[i][0], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 36, Color(hud, 0.95))
+		var a := 0.3 if _button_disabled(i) else 1.0       # 効かないボタンは暗く
+		draw_rect(r, Color(hud, 0.4 * a) if _down.get(i, false) else Color(hud, 0.12 * a))
+		draw_rect(r, Color(hud, 0.8 * a), false, 4.0)
+		draw_string(font, r.position + Vector2(0.0, r.size.y * 0.62), buttons[i][0], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 36, Color(hud, 0.95 * a))

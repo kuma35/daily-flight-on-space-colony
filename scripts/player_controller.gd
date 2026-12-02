@@ -54,6 +54,7 @@ var _head_meshes: Array[MeshInstance3D] = []
 
 func _ready() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	add_to_group(&"touch_look")             # Android のタッチ操作が、操縦の対象を探す・見回しを渡す(touch_controls.gd)
 	for node in neck.find_children("*", "MeshInstance3D", true, false):
 		_head_meshes.append(node)
 
@@ -81,7 +82,21 @@ func mode_name() -> String:
 	return "徒歩"
 
 
+## Android のタッチ操作の見回し(画面の中央をなぞった指の動き。px)。マウスの見回しと同じ向き・感度。
+## JP: Android では、タッチから作られるマウスの動き(DEVICE_ID_EMULATION)では見回さない。スティックの指でも見回してしまうため
+## (F-16 と同じ。user 指示 2026-12-03)。範囲は touch_controls.gd の _look_rect。
+func apply_touch_look(relative: Vector2) -> void:
+	if not active or not UiState.accepts_input():
+		return
+	camera_rig.rotate_y(-relative.x * MOUSE_SENSITIVITY)
+	pitch_pivot.rotate_x(-relative.y * MOUSE_SENSITIVITY)
+	var limit := deg_to_rad(PITCH_LIMIT_DEG)
+	pitch_pivot.rotation.x = clampf(pitch_pivot.rotation.x, -limit, limit)
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and event.device == InputEvent.DEVICE_ID_EMULATION and OS.has_feature("android"):
+		return                                   # タッチから作られたマウスの動き(Android)。見回しは apply_touch_look で受ける
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 		# JP: 見回すだけ。移動の基準は本体の向きなので、ここを回しても進む方向は変わらない。
 		camera_rig.rotate_y(-event.relative.x * MOUSE_SENSITIVITY)

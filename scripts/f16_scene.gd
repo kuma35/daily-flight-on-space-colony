@@ -420,6 +420,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if event.is_action_pressed(&"toggle_view"):
 		toggle_third_person()
+	elif event.is_action_pressed(&"center_view"):
+		# JP: 見回し(マウス・タッチ)を正面へ戻す(C。Android の CENTER ボタン。user 指示 2026-12-03)。_update_look が LOOK_RATE で戻す
+		_mouse_yaw = 0.0
+		_mouse_pitch = 0.0
 	elif event.is_action_pressed(&"toggle_hud"):
 		hud_layer.visible = not hud_layer.visible
 	elif event.is_action_pressed(&"gear_toggle"):
