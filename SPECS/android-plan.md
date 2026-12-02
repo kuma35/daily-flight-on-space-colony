@@ -96,7 +96,7 @@
    (クレジット)にも出す。`CREDITS.md`・`AIRCRAFT.md` の台帳に
    従う。
 
-### 段階 D2: PC で作る Android 用データ(user 指示 2026-12-03・検討中)
+### 段階 D2: PC で作る Android 用データ(user 指示 2026-12-03。ツール `tools/android_pack.py` を実装。確認待ち)
 
 地形の作成・切り出しは PC で済ませ、Android 上では行わない。検討する項目(未決):
 
@@ -105,6 +105,10 @@
 3. LOD2 は、既定で OFF(`ui.cfg` の `building_detail`)。富士山(端の山)も既定 OFF。
 4. 端の壁(エンドキャップ)・空気遠近法(霧)が重ければ、Android では省く。ちらつきの原因(深度精度か)を調べる。
 5. あらかじめレンダリングしたものをストレージ(約 10GB 級)から読む案。軽ければ採る(要・計測)。
+**実装(2026-12-03)**: `python3 -I tools/android_pack.py <都市>... --out <フォルダ> [--scale 0.25] [--min-side 20] [--min-height 20] [--lod2 none|all|N] [--override 都市:辺:高さ]`。
+元のフォルダは変えず、写真を縮め、小さい建物を落とし(LOD2 の建物は残す。`lod2.json` の row を付け替える)、LOD2 は足跡の大きい N 棟だけ画像つきで複製する。
+端末へは `tools/android/build_perf_apk.sh --terrain-dir <フォルダ>`。`--stats` で、足切りごとの棟数を見られる。
+**結果**(3 都市。辺・高さ 20 m 以上(奥多摩は 5・8)、写真 1/4、LOD2 3 棟): 複製は 65 → 17 MB、建物 5296 → 895 棟、読み込み 約 13 s → 約 5.6 s、静的メモリのピーク 337 → 119 MB、飛行中 11.1 ms(90 fps に張り付き)・p95 15.6 ms・最悪 16 ms(前は最悪 30 ms 超)。PSS は約 390 MB(Godot 本体が大半)。
 6. Android 用データの置き方: 都市ごとの zip(`pack_release_data.py` の流れ)に、Android 用の種別を足す。
 
 ### 段階 E: 性能・安定

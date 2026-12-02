@@ -8,6 +8,7 @@
 #   --settings 端末の user://settings.cfg を書く(例 "render_scale=0.5;photo_scale=0.5")。
 #              Android のメモリ対策。
 #   --ui       端末の user://ui.cfg [ui] を書く(例 "end_mountain=false;building_detail=false;help_visible=false")。値は true/false/数値
+#   --terrain-dir DIR  --terrain の代わりに、DIR(`tools/android_pack.py` の出力。<DIR>/<都市>/)を端末の user://terrain/ へ送る
 #   --args     端末の user://perf_args.txt に書く(設定項目の上書き。`;` 区切りで複数)
 # 前提: USB デバッグで接続済みの端末 1 台、エクスポートテンプレート 4.7.1、
 #       Android SDK(エディタ設定の android_sdk_path)。
@@ -20,12 +21,14 @@ TERRAIN=0
 FLIGHT=0
 SETTINGS=""
 UI=""
+TERRAIN_DIR=""
 ARGS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --terrain) TERRAIN=1 ;;
     --flight) FLIGHT=1 ;;
     --settings) shift; SETTINGS="$1" ;;
+    --terrain-dir) shift; TERRAIN_DIR="$1"; TERRAIN=1 ;;
     --ui) shift; UI="$1" ;;
     --args) shift; ARGS="$1" ;;
     *) echo "不明な引数: $1" >&2; exit 2 ;;
@@ -86,7 +89,7 @@ if [ -n "$ARGS" ]; then
 fi
 if [ "$TERRAIN" = 1 ]; then
   UD="${FLIGHT_USERDATA:-$HOME/.local/share/godot/app_userdata/Daily Flight on Space Colony}"
-  cp -rL "$UD/terrain" "$W/terrain"
+  if [ -n "$TERRAIN_DIR" ]; then cp -rL "$TERRAIN_DIR" "$W/terrain"; else cp -rL "$UD/terrain" "$W/terrain"; fi
   adb push "$W/terrain" "$TMP/" | tail -1
 fi
 if [ -n "$SETTINGS" ]; then
