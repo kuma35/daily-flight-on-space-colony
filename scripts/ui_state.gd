@@ -55,6 +55,8 @@ var relaxed_tail := false
 var relaxed_sink := false
 ## ヘリ(UH-1J)の操縦補助(メニュー。user://ui.cfg に保存。既定 on)。on = スティックが姿勢の指令・ペダルが回頭レートの指令・反トルクは自動。off = 実機寄り(サイクリック・テールロータを直接)。
 var heli_assist := true
+## ヘリの速度テープを、機首方向の符号つきの値(後進は負)+ 横方向 `LAT` で出す。切ると、全体の速さ(大きさ)
+var heli_signed_speed := true
 ## 円周方向(27)の ILS の範囲(接地点の手前の距離 m)。メニュー。6 km(既定)か 9 km。9 km を超えると、コロニーの半周(約 9.4 km)を超える。軸方向(36 / 18)は 12 km のまま。
 const ILS_RANGE_CIRC_OPTIONS := [6000.0, 9000.0]
 var ils_range_circ := 0
@@ -102,6 +104,7 @@ func _ready() -> void:
 		relaxed_tail = bool(file.get_value("ui", "relaxed_tail", false))
 		relaxed_sink = bool(file.get_value("ui", "relaxed_sink", false))
 		heli_assist = bool(file.get_value("ui", "heli_assist", true))
+		heli_signed_speed = bool(file.get_value("ui", "heli_signed_speed", true))
 		ils_range_circ = clampi(int(file.get_value("ui", "ils_range_circ", 0)), 0, ILS_RANGE_CIRC_OPTIONS.size() - 1)
 		var av := str(file.get_value("ui", "aircraft_visual", DEFAULT_AIRCRAFT_VISUAL))
 		aircraft_visual = av if AircraftVisual.is_valid_name(av) else ""
@@ -139,6 +142,12 @@ func ils_range_circ_m() -> float:
 
 func set_heli_assist(value: bool) -> void:
 	heli_assist = value
+	_save()
+	changed.emit()
+
+
+func set_heli_signed_speed(value: bool) -> void:
+	heli_signed_speed = value
 	_save()
 	changed.emit()
 
@@ -237,6 +246,7 @@ func _save() -> void:
 	file.set_value("ui", "relaxed_tail", relaxed_tail)
 	file.set_value("ui", "relaxed_sink", relaxed_sink)
 	file.set_value("ui", "heli_assist", heli_assist)
+	file.set_value("ui", "heli_signed_speed", heli_signed_speed)
 	file.set_value("ui", "ils_range_circ", ils_range_circ)
 	var err := file.save(cfg_path)
 	if err != OK:

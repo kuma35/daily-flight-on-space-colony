@@ -448,7 +448,8 @@ func _evaluate_heli(p: Vector3, v: Vector3, b: Basis, w: Vector3) -> Dictionary:
 	var q_main := pow(t, 1.5) / (sqrt(2.0 * maxf(rho, 0.01) * area) * ROTOR_FM * ROTOR_OMEGA)
 	var q_ref := pow(ROTOR_THRUST_MAX * 0.7, 1.5) / (sqrt(2.0 * RHO0 * area) * ROTOR_FM * ROTOR_OMEGA)   # ホバー付近(全開の 7 割)の反トルク。補助なしのペダル中立の釣り合い
 	m.z += q_main
-	var t_tail := (q_main if tail_auto else q_ref) / TAIL_ARM - clampf(yaw, -1.0, 1.0) * TAIL_AUTH       # 右ペダル(+) = 尾を左へ押す = 機首が右へ
+	var q_neutral := q_ref * pow(clampf(t / (ROTOR_THRUST_MAX * 0.7), 0.0, 1.0), 1.5)       # 補助なしのペダル中立: ホバー付近までは主ロータの反トルクに合わせる(コレクティブ 0 = 0。着陸後に回り続けない)。それ以上は、ホバーの値で固定
+	var t_tail := (q_main if tail_auto else q_neutral) / TAIL_ARM - clampf(yaw, -1.0, 1.0) * TAIL_AUTH       # 右ペダル(+) = 尾を左へ押す = 機首が右へ
 	t_tail = clampf(t_tail, -TAIL_MAX, TAIL_MAX)
 	heli_tail_thrust = t_tail
 	f.y += t_tail                                                    # 尾を右へ押す(機首が左へ回る)
@@ -666,4 +667,7 @@ func flight_data() -> Dictionary:
 	info["roll_deg"] = roll_deg
 	info["felt_g"] = physics.felt_gravity(pos, vel)
 	info["thrust"] = thrust
+	var vb := to_body(vel, basis)                                       # 機体軸の速度(x 前・y 右)。ヘリの HUD が、前後を符号つきで出すのに使う
+	info["vx_body"] = vb.x
+	info["vy_body"] = vb.y
 	return info

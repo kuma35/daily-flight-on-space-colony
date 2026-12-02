@@ -184,6 +184,7 @@ func _select_action_index(event: InputEvent) -> int:
 
 ## ヘリ(UH-1J)の操縦補助のチェック(UH-1J を選んでいるときだけ出す。コードで足す = 場面の .tscn は変えない)。
 var heli_check: CheckBox
+var heli_speed_check: CheckBox
 
 
 func _build_heli_check() -> void:
@@ -193,6 +194,12 @@ func _build_heli_check() -> void:
 	heli_check.toggled.connect(UiState.set_heli_assist)
 	heli_check.visible = false
 	f16_page.add_child(heli_check)
+	heli_speed_check = CheckBox.new()
+	heli_speed_check.text = "ヘリの速度表示を符号つきにする(速度テープ = 機首方向の成分で、後進は負・横方向は LAT。切ると、全体の速さ)"
+	heli_speed_check.set_pressed_no_signal(UiState.heli_signed_speed)
+	heli_speed_check.toggled.connect(UiState.set_heli_signed_speed)
+	heli_speed_check.visible = false
+	f16_page.add_child(heli_speed_check)
 
 
 ## 追加の機種のトグルを、F-16 の右に足す(起動時に 1 度)。飛行データと外観が揃っていない機種は、薄くして(disabled)、押せない。
@@ -406,6 +413,8 @@ func _select_vehicle(index: int) -> void:
 	if heli_check != null:
 		heli_check.visible = index >= VEHICLE_EXTRA0 and AircraftSpec.extra_ids()[index - VEHICLE_EXTRA0] == "uh1j"
 		heli_check.set_pressed_no_signal(UiState.heli_assist)
+		heli_speed_check.visible = heli_check.visible
+		heli_speed_check.set_pressed_no_signal(UiState.heli_signed_speed)
 	aircraft_row.visible = index == VEHICLE_F16           # 外観の選択は F-16 用(追加の機種は、機種ごとの外観)
 	var indoor := index == VEHICLE_INDOOR
 	indoor_page.visible = indoor

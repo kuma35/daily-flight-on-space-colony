@@ -271,6 +271,9 @@ var _missile_body: MeshInstance3D
 var third_person := false             # 追尾視点(三人称)か。保存しない(起動のたびに一人称)
 var _own_visual: Node3D               # 自機の外観(追尾視点のときだけ見える)
 var _own_rig                          # AircraftRig(舵面を動かす。モデルに rig.json が無ければ null)
+var _rotor_spin := 1.0                  # ヘリのロータの回転の割合(0 = 停止、1 = 全速)。地上でコレクティブ 0 になると、ゆっくり落ちて止まり、上げると上がる
+const ROTOR_SPINDOWN_S := 15.0          # 全速から停止までの時間
+const ROTOR_SPINUP_S := 4.0             # 停止から全速までの時間
 var _own_rotors: Array = []              # ヘリのロータ [{spinner, axis, disc, angle, rps}](諸元の `rotors`)
 var _own_prop_blades: Node3D = null      # プロペラの羽根(スロットル 0 のとき)
 var _own_prop_disc: Node3D = null        # 外観の半透明の円盤(スロットルが 0 でないとき)
@@ -895,6 +898,7 @@ func _refresh_own_visual() -> void:
 			gl.append(drawn)
 			_own_gear = gl
 	_own_rotors = []
+	_rotor_spin = 1.0
 	_own_prop_blades = null
 	_own_prop_disc = null
 	if spec_v.has("prop") and spec_v.has("visual_offset"):    # プロペラ機: スロットル 0 のときだけ、羽根(3 枚)を見せ、外観の半透明の円盤は隠す
@@ -969,12 +973,11 @@ func _update_airbrake_plates() -> void:
 ## 水平尾翼・エルロン・ラダー・前縁フラップ・スピードブレーキを、いまの舵角に合わせる(追尾視点のときだけ)。
 func _apply_own_rig(alpha_deg: float) -> void:
 	if not _own_rotors.is_empty():                     # ヘリ: 地上でコレクティブ 0 のときは、ゆっくり(羽根が見える)。それ以外は、速く回って、半透明の円盤が出る
-		var idle: bool = flight.wow and flight.throttle < 0.02 and flight.vel.length() < 1.0
 		var dt := get_process_delta_time()
 		for rt in _own_rotors:
-			rt["angle"] = fposmod(float(rt["angle"]) + TAU * float(rt["rps"]) * (0.08 if idle else 1.0) * dt, TAU)
+			rt["angle"] = fposmod(float(rt["angle"]) + TAU * float(rt["rps"]) * _rotor_spin * dt, TAU)
 			(rt["spinner"] as Node3D).basis = Basis(rt["axis"] as Vector3, float(rt["angle"]))
-			(rt["disc"] as Node3D).visible = not idle
+			(rt["disc"] as Node3D).visible = _rotor_spin > 0.35        # 速いときだけ、半透明の円盤(遅いと羽根が見える)
 	if _own_prop_blades != null:
 		var idle: bool = flight.throttle < 0.02
 		_own_prop_blades.visible = idle
@@ -1183,6 +1186,9 @@ func _update_view() -> void:
 	else:
 		camera.global_transform = Transform3D(Basis(q) * look, pos)
 	var d: Dictionary = flight.flight_data()
+	if not _own_rotors.is_empty():                                     # ヘリのロータの回転の割合は、視点(一人称・追尾)を問わず毎フレーム更新する
+		var rotor_idle: bool = flight.wow and flight.throttle < 0.02 and flight.vel.length() < 1.0
+		_rotor_spin = move_toward(_rotor_spin, 0.0 if rotor_idle else 1.0, get_process_delta_time() / (ROTOR_SPINDOWN_S if rotor_idle else ROTOR_SPINUP_S))
 	if third_person:
 		_apply_own_rig(float(d["alpha"]))
 		_update_airbrake_plates()
@@ -1206,6 +1212,10 @@ func _update_view() -> void:
 	hud.wheel_brake = flight.brake > 0.5 and flight.WHEEL_BRAKE > 0.0
 	hud.parked = flight.WHEEL_BRAKE > 0.0 and flight.wow and flight.vel.length() < 0.5 and flight.throttle < 0.1
 	hud.heli = flight.ROTOR_RADIUS > 0.0
+	hud.heli_signed = UiState.heli_signed_speed
+	if hud.heli and hud.heli_signed:                                   # ヘリ: 速度テープは機首方向の成分(後進は負)。横方向は、テープの下に別に出す
+		hud.airspeed = d["vx_body"]
+		hud.lateral_speed = d["vy_body"]
 	hud.stall_speed = 0.0 if hud.heli else _stall_speed(d, g)
 	var ils_mode := _update_ils(d)
 	if _autoland != null:

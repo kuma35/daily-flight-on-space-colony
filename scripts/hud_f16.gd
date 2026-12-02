@@ -133,6 +133,10 @@ const MS_TO_KMH := 3.6
 @export var aoa_on := false
 ## ヘリの表示(FPM・Mach・AOA を出さない。THR は COL。VS は常に出す)。
 @export var heli := false
+## ヘリの横方向の速さ(m/s。右が正)。ヘリのとき、速度テープの下に `LAT +3` の形で出す(`airspeed` は、ヘリでは機首方向の符号つきの値)
+@export var lateral_speed := 0.0
+## ヘリの速度を符号つき(機首方向の成分 + LAT)で出すか。false なら、全体の速さ(大きさ)
+@export var heli_signed := true
 
 var _font: Font
 var hud_color := Color()  # 今描いている色。color_preset から決める
@@ -423,9 +427,12 @@ func _draw_speed_tape() -> void:
 		major = 100.0
 		span = 240.0
 	var x := _rect.position.x + _s * 0.17
-	_draw_tape(Vector2(x, _rect.position.y + _s * 0.5), value, minor, major, span, -1.0)
+	_draw_tape(Vector2(x, _rect.position.y + _s * 0.5), value, minor, major, span, -1.0, heli and heli_signed)
 	_text(Vector2(x - _s * 0.05, _rect.position.y + _s * 0.78), "C", HORIZONTAL_ALIGNMENT_CENTER)
 	_text(Vector2(x, _rect.position.y + _s * 0.78 + _fs * 1.9), speed_unit_text(), HORIZONTAL_ALIGNMENT_CENTER)
+	if heli and heli_signed:
+		var lat := lateral_speed * (MS_TO_KT if units == Units.IMPERIAL else MS_TO_KMH)
+		_text(Vector2(x, _rect.position.y + _s * 0.78 + _fs * 3.4), "LAT %+d" % roundi(lat), HORIZONTAL_ALIGNMENT_CENTER)
 
 
 func _draw_altitude_tape() -> void:
@@ -458,7 +465,7 @@ func _draw_altitude_tape() -> void:
 
 ## 縦の目盛りテープ。anchor は目盛り線の付け根の中央。outward は数字を置く側(-1 左, 1 右)。
 ## 目盛りは中央へ向けて伸び、現在値は外側の箱に出す。
-func _draw_tape(anchor: Vector2, value: float, minor: float, major: float, span: float, outward: float) -> void:
+func _draw_tape(anchor: Vector2, value: float, minor: float, major: float, span: float, outward: float, allow_negative := false) -> void:
 	var height := _s * 0.42
 	var px_per_unit := height / span
 	var box_h := _fs * 1.6
@@ -466,7 +473,7 @@ func _draw_tape(anchor: Vector2, value: float, minor: float, major: float, span:
 	var v := first
 	while v <= value + span * 0.5:
 		var y := anchor.y - (v - value) * px_per_unit
-		if absf(y - anchor.y) <= height * 0.5 and v >= 0.0:
+		if absf(y - anchor.y) <= height * 0.5 and (allow_negative or v >= 0.0):
 			var is_major := is_zero_approx(fmod(v, major))
 			var tick_len := _s * (0.025 if is_major else 0.014)
 			draw_line(Vector2(anchor.x, y), Vector2(anchor.x - outward * tick_len, y), hud_color, _lw, true)
