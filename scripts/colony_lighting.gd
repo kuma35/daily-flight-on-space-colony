@@ -30,6 +30,11 @@ func _ready() -> void:
 	_environment = scene.get_node("WorldEnvironment").environment
 	_shell = scene.get_node("ColonyShell")
 	_props = scene.get_node_or_null("ColonyProps")
+	# 設定「影」(0 = 描かない)。影が無いときは、影の地図(ディレクショナル・シャドウ・アトラス)も最小にして、メモリを節約する
+	var shadows: bool = GameSettings.get_value("shadows") >= 0.5
+	sun.shadow_enabled = shadows
+	if not shadows:
+		RenderingServer.directional_shadow_atlas_set_size(256, false)
 	_apply(TimeState.hour_float())
 
 

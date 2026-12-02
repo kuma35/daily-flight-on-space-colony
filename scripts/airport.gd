@@ -602,6 +602,8 @@ func build_nodes(parent: Node3D) -> Node3D:
 	var gm := StandardMaterial3D.new()
 	gm.vertex_color_use_as_albedo = true
 	gm.roughness = 1.0
+	# 鏡面反射を切る: 舗装は粗いので見た目はほぼ変わらないが、Android(Adreno・Mobile)では、これが有ると、舗装が真っ黒に描かれた(2026-12-03。roughness を 0.95 にしても直らなかった)
+	gm.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	gm.cull_mode = BaseMaterial3D.CULL_DISABLED
 	ground.material_override = gm
 	ground.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
