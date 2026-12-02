@@ -71,6 +71,8 @@ var _extra_enabled: Array[bool] = []          # 追加の機種ごとの、デ�
 var credits     # クレジット画面 credits_ui.gd(最初に開くときに作る)
 
 
+const HudF16 = preload("res://scripts/hud_f16.gd")
+
 ## Android(画面が物理的に約 15×7cm)で、メニュー全体を何倍に拡大するか(アイコン・パネル・文字。2026-12-03 user 指示: 小さすぎてタッチできない)。
 const ANDROID_SCALE := 2.2
 
@@ -482,6 +484,11 @@ func _on_aircraft_selected(index: int) -> void:
 ## JP: 対象はシーンごとに名前が違う(HelpUI / HelpUIColony)ので、
 ## ノード名ではなくグループで拾う。
 func _apply() -> void:
+	if OS.has_feature("android"):
+		# JP: 左上のアイコン(☰ ✈ ✎)を、HUD の色に合わせる。白は、明るい空の上で見えない(user 指示 2026-12-03)。PC は変えない
+		var hud: Color = HudF16.PRESET_COLORS.get(UiState.hud_color_preset, HudF16.PRESET_COLORS[HudF16.ColorPreset.RED])
+		for b in [hamburger, aircraft_button, edit_button]:
+			b.modulate = Color(hud, 1.0)
 	for node in get_tree().get_nodes_in_group("help_ui"):
 		node.visible = UiState.help_visible
 	for node in get_tree().get_nodes_in_group("guide_ui"):

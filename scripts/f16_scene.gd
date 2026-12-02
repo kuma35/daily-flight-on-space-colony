@@ -387,9 +387,25 @@ func apply_mouse_look(relative: Vector2) -> void:
 	look_pitch = _mouse_pitch
 
 
+## タッチ操作(Android)の見回し: 画面の中央(HUD のあたり)をなぞった指の動き(px)。追尾視点のときだけ効く。
+## JP: Android では、タッチから作られるマウスの動き(DEVICE_ID_EMULATION)では見回さない。スティック・スロットルを
+## 操作した指でも見回してしまうため(user 報告 2026-12-03)。範囲は touch_controls.gd の _look_rect。
+func apply_touch_look(relative: Vector2) -> void:
+	if third_person and UiState.accepts_input():
+		apply_mouse_look(relative)
+
+
+## タッチ操作(Android)のピンチ: ratio = 指の間の距離の比(今 / 前)。広がる(> 1)と寄る。追尾視点のときだけ効く。
+func apply_touch_zoom(ratio: float) -> void:
+	if third_person and UiState.accepts_input() and ratio > 0.0:
+		_zoom_target = clampf(_zoom_target / ratio, _zoom_min(), 1.0)
+
+
 ## Esc でマウスを解放し、クリックで取り直す(メニューのボタンを押すため)。メニューが開いている間は取り直さない。
 ## JP: 部屋・屋外では、これをプレイヤー・ビークルのコントローラが持つ。飛行の場面には無いので、ここで受ける。
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and event.device == InputEvent.DEVICE_ID_EMULATION and OS.has_feature("android"):
+		return                                   # タッチから作られたマウスの動き(Android)。見回しは apply_touch_look で受ける
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and third_person and UiState.accepts_input():
 		# JP: 追尾視点のとき、マウスで機体のまわりを見回す(右へ動かすと右、上へ動かすと上)。キー・HAT が優先で、離すと正面へ戻る(マウスの向きも)
 		apply_mouse_look(event.relative)

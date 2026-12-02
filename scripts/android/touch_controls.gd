@@ -7,6 +7,8 @@ extends Control
 ## 画面を持つ端末の物理サイズは約 15×7cm(1080px で約 7cm)。部品は指で押せる大きさにしてある。
 ## 表示するだけの Control なので、場面をまたいで残るよう、`root` の子にする(`tools/android/flight_main.gd`)。
 
+const HudF16 = preload("res://scripts/hud_f16.gd")
+
 ## スティックの半径(px)
 const STICK_R := 220.0
 ## ラダーの横幅の半分(px)
@@ -29,18 +31,20 @@ const BUTTONS := [
 	["GEAR", &"gear_toggle", "tap"], ["VIEW", &"toggle_view", "tap"],
 ]
 
-## 指の番号 -> 何を触っているか("stick" / "pedal" / "throttle" / ボタンの添字)
+## 指の番号 -> 何を触っているか("stick" / "pedal" / "throttle" / "look" / ボタンの添字)
 var _touches := {}
 var _stick := Vector2.ZERO          # -1〜1(右・下が +)
 var _pedal := 0.0                   # -1〜1(右が +)
 var _throttle := 0.0                # 0〜1(1 = 全開)。つまみの位置。最初は下端(user 指示 2026-12-03)
 var _sent := {}                     # アクション名 -> 最後に送った強さ
 var _down := {}                     # ボタンの添字 -> 押している(toggle は ON)
+var _look_pos := {}                 # 見回しの指の番号 -> 今の位置(2 本ならピンチでズーム)
 var _vs := Vector2(2432.0, 1080.0)   # 画面(ビューポート)の大きさ。CanvasLayer の下の Control は size が 0 になるので、ビューポートから取る
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	UiState.changed.connect(queue_redraw)     # HUD の色を変えたら、描き直す
 	add_to_group(&"touch_controls")         # 場面の再スタートで、トグルを OFF に戻す(f16_scene.gd の reset_to_start)
 	# JP: レバーは、つまみに触れるまで送らない(軸は 0 のまま)。場面は、入ったときのレバーの位置を基準にし、
 	# そこから動くまで飛行側の値(空中スタートの推力など)を使う。最初に下端を送ると、送った時刻によっては
@@ -78,6 +82,15 @@ func _button_rect(i: int) -> Rect2:
 	return Rect2(Vector2(x0 + col * (BTN_SIZE.x + 14.0), 240.0 + row * (BTN_SIZE.y + 12.0)), BTN_SIZE)
 
 
+## 見回し(追尾視点)を受け付ける範囲。画面の中央の HUD のあたりだけ(user 指示 2026-12-03)。
+## JP: スロットル・ラダー(左)とスティック・ボタン(右)のまわりは、余白を取って外す(操作と見回しが同時に効かないように)。
+## 上端のメニュー(☰ ✈ ✎)の帯も外す。
+func _look_rect() -> Rect2:
+	var left := _pedal_center().x + PEDAL_HALF + 120.0
+	var right := minf(_stick_center().x - STICK_R * 1.5 - 120.0, _button_rect(0).position.x - 120.0)
+	return Rect2(Vector2(left, 200.0), Vector2(maxf(right - left, 0.0), _vs.y - 200.0))
+
+
 func _input(event: InputEvent) -> void:
 	# メニューが開いているときは、メニューのタッチ(マウスへの変換で届く)に任せる。持っていた操作は離す
 	if not UiState.accepts_input():
@@ -94,7 +107,10 @@ func _input(event: InputEvent) -> void:
 			_touch_up(event.index)
 			get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag and _touches.has(event.index):
-		_touch_move(event.index, event.position)
+		if _touches[event.index] == "look":
+			_drag_look(event.index, event.position, event.relative)
+		else:
+			_touch_move(event.index, event.position)
 		get_viewport().set_input_as_handled()
 
 
@@ -112,8 +128,31 @@ func _touch_down(index: int, p: Vector2) -> void:
 				_touches[index] = i
 				_press_button(i, true)
 				break
+		if not _touches.has(index) and _look_rect().has_point(p) and _look_pos.size() < 2:     # 3 本目以降の指は使わない(ピンチは 2 本)
+			_touches[index] = "look"
+			_look_pos[index] = p
+			return
 	if _touches.has(index):
 		_touch_move(index, p)
+
+
+## 見回しの指の動き。1 本なら見回し(f16_scene.gd の apply_touch_look)。
+## 2 本ならピンチ: 指の間が広がる(ピンチアウト)= 機体に寄る、狭まる(ピンチイン)= 引く(apply_touch_zoom。user 指示 2026-12-03)。
+## どちらも、追尾視点のときだけ効く。
+func _drag_look(index: int, p: Vector2, relative: Vector2) -> void:
+	var scene := get_tree().current_scene
+	if _look_pos.size() >= 2:
+		var keys := _look_pos.keys()
+		var other: int = keys[0] if keys[0] != index else keys[1]
+		var before: float = (_look_pos[index] as Vector2).distance_to(_look_pos[other])
+		_look_pos[index] = p
+		var after: float = p.distance_to(_look_pos[other])
+		if before > 1.0 and after > 1.0 and scene != null and scene.has_method(&"apply_touch_zoom"):
+			scene.apply_touch_zoom(after / before)
+		return
+	_look_pos[index] = p
+	if scene != null and scene.has_method(&"apply_touch_look"):
+		scene.apply_touch_look(relative)
 
 
 func _touch_move(index: int, p: Vector2) -> void:
@@ -136,6 +175,7 @@ func _touch_up(index: int) -> void:
 		return
 	var what = _touches[index]
 	_touches.erase(index)
+	_look_pos.erase(index)
 	if what is String:
 		if what == "stick":
 			_stick = Vector2.ZERO
@@ -215,28 +255,31 @@ func _send_action(action: StringName, pressed: bool, strength: float) -> void:
 
 
 func _draw() -> void:
-	var ink := Color(1, 1, 1, 0.55)
-	var fill := Color(1, 1, 1, 0.12)
+	# JP: 色は HUD の色(メニューの HUD 色の選択)に合わせる。白は、明るい空・雲の上で見えない(user 指示 2026-12-03)
+	var hud: Color = HudF16.PRESET_COLORS.get(UiState.hud_color_preset, HudF16.PRESET_COLORS[HudF16.ColorPreset.RED])
+	var ink := Color(hud, 0.8)
+	var fill := Color(hud, 0.12)
+	var knob := Color(hud, 0.5)
 	# スティック
 	var c := _stick_center()
 	draw_circle(c, STICK_R, fill)
 	draw_arc(c, STICK_R, 0.0, TAU, 64, ink, 4.0)
-	draw_circle(c + _stick * STICK_R, 70.0, Color(1, 1, 1, 0.45))
+	draw_circle(c + _stick * STICK_R, 70.0, knob)
 	# ラダー
 	var pc := _pedal_center()
 	draw_rect(Rect2(pc.x - PEDAL_HALF, pc.y - 40.0, PEDAL_HALF * 2.0, 80.0), fill)
 	draw_rect(Rect2(pc.x - PEDAL_HALF, pc.y - 40.0, PEDAL_HALF * 2.0, 80.0), ink, false, 4.0)
-	draw_circle(Vector2(pc.x + _pedal * PEDAL_HALF, pc.y), 56.0, Color(1, 1, 1, 0.45))
+	draw_circle(Vector2(pc.x + _pedal * PEDAL_HALF, pc.y), 56.0, knob)
 	# スロットル
 	var tx := _throttle_x()
 	var top := _throttle_top()
 	draw_rect(Rect2(tx - 30.0, top, 60.0, THROTTLE_LEN), fill)
 	draw_rect(Rect2(tx - 30.0, top, 60.0, THROTTLE_LEN), ink, false, 4.0)
-	draw_circle(Vector2(tx, top + (1.0 - _throttle) * THROTTLE_LEN), 64.0, Color(1, 0.8, 0.3, 0.6))
+	draw_circle(Vector2(tx, top + (1.0 - _throttle) * THROTTLE_LEN), 64.0, Color(hud, 0.65))
 	# ボタン
 	var font := ThemeDB.fallback_font
 	for i in BUTTONS.size():
 		var r := _button_rect(i)
-		draw_rect(r, Color(1, 1, 1, 0.35) if _down.get(i, false) else fill)
+		draw_rect(r, Color(hud, 0.4) if _down.get(i, false) else fill)
 		draw_rect(r, ink, false, 4.0)
-		draw_string(font, r.position + Vector2(0.0, r.size.y * 0.62), BUTTONS[i][0], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 36, Color(1, 1, 1, 0.85))
+		draw_string(font, r.position + Vector2(0.0, r.size.y * 0.62), BUTTONS[i][0], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 36, Color(hud, 0.95))
