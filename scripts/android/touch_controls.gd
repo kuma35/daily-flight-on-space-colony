@@ -49,7 +49,7 @@ func _process(_delta: float) -> void:
 
 
 func _stick_center() -> Vector2:
-	return Vector2(_vs.x - STICK_R - 90.0, _vs.y - STICK_R - 70.0)
+	return Vector2(_vs.x - STICK_R - 170.0, _vs.y - STICK_R - 70.0)      # 画面の端のジェスチャー(戻る)に掛からないよう、右端から 170px 離す
 
 
 func _pedal_center() -> Vector2:
@@ -57,7 +57,7 @@ func _pedal_center() -> Vector2:
 
 
 func _throttle_x() -> float:
-	return MARGIN_X + 60.0
+	return MARGIN_X + 130.0
 
 
 func _throttle_top() -> float:

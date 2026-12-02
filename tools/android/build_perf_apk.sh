@@ -40,6 +40,8 @@ W="$(mktemp -d)"
 trap 'rm -rf "$W"' EXIT
 rsync -a --exclude=.git --exclude=.godot "$REPO/" "$W/"
 cd "$W"
+# 戻る(ジェスチャー・ボタン)で終了しない。終了は、☰ メニューの Exit(画面の端のスワイプで、うっかり終了しないように)
+sed -i 's#^config/name=.*#&\nconfig/quit_on_go_back=false#' project.godot
 MAIN=perf_main
 [ "$FLIGHT" = 1 ] && MAIN=flight_main
 sed -i "s#^run/main_scene=.*#run/main_scene=\"res://tools/android/$MAIN.tscn\"#" project.godot
