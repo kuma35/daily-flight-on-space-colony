@@ -79,7 +79,9 @@ headless(`aircraft_flight_check`・`menu_keyboard_check` ほか)と、外観の�
 
 ## 2026-11-29 遊ぶ用の zip の、別 PC での動作確認(Release に載せる前の確認。`tools/pack_play_bundles.py`)
 
-**保留(2026-12-01 user 決定): Windows・別 PC での動作確認は、追加の機体が全部揃うまで保留。揃ったとき(SPAD XIII・UH-1J の追加後)に、claude が再度提案する。**
+**2026-12-02: 追加の機体が全部揃った(UH-1J 追加。コミット `5c25f63`)。user 決定: Windows・別 PC での動作確認は、帰宅後に行う。順序: 帰宅後 ① UH-1J の未確認 2 項目(補助なし・着陸)→ ② push と Release の作り直し(個人情報の確認つき)→ ③ 別 PC・Windows の確認。**
+
+(以前の保留: 追加の機体が全部揃うまで保留。2026-12-01)
 
 遊ぶ用の zip 6 種(full / lite × Linux / Windows / Godot なし)を作った(`~/work/daily-flight-on-space-colony-releases/play-<日付>/`)。
 winston では、展開 → 画面なしの起動、`--compat`(OpenGL)の起動と描画、メモリの実測(F-16 の場面 40 秒: full 最大 約 1.1 GB、lite 約 0.4 GB)まで確認した。
