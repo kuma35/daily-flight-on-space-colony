@@ -18,19 +18,21 @@ const MARGIN_X := 110.0
 const BTN_SIZE := Vector2(150.0, 100.0)
 
 ## ボタン: [表示, アクション, 押している間だけか(true)/ 1 回押すだけか(false)]
+## JP: 画面が小さいので、自動にできる操作のボタンは置かない(user 指示 2026-12-03):
+## ホイールブレーキ = 接地中に THR 0% で自動(`f16_scene.gd` の AUTO_WHEEL_BRAKE)、
+## フラップ = 脚を出すと自動(`F16Flight.flap_deflection`)、標的 = 自動の捕捉だけ(`F16Missile.update_seeker`)、
+## HUD = 常に表示。
 const BUTTONS := [
 	["GUN", &"fire_gun", true], ["MSL", &"fire_missile", true],
-	["A-BRK", &"airbrake", true], ["W-BRK", &"wheel_brake", true],
-	["GEAR", &"gear_toggle", false], ["FLAP", &"flaps_toggle", false],
-	["TGT", &"target_next", false], ["VIEW", &"toggle_view", false],
-	["HUD", &"toggle_hud", false],
+	["A-BRK", &"airbrake", true],
+	["GEAR", &"gear_toggle", false], ["VIEW", &"toggle_view", false],
 ]
 
 ## 指の番号 -> 何を触っているか("stick" / "pedal" / "throttle" / ボタンの添字)
 var _touches := {}
 var _stick := Vector2.ZERO          # -1〜1(右・下が +)
 var _pedal := 0.0                   # -1〜1(右が +)
-var _throttle := 0.5                # 0〜1(1 = 全開)。つまみの位置
+var _throttle := 0.0                # 0〜1(1 = 全開)。つまみの位置。最初は下端(user 指示 2026-12-03)
 var _sent := {}                     # アクション名 -> 最後に送った強さ
 var _down := {}                     # ボタンの添字 -> 押している
 var _vs := Vector2(2432.0, 1080.0)   # 画面(ビューポート)の大きさ。CanvasLayer の下の Control は size が 0 になるので、ビューポートから取る
@@ -38,7 +40,9 @@ var _vs := Vector2(2432.0, 1080.0)   # 画面(ビューポート)の大きさ。
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_send_lever()
+	# JP: レバーは、つまみに触れるまで送らない(軸は 0 のまま)。場面は、入ったときのレバーの位置を基準にし、
+	# そこから動くまで飛行側の値(空中スタートの推力など)を使う。最初に下端を送ると、送った時刻によっては
+	# 空中スタートでいきなり推力 0 になる。触れた瞬間に、つまみの位置へ合う。
 
 
 func _process(_delta: float) -> void:
@@ -155,7 +159,7 @@ func _send_pedal() -> void:
 
 
 ## スロットルのレバーは絶対位置の軸(押し込む = −)。つまみを上げる(全開)= joy_slider_up。
-## 中立(つまみが中央)は 0 で、場面に入った時の位置と同じ。動かすまで、飛行側の値が使われる。
+## 触れるまでは送らない(軸は 0 = 中央のまま)。触れると、つまみの位置の値になり、飛行側がそれを使い始める。
 func _send_lever() -> void:
 	var lever := 1.0 - 2.0 * _throttle
 	_set_strength(&"joy_slider_down", maxf(lever, 0.0))

@@ -523,6 +523,8 @@ const FINAL_START_ALONG_CIRC := 3000.0
 const FINAL_START_SPEED_AXIAL := 80.0
 const FINAL_START_SPEED_CIRC := 55.0
 const FINAL_START_THROTTLE := 0.25
+## Android では、接地中の THR 0% で自動のホイールブレーキ(`_auto_wheel_brake`)
+static var AUTO_WHEEL_BRAKE := OS.has_feature("android")
 
 
 ## 最終進入からの出発(メニューの「出発」が 36F / 18F / 27F で、その進入がある(空港を置いた陸が読まれている)とき)。
@@ -723,7 +725,7 @@ func _physics_process(delta: float) -> void:
 	pedal = clampf(UiState.shape_stick(InputActions.joy_axis(&"joy_yaw_left", &"joy_yaw_right")) + _key_pedal, -1.0, 1.0)
 	_update_throttle(delta)
 	flight.airbrake = InputActions.pressed(&"airbrake") and flight.AIRBRAKE_CD > 0.0      # 押している間だけ ON(メニュー中は OFF)。エアブレーキの無い機種(零戦。諸元の airbrake_cd = 0)は、常に OFF
-	flight.brake = 1.0 if InputActions.pressed(&"wheel_brake") else 0.0     # ホイールブレーキ(B。押している間)
+	flight.brake = maxf(1.0 if InputActions.pressed(&"wheel_brake") else 0.0, _auto_wheel_brake())     # ホイールブレーキ(B。押している間。Android は自動も)
 	if _autoland != null:
 		_step_autoland(delta)
 	elif _al_parked:
@@ -761,6 +763,17 @@ func _physics_process(delta: float) -> void:
 	_step_enemies(delta)
 	if flight.crashed and flight.crash_reason == "ground":
 		_rest_on_ground()
+
+
+## Android のみ: 接地中にスロットル 0% なら、ホイールブレーキを掛ける(ブレーキのボタンを置かないため。user 指示 2026-12-03)。戻り値はブレーキの量(0〜1)。
+## JP: 着陸の直後の高速で全ブレーキを掛けると、機首が下がって接地し、墜落する(自動着陸の試験で発見)。自動着陸と同じく、
+## 速さに応じて段階的に掛ける(Autoland.BRAKE_ZERO_ABOVE 以上で 0、BRAKE_FULL_BELOW 以下で全量)。
+## ブレーキの無い機種(WHEEL_BRAKE 0)は、もともと効かない。自動着陸・駐機は、この後で上書きする。PC は変えない。
+func _auto_wheel_brake() -> float:
+	if not (AUTO_WHEEL_BRAKE and flight.wow and throttle < 0.005):
+		return 0.0
+	var speed: float = flight.vel.length()
+	return clampf((Autoland.BRAKE_ZERO_ABOVE - speed) / (Autoland.BRAKE_ZERO_ABOVE - Autoland.BRAKE_FULL_BELOW), 0.0, 1.0)
 
 
 ## 空港での補給(空港 段階 4。2026-11-28 ユーザー指示): 空港の敷地(舗装・芝)で、接地して停止した(速さ < 0.5 m/s)時点で、弾薬(GUN)・ミサイル(MSL)の数が初期値に戻る。
