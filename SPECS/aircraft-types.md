@@ -120,3 +120,11 @@ user がダウンロードした元の zip は、リポジトリの外 `~/work/d
 - **飛行**: `data/aircraft/spad13.json`(完了。根拠は `AIRCRAFT.md`)。固定脚(`gear_fixed`。`f16_flight.gd`・`f16_scene.gd` の G の処理)・フラップ無し(0 割り防止)。検査は、`aircraft_spec_check`・`aircraft_flight_check` が通った。`f16_ground_check`(AC=spad13)は、F-16 前提の数値の NG と、全引きのまま離地すると失速して墜落する NG が出る(複葉機として許容。`AIRCRAFT.md`)。
 - **外観**: mgg8「SPAD S.XIII C.1」(CC0・132k 面)に決めた(2026-12-01。Flying Circus はデフォルメで不採用)。`data/aircraft/models/spad13.json`・`rigs/spad13.json`(yaw 180。舵面なし)。車輪・プロペラ・尾橇は胴体に含まれる。諸元の `visual_offset`(重心 = 外観の中心の前 1.5 m)と、車輪・硬い点は、外観の実測から(物理の尾橇の接地点は、機首上げ約 7° の 3 点姿勢になるよう、橇の先端より高くした。外観は、車輪と橇の先端が水平な姿勢で作られているので、地上では、主脚の接地点まわりに機首を下げて、外観を水平に見せる(諸元の `ground_visual_level`。`f16_scene.gd` の `_update_view`)。FlightGear の外観(.ac・GPLv2)は使わない。
 - 外観を取り込むと(`import_model.py spad13`)、メニューの SPAD XIII が選べる(Alt+7)。
+
+## 段階 4: UH-1J の実装(2026-12-02。進行中)
+
+- **飛行**: `data/aircraft/uh1j.json`。ヘリ用の自作の式(`F16Flight._evaluate_heli`。諸元の `rotor_radius` > 0 で有効。空力の表・プロペラ推力の代わり)。操縦は `"fcs": "heli"`(`F16FCS._update_heli`)。コレクティブ = スロットル(キー [ ] とレバー)。HUD は `"hud": "heli"`(FPM・Mach・AOA・失速速度・ILS を出さない。THR → COL)。固定脚(`gear_fixed`)= スキッド(`mu_skid` で滑る摩擦)。根拠は `AIRCRAFT.md`。
+- **操縦の補助**: ✈ メニューの UH-1J のページのチェック(`UiState.heli_assist`。既定 on)。on = スティックが姿勢の指令・ペダルが回頭レートの指令・反トルクは自動。off = サイクリック・テールロータを直接(user 決定 2026-12-02)。
+- **外観**: manilov.ap の「Uh1」(CC BY・約 26k 面)に決めた。mgg8 の Bell UH-1H(CC0)は、ロータが胴体のメッシュに含まれるので不採用。`rigs/uh1j.json`(yaw 180。元の羽根 4 つを隠す)。回る羽根は諸元の `rotors`(主ロータ = 上向きの軸・テールロータ = 右向きの軸。`AircraftVisual.add_rotor`)。地上でコレクティブ 0 のときは、ゆっくり回って羽根が見える。それ以外は、速く回って、半透明の円盤が出る。
+- **出発**: 最終進入からの出発(36F など)は、ヘリでは使わない(空中・滑走路の出発は使える)。
+

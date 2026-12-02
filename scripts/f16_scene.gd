@@ -50,7 +50,7 @@ func _crash_text() -> String:
 				"tail":
 					return "CRASH TAIL"
 				"wing_l", "wing_r":
-					return "CRASH WINGTIP"
+					return "CRASH SKID" if flight.ROTOR_RADIUS > 0.0 else "CRASH WINGTIP"
 				"nose":
 					return "CRASH NOSE"
 				"belly", "cg":
@@ -271,6 +271,7 @@ var _missile_body: MeshInstance3D
 var third_person := false             # 追尾視点(三人称)か。保存しない(起動のたびに一人称)
 var _own_visual: Node3D               # 自機の外観(追尾視点のときだけ見える)
 var _own_rig                          # AircraftRig(舵面を動かす。モデルに rig.json が無ければ null)
+var _own_rotors: Array = []              # ヘリのロータ [{spinner, axis, disc, angle, rps}](諸元の `rotors`)
 var _own_prop_blades: Node3D = null      # プロペラの羽根(スロットル 0 のとき)
 var _own_prop_disc: Node3D = null        # 外観の半透明の円盤(スロットルが 0 でないとき)
 var _own_ground_level := false          # 地上では、外観を水平に見せる(諸元の `ground_visual_level`。外観の車輪と橇が水平な姿勢で作られている尾輪式の機体。物理の姿勢は 3 点姿勢のまま)
@@ -524,6 +525,8 @@ const FINAL_START_THROTTLE := 0.25
 ## 最終進入からの出発(メニューの「出発」が 36F / 18F / 27F で、その進入がある(空港を置いた陸が読まれている)とき)。
 ## 進入パス(3°)の上・コースの上・接地点の手前から、脚・フラップを出し、進入速度で、進む向きへ。無ければ、空の辞書。空港が複数あるときは、屋外から乗った位置に最も近い空港。
 func _final_start() -> Dictionary:
+	if flight != null and flight.ROTOR_RADIUS > 0.0:           # ヘリには、固定翼の最終進入(速い・フラップ・脚)の出発は合わない
+		return {}
 	var mode: int = UiState.start_mode
 	var terrain = shell.terrain if shell != null else null
 	if mode <= 0 or terrain == null:
@@ -727,6 +730,7 @@ func _physics_process(delta: float) -> void:
 			throttle = 0.0
 			flight.brake = 1.0
 	flight.throttle = throttle
+	fcs.heli_assist = UiState.heli_assist
 	fcs.update(flight, stick_pitch, stick_roll, pedal, delta)
 	var p_before: Vector3 = flight.pos
 	flight.step(delta)
@@ -890,6 +894,7 @@ func _refresh_own_visual() -> void:
 			var gl: Array = _own_gear.duplicate()
 			gl.append(drawn)
 			_own_gear = gl
+	_own_rotors = []
 	_own_prop_blades = null
 	_own_prop_disc = null
 	if spec_v.has("prop") and spec_v.has("visual_offset"):    # プロペラ機: スロットル 0 のときだけ、羽根(3 枚)を見せ、外観の半透明の円盤は隠す
@@ -899,6 +904,15 @@ func _refresh_own_visual() -> void:
 		var made_p: Dictionary = Visual.add_prop_blades(_own_visual, Vector2(float(hub[0]), float(hub[1])), float(pr["diameter_m"]), int(pr["blades"]), Vector2(float(vo2[0]), float(vo2[1])), float(pr.get("angle_deg", 0.0)), _prop_color(pr))
 		_own_prop_blades = made_p["blades"]
 		_own_prop_disc = made_p["disc"]
+	if spec_v.has("rotors") and spec_v.has("visual_offset"):      # ヘリ: 主ロータ・テールロータの羽根(回る)と、半透明の円盤(速く回るとき)
+		var vo3: Array = spec_v["visual_offset"]
+		for rc in spec_v["rotors"]:
+			var hub3: Array = rc["hub"]
+			var made_r: Dictionary = Visual.add_rotor(_own_visual, Vector3(float(hub3[0]), float(hub3[1]), float(hub3[2])), float(rc["diameter_m"]), int(rc["blades"]),
+				String(rc["axis"]), float(rc.get("chord_m", 0.4)), _prop_color(rc), Vector2(float(vo3[0]), float(vo3[1])))
+			made_r["angle"] = 0.0
+			made_r["rps"] = float(rc.get("rps", 5.0))
+			_own_rotors.append(made_r)
 	_own_visual.name = "OwnVisual"
 	_own_visual.visible = third_person
 	_own_airbrake = made.get("airbrake")
@@ -954,6 +968,13 @@ func _update_airbrake_plates() -> void:
 
 ## 水平尾翼・エルロン・ラダー・前縁フラップ・スピードブレーキを、いまの舵角に合わせる(追尾視点のときだけ)。
 func _apply_own_rig(alpha_deg: float) -> void:
+	if not _own_rotors.is_empty():                     # ヘリ: 地上でコレクティブ 0 のときは、ゆっくり(羽根が見える)。それ以外は、速く回って、半透明の円盤が出る
+		var idle: bool = flight.wow and flight.throttle < 0.02 and flight.vel.length() < 1.0
+		var dt := get_process_delta_time()
+		for rt in _own_rotors:
+			rt["angle"] = fposmod(float(rt["angle"]) + TAU * float(rt["rps"]) * (0.08 if idle else 1.0) * dt, TAU)
+			(rt["spinner"] as Node3D).basis = Basis(rt["axis"] as Vector3, float(rt["angle"]))
+			(rt["disc"] as Node3D).visible = not idle
 	if _own_prop_blades != null:
 		var idle: bool = flight.throttle < 0.02
 		_own_prop_blades.visible = idle
@@ -1074,6 +1095,9 @@ func _update_ils(d: Dictionary) -> String:
 	hud.vs_ms = flight.vel.dot(ColonyPhysics.up_at(flight.pos))
 	hud.aoa_deg = float(d["alpha"])
 	hud.aoa_on = flight.gear_down
+	if flight.ROTOR_RADIUS > 0.0:                              # ヘリ: ILS・AOA 指示器は出さない(VS は HUD が出す)
+		hud.aoa_on = false
+		return "NAV"
 	if not flight.gear_down or _ils_all.is_empty():           # 空港が無い陸では、ILS は出ない(NAV のまま)
 		return "NAV"
 	var angle: float = ColonyPhysics.angle_deg_at(flight.pos)
@@ -1179,9 +1203,10 @@ func _update_view() -> void:
 	hud.gear_down = flight.gear_down
 	hud.gear_warn = flight.gear_overspeed(float(d["speed"]))
 	hud.flap_deg = flight.flap_pos
-	hud.wheel_brake = flight.brake > 0.5
-	hud.parked = flight.wow and flight.vel.length() < 0.5 and flight.throttle < 0.1
-	hud.stall_speed = _stall_speed(d, g)
+	hud.wheel_brake = flight.brake > 0.5 and flight.WHEEL_BRAKE > 0.0
+	hud.parked = flight.WHEEL_BRAKE > 0.0 and flight.wow and flight.vel.length() < 0.5 and flight.throttle < 0.1
+	hud.heli = flight.ROTOR_RADIUS > 0.0
+	hud.stall_speed = 0.0 if hud.heli else _stall_speed(d, g)
 	var ils_mode := _update_ils(d)
 	if _autoland != null:
 		ils_mode = "ILS %s A/L %s" % [_al_approach["name"], _autoland.phase]

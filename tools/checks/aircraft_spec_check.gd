@@ -7,7 +7,7 @@ extends SceneTree
 
 const Spec = preload("res://scripts/aircraft_spec.gd")
 const Flight = preload("res://scripts/f16_flight.gd")
-const NON_FLIGHT_KEYS := ["name", "label", "length_m", "aero", "thrust", "visual", "_comment", "aero_simple", "wheels", "hard_points", "fcs", "direct_vref", "aoa_band_low", "aoa_band_high", "test_v_rot", "test_pitch_deg", "nz_max", "nz_min", "alpha_max", "alpha_min", "roll_rate_max", "dh_rate_max", "gear_fixed", "ground_visual_level", "test_land_speed", "visual_offset", "gear_draw", "prop", "_hard_points_note"]
+const NON_FLIGHT_KEYS := ["name", "label", "length_m", "aero", "thrust", "visual", "_comment", "aero_simple", "wheels", "hard_points", "fcs", "direct_vref", "aoa_band_low", "aoa_band_high", "test_v_rot", "test_pitch_deg", "nz_max", "nz_min", "alpha_max", "alpha_min", "roll_rate_max", "dh_rate_max", "gear_fixed", "ground_visual_level", "hud", "rotors", "heli_pitch_max", "heli_roll_max", "heli_yaw_rate", "test_land_speed", "visual_offset", "gear_draw", "prop", "_hard_points_note"]
 
 var _failed := 0
 

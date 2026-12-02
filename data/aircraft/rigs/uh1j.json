@@ -1,0 +1,7 @@
+{
+ "_comment": "manilov.ap の Uh1(CC BY)用の対応表。機首は +Z なので yaw_deg 180。元のモデルの主ロータの羽根(Cylinder15・Cylinder30)とテールロータの羽根(Cylinder12・Cylinder11)は隠し、代わりに、諸元の rotors で、回る羽根を足す(2026-12-02)。",
+ "yaw_deg": 180,
+ "surfaces": [],
+ "hide": ["Cylinder15", "Cylinder30", "Cylinder12", "Cylinder11"],
+ "gear": []
+}

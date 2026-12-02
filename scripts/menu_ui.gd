@@ -103,6 +103,7 @@ func _ready() -> void:
 	edit_jump_button.pressed.connect(func() -> void: _show_panel(PANEL_EDIT))
 	gravity_option.item_selected.connect(func(i: int) -> void: GravityState.set_mode(i as GravityState.GravityMode))
 	_build_extra_toggles()
+	_build_heli_check()
 	for i in vehicle_toggles.size():
 		vehicle_toggles[i].pressed.connect(_on_vehicle_toggle.bind(i))
 	reset_button.pressed.connect(_on_reset)
@@ -179,6 +180,19 @@ func _select_action_index(event: InputEvent) -> int:
 		if event.is_action_pressed(names[i]):
 			return i if _vehicle_enabled(i) else -1               # データが揃っていない機種のキーは、無効
 	return -1
+
+
+## ヘリ(UH-1J)の操縦補助のチェック(UH-1J を選んでいるときだけ出す。コードで足す = 場面の .tscn は変えない)。
+var heli_check: CheckBox
+
+
+func _build_heli_check() -> void:
+	heli_check = CheckBox.new()
+	heli_check.text = "ヘリの操縦補助(スティック = 姿勢の指令・ペダル = 回頭レート・反トルクは自動。切ると、サイクリック・テールロータを直接)"
+	heli_check.set_pressed_no_signal(UiState.heli_assist)
+	heli_check.toggled.connect(UiState.set_heli_assist)
+	heli_check.visible = false
+	f16_page.add_child(heli_check)
 
 
 ## 追加の機種のトグルを、F-16 の右に足す(起動時に 1 度)。飛行データと外観が揃っていない機種は、薄くして(disabled)、押せない。
@@ -389,6 +403,9 @@ func _select_vehicle(index: int) -> void:
 		vehicle_toggles[i].set_pressed_no_signal(i == index)
 	var f16 := _is_flight(index)
 	f16_page.visible = f16
+	if heli_check != null:
+		heli_check.visible = index >= VEHICLE_EXTRA0 and AircraftSpec.extra_ids()[index - VEHICLE_EXTRA0] == "uh1j"
+		heli_check.set_pressed_no_signal(UiState.heli_assist)
 	aircraft_row.visible = index == VEHICLE_F16           # 外観の選択は F-16 用(追加の機種は、機種ごとの外観)
 	var indoor := index == VEHICLE_INDOOR
 	indoor_page.visible = indoor

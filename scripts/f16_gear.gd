@@ -108,6 +108,8 @@ static func steer_deg(yaw: float, speed: float, wheelbase := WHEELBASE) -> float
 
 ## ブレーキの強さ(0〜1)。押している間(brake)か、駐機の保持。
 static func brake_amount(f, speed: float) -> float:
+	if f.WHEEL_BRAKE <= 0.0:                                  # ブレーキの無い機種(ヘリのスキッド)
+		return 0.0
 	var held: bool = speed < PARK_SPEED and f.throttle < PARK_THROTTLE
 	return 1.0 if held else clampf(f.brake, 0.0, 1.0)
 
@@ -155,7 +157,8 @@ static func forces(f, p: Vector3, v: Vector3, b: Basis, w: Vector3) -> Dictionar
 		var vt: Vector3 = vw - up * vn
 		var v_f: float = vt.dot(fwd)
 		var v_l: float = vt.dot(right)
-		var roll_drag: float = MU_ROLL[kind] * normal * tanh(v_f / V_ROLL)
+		var mu_long: float = float(wheel.get("mu_skid", MU_ROLL[kind]))             # スキッド(諸元の `mu_skid`)は、転がらずに滑る(地面の種類によらない摩擦)
+		var roll_drag: float = mu_long * normal * tanh(v_f / V_ROLL)
 		# 差動ブレーキ(ペダル先端のブレーキ): ブレーキを踏んでいるとき、ペダルを踏んだ側の主脚を強く(逆側を弱く)する。接地中の方向舵は弱い(RUDDER_GROUND_GAIN)ので、速い滑走の針路は、これで保つ
 		var diff_k := 1.0
 		if brake > 0.05 and not wheel["nose"]:
@@ -202,7 +205,7 @@ static func hard_point_hit(f) -> String:
 	for i in f.hard_points.size():
 		var pt: Vector3 = f.hard_points[i]
 		if i == 2 and f.relaxed_tail:
-			pt.z = TAIL_Z_RELAXED
+			pt.z = minf(pt.z, TAIL_Z_RELAXED)          # 尾部の点を高くするだけ(元から高い点は、下げない)
 		var st := point_state(f, f.pos, f.vel, f.basis, f.omega, pt)
 		var wp: Vector3 = st["pos"]
 		if f.physics.altitude_at(wp) <= float(surface_at(f, wp)["height"]):

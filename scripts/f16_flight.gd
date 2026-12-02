@@ -85,6 +85,43 @@ var PROP_POWER := 0.0
 var PROP_ETA := 0.8
 var PROP_STATIC := 8000.0
 var PROP_TORQUE := 0.0
+## ヘリコプター(諸元の `rotor_radius` が 0 より大きいとき。空力・推力の式の代わりに、ロータの力を使う。`_evaluate_heli`)。
+## 推力 = コレクティブ(`throttle`)× 最大推力 × 密度比(+ 転移揚力・地面効果・オートローテーション)。サイクリック(`pitch`・`roll`)でロータの推力の向きが傾く。
+## ROTOR_RADIUS = ロータの半径(m)、ROTOR_THRUST_MAX = コレクティブ全開の推力(N)、ROTOR_HUB_Z = ハブの重心からの高さ(m。ヒンジのオフセットぶんも含めた実効値)、
+## ROTOR_TILT_DEG = サイクリックで傾く最大の角(度)、ROTOR_DAMP_P / ROTOR_DAMP_Q = ロータのフラッピングによる、ロール・ピッチの減衰(N m s)、ROTOR_FM = 図形的な効率(ホバーの動力の見積もり)、
+## ROTOR_OMEGA = ロータの回転(rad/s)、ROTOR_TRANS_LIFT = 前進 20 m/s で増える推力の割合(転移揚力)、ROTOR_GROUND_EFFECT = 地面効果の最大の増加割合(ハブが半径の高さ以内)、
+## ROTOR_AR_K = オートローテーションの推力の係数(推力 = K ρ A 降下速度²)。
+## TAIL_ARM = テールロータの重心からの後ろの距離(m)、TAIL_Z = テールロータの重心からの高さ(m)、TAIL_AUTH = ペダル全量で変わる推力(N)、TAIL_MAX = 推力の上限(N)、TAIL_DAMP_R = ヨーの減衰(N m s)。
+## FUS_AX / FUS_AY / FUS_AZ = 胴体の前方・横・上下の抗力面積(m²。Cd 込み)、FIN_K = 風見の安定(N m ÷ (kg/m³ · m/s · m/s))、STAB_K = 尾翼の縦の安定。
+var ROTOR_RADIUS := 0.0
+var ROTOR_THRUST_MAX := 50000.0
+var ROTOR_HUB_Z := 1.8
+var ROTOR_TILT_DEG := 8.0
+var ROTOR_DAMP_P := 6000.0
+var ROTOR_DAMP_Q := 20000.0
+var ROTOR_FM := 0.7
+var ROTOR_OMEGA := 34.0
+var ROTOR_TRANS_LIFT := 0.12
+var ROTOR_GROUND_EFFECT := 0.12
+var ROTOR_AR_K := 0.9
+## 上昇・降下の速さに対する、推力の減衰(N ÷ (m/s)。上へ動くと推力が減る。ホバーの高さが安定する)。
+var ROTOR_VDAMP := 3000.0
+var TAIL_ARM := 8.6
+var TAIL_Z := 1.2
+var TAIL_AUTH := 3000.0
+var TAIL_MAX := 5000.0
+var TAIL_DAMP_R := 5000.0
+var FUS_AX := 1.4
+var FUS_AY := 7.0
+var FUS_AZ := 9.0
+var FIN_K := 9.0
+var STAB_K := 6.0
+## テールロータの反トルクを、自動で釣り合わせるか(補助あり。`f16_fcs.gd` の `heli` が決める)。false なら、ペダルで手に取る(ホバーの反トルクの分だけは、ペダル中立で釣り合う)。
+var tail_auto := true
+## ホイールブレーキの有無(諸元の `wheel_brake`。0 = 無し。ヘリのスキッドは、ブレーキが無い。B キー・駐機の自動ブレーキも効かず、HUD の WB・PARK も出ない)。
+var WHEEL_BRAKE := 1.0
+## 直前に求めたテールロータの推力(N。+ = 尾を右へ押す)。中立サイクリックのトリムと、`f16_fcs.gd` の補助が使う。
+var heli_tail_thrust := 0.0
 ## 開始の速さ(m/s)。機種ごと(ジェットは 150。プロペラ機は、その最高速度の手前)。
 var START_SPEED := 150.0
 var WING_AREA := Aero.WING_AREA
@@ -191,6 +228,8 @@ func apply_spec(spec: Dictionary) -> void:
 	if spec.get("gear_fixed", false) == true:
 		gear_fixed = true
 		gear_down = true
+	if float(spec.get("rotor_radius", 0.0)) > 0.0:
+		aero_enabled = false                                          # ヘリは、ロータ・胴体の式(`_evaluate_heli`)で力を作る
 	for key in spec:
 		var up := String(key).to_upper()
 		if names.has(up) and typeof(get(up)) == TYPE_FLOAT and (typeof(spec[key]) == TYPE_FLOAT or typeof(spec[key]) == TYPE_INT):
@@ -306,6 +345,15 @@ func lef_deflection(alpha_deg: float) -> float:
 ## スロットルの位置からの推力の目標値(N)。密度で減る。
 func thrust_target(p: Vector3) -> float:
 	var sigma := air_density(p) / RHO0
+	if ROTOR_RADIUS > 0.0:                                         # ヘリ: コレクティブ → ロータの推力
+		var coll := clampf(throttle, 0.0, 1.0)
+		var t_coll := ROTOR_THRUST_MAX * coll * sigma
+		t_coll *= 1.0 + ROTOR_TRANS_LIFT * smoothstep(0.0, 20.0, vel.length())          # 転移揚力(前進で、ロータが乱れの少ない空気に入る)
+		var h_hub := Gear.height_above_surface_at(self, p) + ROTOR_HUB_Z
+		t_coll *= 1.0 + ROTOR_GROUND_EFFECT * clampf(1.0 - h_hub / (2.0 * ROTOR_RADIUS), 0.0, 1.0)      # 地面効果(ハブが直径の高さ以内)
+		var v_down := maxf(-vel.dot(physics.up_at(p)), 0.0)                                           # 降下の速さ。風が下から当たると、コレクティブが小さくても推力が出る(オートローテーション)
+		var t_auto := ROTOR_AR_K * air_density(p) * PI * ROTOR_RADIUS * ROTOR_RADIUS * v_down * v_down
+		return maxf(t_coll, minf(t_auto, ROTOR_THRUST_MAX * 1.2))
 	if PROP_POWER > 0.0:                                            # プロペラ機: 出力 ÷ 速さ(低速は静止推力で頭打ち)。アイドルは、わずかな抵抗(風車)
 		var v_air := maxf(vel.length(), 15.0)
 		var avail := minf(PROP_STATIC, PROP_ETA * PROP_POWER / v_air) * sigma
@@ -324,6 +372,8 @@ func thrust_target(p: Vector3) -> float:
 
 ## 状態から、機体にはたらく力(機体軸 N)、モーメント(機体軸 N m)、飛行状態を求める。
 func evaluate(p: Vector3, v: Vector3, b: Basis, w: Vector3) -> Dictionary:
+	if ROTOR_RADIUS > 0.0:
+		return _evaluate_heli(p, v, b, w)
 	var vb := to_body(v, b)
 	var speed := vb.length()
 	var alpha := rad_to_deg(atan2(vb.z, vb.x)) if speed > 0.5 else 0.0
@@ -370,6 +420,47 @@ func evaluate(p: Vector3, v: Vector3, b: Basis, w: Vector3) -> Dictionary:
 		if PROP_TORQUE > 0.0:                                          # プロペラの反トルク(左ロール)。出力 ∝ スロットル × 密度
 			m.x -= PROP_TORQUE * clampf(throttle, 0.0, 1.0) * rho / RHO0
 	return {"force": f, "moment": m, "alpha": alpha, "beta": beta, "speed": speed, "qbar": qbar, "mach": mach, "rho": rho}
+
+
+## ヘリの力とモーメント(機体軸。x 前・y 右・z 下。原点 = 重心)。戻り値は `evaluate` と同じ形。
+## ロータの推力 `thrust`(一次遅れを通したコレクティブの推力)を、サイクリック(`pitch` = 後ろへ傾ける・`roll` = 右へ傾ける)で傾け、重心の上のハブ(`ROTOR_HUB_Z`)にはたらかせる(傾き × 腕でモーメント)。
+## ほかに、フラッピングの減衰・主ロータの反トルク(推力の 1.5 乗)・テールロータ(ペダル + 反トルクの分)・胴体の抗力・風見(尾翼・フィン)。
+func _evaluate_heli(p: Vector3, v: Vector3, b: Basis, w: Vector3) -> Dictionary:
+	var vb := to_body(v, b)
+	var speed := vb.length()
+	var alpha := rad_to_deg(atan2(vb.z, vb.x)) if speed > 0.5 else 0.0
+	var beta := rad_to_deg(asin(clampf(vb.y / maxf(speed, 0.001), -1.0, 1.0))) if speed > 0.5 else 0.0
+	var rho := air_density(p)
+	var t := maxf(thrust + ROTOR_VDAMP * (rho / RHO0) * vb.z, 0.0)             # vb.z = 下向きの速さ。下へ動くほど推力が増す
+	var tilt := deg_to_rad(ROTOR_TILT_DEG)
+	var th_p := clampf(pitch, -1.0, 1.0) * tilt                      # + = 後ろへ傾ける(機首上げ)
+	var th_r := clampf(roll, -1.0, 1.0) * tilt                       # + = 右へ傾ける
+	# 中立のサイクリックは、ホバーの釣り合い(トリム)にしてある: テールロータの横力・ロールのモーメントを打ち消す分だけ、ロータを左へ傾けておく(実機のヘリは、ホバーでトリムされている)
+	th_r -= clampf(TAIL_Z * heli_tail_thrust / (maxf(t, 5000.0) * ROTOR_HUB_Z), -tilt, tilt)
+	var dir := Vector3(-sin(th_p), sin(th_r), -cos(th_p) * cos(th_r)).normalized()
+	var f := dir * t
+	var m := Vector3(0.0, 0.0, -ROTOR_HUB_Z).cross(f)
+	var load_k := clampf(t / (ROTOR_THRUST_MAX * 0.6), 0.3, 1.5)    # フラッピングの減衰は、推力が小さいと弱い
+	m.x -= ROTOR_DAMP_P * load_k * w.x
+	m.y -= ROTOR_DAMP_Q * load_k * w.y
+	# 主ロータの反トルク(機首が右へ回る向き = +z まわり)と、テールロータ
+	var area := PI * ROTOR_RADIUS * ROTOR_RADIUS
+	var q_main := pow(t, 1.5) / (sqrt(2.0 * maxf(rho, 0.01) * area) * ROTOR_FM * ROTOR_OMEGA)
+	var q_ref := pow(ROTOR_THRUST_MAX * 0.7, 1.5) / (sqrt(2.0 * RHO0 * area) * ROTOR_FM * ROTOR_OMEGA)   # ホバー付近(全開の 7 割)の反トルク。補助なしのペダル中立の釣り合い
+	m.z += q_main
+	var t_tail := (q_main if tail_auto else q_ref) / TAIL_ARM - clampf(yaw, -1.0, 1.0) * TAIL_AUTH       # 右ペダル(+) = 尾を左へ押す = 機首が右へ
+	t_tail = clampf(t_tail, -TAIL_MAX, TAIL_MAX)
+	heli_tail_thrust = t_tail
+	f.y += t_tail                                                    # 尾を右へ押す(機首が左へ回る)
+	m.z -= TAIL_ARM * t_tail
+	m.x += TAIL_Z * t_tail                                           # テールロータは重心より高いので、右ロールが出る
+	m.z -= TAIL_DAMP_R * w.z
+	# 胴体: 抗力(軸ごとの面積)・風見・尾翼
+	var cdv := Vector3(FUS_AX * vb.x, FUS_AY * vb.y, FUS_AZ * vb.z)
+	f -= 0.5 * rho * speed * cdv
+	m.z += FIN_K * rho * speed * vb.y
+	m.y -= STAB_K * rho * absf(vb.x) * vb.z
+	return {"force": f, "moment": m, "alpha": alpha, "beta": beta, "speed": speed, "qbar": 0.5 * rho * speed * speed, "mach": speed / SOUND, "rho": rho}
 
 
 ## マッハ 0.6 以上で、揚力側の係数に掛ける大雑把な補正(プラントル・グラウアート則の比。0.92 で頭打ち)。

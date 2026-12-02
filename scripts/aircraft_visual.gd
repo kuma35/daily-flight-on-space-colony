@@ -184,6 +184,52 @@ static func add_prop_blades(holder: Node3D, hub: Vector2, diameter: float, n: in
 	return {"blades": blades, "disc": disc}
 
 
+## ヘリのロータ(主ロータ = 軸が上、テールロータ = 軸が右)。ハブ hub(機体軸の (x, y, z)。原点 = 重心)に、直径 diameter の n 枚の羽根と、半透明の円盤を足す。
+## JP: 戻り値 {"spinner": 回すノード(軸まわりに回す), "axis": 回転軸(外観の局所), "disc": 円盤のノード}。羽根は、台形でなく薄い長方形(翼弦 chord)。回転は、場面が毎フレーム `spinner.basis` を回す。
+static func add_rotor(holder: Node3D, hub: Vector3, diameter: float, n: int, axis_name: String, chord: float, color: Color, offset: Vector2) -> Dictionary:
+	var main := axis_name == "up"
+	var spinner := Node3D.new()
+	spinner.name = "RotorMain" if main else "RotorTail"
+	spinner.position = _body_to_holder(hub, offset)
+	var mat := _body_material()
+	if color.r >= 0.0:
+		mat.albedo_color = color
+	var r := diameter * 0.5
+	for k in n:
+		var arm := Node3D.new()
+		var blade := MeshInstance3D.new()
+		var box := BoxMesh.new()
+		if main:
+			box.size = Vector3(r - 0.3, 0.04, chord)                # 水平面(XZ)の、+X 向きの羽根
+			blade.position = Vector3(0.3 + (r - 0.3) * 0.5, 0.0, 0.0)
+			arm.rotation = Vector3(0.0, deg_to_rad(360.0 * k / n), 0.0)
+		else:
+			box.size = Vector3(0.04, r - 0.1, chord)                # 垂直面(YZ)の、+Y 向きの羽根
+			blade.position = Vector3(0.0, 0.1 + (r - 0.1) * 0.5, 0.0)
+			arm.rotation = Vector3(deg_to_rad(360.0 * k / n), 0.0, 0.0)
+		blade.mesh = box
+		blade.material_override = mat
+		arm.add_child(blade)
+		spinner.add_child(arm)
+	var disc := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = r
+	cyl.bottom_radius = r
+	cyl.height = 0.02
+	disc.mesh = cyl
+	var dmat := StandardMaterial3D.new()
+	dmat.albedo_color = Color(mat.albedo_color.r, mat.albedo_color.g, mat.albedo_color.b, 0.22)
+	dmat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dmat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	disc.material_override = dmat
+	if not main:
+		disc.rotation = Vector3(0.0, 0.0, PI * 0.5)                # 円筒の軸(Y)を、左右(X)へ
+	disc.visible = false
+	spinner.add_child(disc)                                          # 円盤は軸まわりの対称なので、spinner と一緒に回しても同じ見た目
+	holder.add_child(spinner)
+	return {"spinner": spinner, "axis": Vector3.UP if main else Vector3.RIGHT, "disc": disc}
+
+
 ## モデルのメッシュに含まれるプロペラの三角形を、取り除く(代わりの羽根を `add_prop_blades` で足すため)。
 ## JP: cfg(モデルの rig.json の `prop_carve`): {"node": メッシュのノード名, "axis": [x, y](プロペラの軸の位置。holder の座標。機首 −Z・上 +Y)、"z_max": この z(m)より前(−Z 側)の三角形だけ、"r_min": 軸からこの距離(m)より外の三角形だけ(中心のハブは残す)、"r_ring"(任意): この距離より外の三角形は、z によらず取り除く(カウルのリングは、z_max より後ろ・r_ring の内側にあるので残る)}。
 ## 三角形の重心で決める。戻り値は、取り除いた三角形の数(0 = 何もしなかった。警告を出す)。

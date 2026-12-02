@@ -59,11 +59,22 @@ var DH_RATE_MAX := 60.0            # 水平尾翼の速度制限(度/s。実機�
 ## 迎角の表(`prepare`)は、反映のあとで作る。
 func apply_spec(spec: Dictionary) -> void:
 	direct = String(spec.get("fcs", "fbw")) == "direct"
+	heli = String(spec.get("fcs", "fbw")) == "heli"
 	for key in spec:
 		var up := String(key).to_upper()
-		if up in ["NZ_MAX", "NZ_MIN", "ALPHA_MAX", "ALPHA_MIN", "ROLL_RATE_MAX", "DH_RATE_MAX", "DIRECT_VREF"] and (typeof(spec[key]) == TYPE_FLOAT or typeof(spec[key]) == TYPE_INT):
+		if (up in ["NZ_MAX", "NZ_MIN", "ALPHA_MAX", "ALPHA_MIN", "ROLL_RATE_MAX", "DH_RATE_MAX", "DIRECT_VREF"] or up.begins_with("HELI_")) and (typeof(spec[key]) == TYPE_FLOAT or typeof(spec[key]) == TYPE_INT):
 			set(up, float(spec[key]))
 
+
+## ヘリ(諸元の `"fcs": "heli"`): `_update_heli`。補助あり(`heli_assist`): スティック = 姿勢の指令(傾き)・ペダル = 回頭レートの指令・反トルクは自動。補助なし: スティック = サイクリック・ペダル = テールロータ。
+var heli := false
+var heli_assist := true
+var HELI_PITCH_MAX := 18.0          # 補助あり: スティック全量の機首上げ・下げの姿勢(度)
+var HELI_ROLL_MAX := 22.0           # 補助あり: スティック全量のバンク(度)
+var HELI_YAW_RATE := 45.0           # 補助あり: ペダル全量の回頭レート(度/s)
+var HELI_KP := 0.06                 # 姿勢の誤差(度)→ サイクリック(−1〜1)
+var HELI_KD := 0.05                 # 角速度(度/s)→ サイクリック(減衰)
+var HELI_KR := 0.03                 # 回頭レートの誤差(度/s)→ ペダル(−1〜1)
 
 ## 直結(諸元の `"fcs": "direct"`。プロペラ機など、フライ・バイ・ワイヤでない機体): スティック = 舵の角度、ペダル = 方向舵。荷重・迎角の制限・自動の経路保持は無い。
 var direct := false
@@ -218,7 +229,7 @@ func share_tables_from(other) -> void:
 
 ## 迎角の表を作る(最初の update() で約 0.2 s かかる。飛行の開始前に呼ぶとカクつかない)。
 func prepare(f) -> void:
-	if direct:
+	if direct or heli:
 		return
 	if _dh_table.is_empty():
 		_build_tables(f)
@@ -226,6 +237,9 @@ func prepare(f) -> void:
 
 ## 操縦入力から、機体の操縦入力と水平尾翼のトリムを決める。dt 秒進めるごとに呼ぶ。
 func update(f, stick_pitch: float, stick_roll: float, pedal: float, dt: float) -> void:
+	if heli:
+		_update_heli(f, stick_pitch, stick_roll, pedal)
+		return
 	if direct:
 		_update_direct(f, stick_pitch, stick_roll, pedal, dt)
 		return
@@ -411,3 +425,28 @@ func _auto_trim(f, info: Dictionary, dt: float) -> void:
 	var step := DH_RATE_MAX * dt
 	f.pitch_trim_dh = clampf(f.pitch_trim_dh + clampf(dh_t - f.pitch_trim_dh, -step, step), -f.DH_MAX, f.DH_MAX)
 
+
+## ヘリ: スティック・ペダルから、サイクリック(`f.pitch`・`f.roll`)とテールロータ(`f.yaw`)を決める。コレクティブは、場面が `f.throttle` に入れる。
+## 補助あり: スティック → 姿勢の指令(PD でサイクリックに換える。離すと水平に戻る)、ペダル → 回頭レートの指令(離すと、いまの向きを保つ)、反トルクは自動(`f.tail_auto`)。
+## 補助なし: スティック・ペダルをそのまま(減衰だけ。傾きは手で直す)。
+func _update_heli(f, stick_pitch: float, stick_roll: float, pedal: float) -> void:
+	engaged = false
+	f.pitch_trim_dh = 0.0
+	var info: Dictionary = f.evaluate(f.pos, f.vel, f.basis, f.omega)
+	var nz := measured_load(f, info)
+	if heli_assist:
+		var d: Dictionary = f.flight_data()
+		var pitch_deg: float = d["pitch_deg"]
+		var roll_deg: float = d["roll_deg"]
+		var cmd_p := clampf(stick_pitch, -1.0, 1.0) * HELI_PITCH_MAX
+		var cmd_r := clampf(stick_roll, -1.0, 1.0) * HELI_ROLL_MAX - rad_to_deg(f.heli_tail_thrust * (1.0 - f.TAIL_Z / f.ROTOR_HUB_Z) / maxf(f.thrust, 5000.0))       # テールロータの横力のうち、機体のトリム(中立サイクリック。TAIL_Z / ROTOR_HUB_Z ぶん)が打ち消さない残りを、左へ傾けて打ち消す(ホバーで横に流れない)
+		f.pitch = clampf(HELI_KP * (cmd_p - pitch_deg) - HELI_KD * rad_to_deg(f.omega.y), -1.0, 1.0)
+		f.roll = clampf(HELI_KP * (cmd_r - roll_deg) - HELI_KD * rad_to_deg(f.omega.x), -1.0, 1.0)
+		f.yaw = clampf(HELI_KR * (clampf(pedal, -1.0, 1.0) * HELI_YAW_RATE - rad_to_deg(f.omega.z)), -1.0, 1.0)
+		f.tail_auto = true
+	else:
+		f.pitch = clampf(stick_pitch, -1.0, 1.0)
+		f.roll = clampf(stick_roll, -1.0, 1.0)
+		f.yaw = clampf(pedal, -1.0, 1.0)
+		f.tail_auto = false
+	last = {"heli": true, "nz": nz, "nz_cmd": 0.0, "nz_body_cmd": 0.0, "load_err": 0.0, "dh": 0.0}

@@ -1,0 +1,11 @@
+{
+  "_comment": "UH-1J の外観モデルの取り込み手順(tools/models/import_model.py)。元の zip は user が Sketchfab からダウンロードして、user://model_sources/uh1j/ に置く。manilov.ap の Uh1(CC BY。UH-1H 系。約 26k 面)。見比べた mgg8 の Bell UH-1H(CC0。ロータが胴体のメッシュに含まれる)は、不採用(2026-12-02)。",
+  "id": "uh1j",
+  "dest": "uh1j",
+  "title": "Uh1",
+  "author": "manilov.ap",
+  "source_url": "https://sketchfab.com/3d-models/uh1-3131460d00184d90855e4988c7d54101",
+  "license": "CC-BY-4.0",
+  "zip_sha256": "bb6de9f15a7b9644ce091332a318dea8415620da935318362e8cdd6b7223162a",
+  "rig": "rigs/uh1j.json"
+}

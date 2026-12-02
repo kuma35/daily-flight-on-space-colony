@@ -131,6 +131,8 @@ const MS_TO_KMH := 3.6
 @export var vs_ms := 0.0
 @export var aoa_deg := 0.0
 @export var aoa_on := false
+## ヘリの表示(FPM・Mach・AOA を出さない。THR は COL。VS は常に出す)。
+@export var heli := false
 
 var _font: Font
 var hud_color := Color()  # 今描いている色。color_preset から決める
@@ -194,10 +196,11 @@ func _draw() -> void:
 	_lw = maxf(1.5, _s / 420.0)
 	_fs = int(maxf(11.0, _s / 42.0))
 
-	var fpm := _fpm_position()
+	var fpm := _bore if heli else _fpm_position()
 	_draw_pitch_ladder(fpm)
 	_draw_boresight()
-	_draw_fpm(fpm)
+	if not heli:
+		_draw_fpm(fpm)
 	_draw_ccip()
 	_draw_markers()
 	_draw_td_box()
@@ -210,7 +213,9 @@ func _draw() -> void:
 	_draw_data_block()
 	if ils_on:
 		_draw_ils(fpm)
-	if aoa_on:
+	if heli:
+		_draw_vs()
+	elif aoa_on:
 		_draw_vs()
 		_draw_aoa()
 
@@ -524,10 +529,11 @@ func _draw_data_block() -> void:
 	var y := _rect.position.y + maxf(_s * 0.84, _s * 0.78 + _fs * 2.8)
 	var step := _fs * 1.3
 	_text(Vector2(left, y), mode_text, HORIZONTAL_ALIGNMENT_LEFT)
-	_text(Vector2(left, y + step), "Mach %.2f" % mach, HORIZONTAL_ALIGNMENT_LEFT)
+	if not heli:
+		_text(Vector2(left, y + step), "Mach %.2f" % mach, HORIZONTAL_ALIGNMENT_LEFT)
 	# G は現在値(開始から出た最大値)の形: 1.0G(4.6G)
 	_text(Vector2(left, y + step * 2.0), "%.1fG(%.1fG)" % [g_load, max_g], HORIZONTAL_ALIGNMENT_LEFT)
-	_text(Vector2(left, y + step * 3.0), "THR %d%%" % roundi(throttle * 100.0), HORIZONTAL_ALIGNMENT_LEFT)
+	_text(Vector2(left, y + step * 3.0), ("COL %d%%" if heli else "THR %d%%") % roundi(throttle * 100.0), HORIZONTAL_ALIGNMENT_LEFT)
 	if airbrake:
 		_text(Vector2(left + _s * 0.16, y + step * 3.0), "BRK", HORIZONTAL_ALIGNMENT_LEFT)
 	if stall_speed > 0.0:
