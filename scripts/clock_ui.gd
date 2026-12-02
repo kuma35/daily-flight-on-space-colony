@@ -11,6 +11,8 @@ extends CanvasLayer
 func _ready() -> void:
 	# JP: (以前の、ゲーム全体の一時停止の名残。そのまま)
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	if OS.has_feature("android"):
+		label.add_theme_font_size_override("font_size", 40)        # 画面が小さい(約 15×7cm)ので、大きくする
 
 
 func _process(_delta: float) -> void:

@@ -24,6 +24,9 @@ const PHASE_LINES := {
 
 
 func _ready() -> void:
+	if OS.has_feature("android"):
+		label.add_theme_font_size_override("font_size", 40)        # 画面が小さい(約 15×7cm)ので、大きくする
+		panel.offset_top = -190.0
 	GravityState.gravity_changed.connect(_on_gravity_changed)
 	TimeState.phase_changed.connect(_on_phase_changed)
 	show_line(intro_line)

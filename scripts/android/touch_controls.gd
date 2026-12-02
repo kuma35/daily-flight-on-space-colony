@@ -8,14 +8,14 @@ extends Control
 ## 表示するだけの Control なので、場面をまたいで残るよう、`root` の子にする(`tools/android/flight_main.gd`)。
 
 ## スティックの半径(px)
-const STICK_R := 250.0
+const STICK_R := 220.0
 ## ラダーの横幅の半分(px)
 const PEDAL_HALF := 230.0
 ## スロットルのつまみの移動範囲(px。上が全開)
 const THROTTLE_LEN := 520.0
 ## 左端の余白(カットアウト・角丸を避ける)
 const MARGIN_X := 110.0
-const BTN_SIZE := Vector2(190.0, 130.0)
+const BTN_SIZE := Vector2(150.0, 100.0)
 
 ## ボタン: [表示, アクション, 押している間だけか(true)/ 1 回押すだけか(false)]
 const BUTTONS := [
@@ -65,11 +65,11 @@ func _throttle_top() -> float:
 
 
 func _button_rect(i: int) -> Rect2:
-	# 3 列 × 3 行。スティックの左、ラダーの右の空きに置く
+	# 3 列 × 3 行。HUD(画面中央)と重ならないよう、右上(スティックの上、時計の下)に置く
 	var col := i % 3
 	var row := i / 3
-	var x0 := _stick_center().x - STICK_R - 60.0 - 3.0 * (BTN_SIZE.x + 20.0)
-	return Rect2(Vector2(x0 + col * (BTN_SIZE.x + 20.0), _vs.y - 70.0 - (3 - row) * (BTN_SIZE.y + 20.0) + 20.0), BTN_SIZE)
+	var x0 := _vs.x - 140.0 - 3.0 * (BTN_SIZE.x + 14.0)
+	return Rect2(Vector2(x0 + col * (BTN_SIZE.x + 14.0), 240.0 + row * (BTN_SIZE.y + 12.0)), BTN_SIZE)
 
 
 func _input(event: InputEvent) -> void:
@@ -216,4 +216,4 @@ func _draw() -> void:
 		var r := _button_rect(i)
 		draw_rect(r, Color(1, 1, 1, 0.35) if _down.get(i, false) else fill)
 		draw_rect(r, ink, false, 4.0)
-		draw_string(font, r.position + Vector2(0.0, r.size.y * 0.62), BUTTONS[i][0], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 44, Color(1, 1, 1, 0.85))
+		draw_string(font, r.position + Vector2(0.0, r.size.y * 0.62), BUTTONS[i][0], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 36, Color(1, 1, 1, 0.85))

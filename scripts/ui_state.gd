@@ -10,7 +10,7 @@ const AircraftVisual = preload("res://scripts/aircraft_visual.gd")
 signal changed
 
 ## 操作説明UI(画面上部)を表示するか。user://ui.cfg に保存する。
-var help_visible := true
+var help_visible := not OS.has_feature("android")
 ## 案内役のメッセージ(画面下部)を表示するか。user://ui.cfg に保存する。
 var messages_visible := true
 
@@ -89,7 +89,7 @@ func set_messages_visible(value: bool) -> void:
 func _ready() -> void:
 	var file := ConfigFile.new()
 	if file.load(cfg_path) == OK:
-		help_visible = bool(file.get_value("ui", "help_visible", true))
+		help_visible = bool(file.get_value("ui", "help_visible", not OS.has_feature("android")))        # Android は、キー操作の説明が役に立たない(既定は非表示)
 		messages_visible = bool(file.get_value("ui", "messages_visible", true))
 		hud_color_preset = clampi(int(file.get_value("ui", "hud_color_preset", 2)), 0, 2)
 		hud_units = clampi(int(file.get_value("ui", "hud_units", 0)), 0, 1)

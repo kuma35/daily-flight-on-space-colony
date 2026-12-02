@@ -147,6 +147,9 @@ var _rect := Rect2()   # HUD の枠
 var _bore := Vector2() # ボアサイトの位置
 var _focal := 1.0      # 投影の焦点距離 (px)。角度 a の点は中央から focal * tan(a) 離れる
 var _lw := 2.0         # 線の太さ
+## Android(画面が物理的に約 15×7cm)で、文字・線を何倍にするか(2026-12-03 user 指示: 小さくて読めない)。PC は 1。
+const ANDROID_FONT_SCALE := 1.7
+const ANDROID_LINE_SCALE := 1.4
 var _fs := 16          # 文字の大きさ
 
 
@@ -197,8 +200,9 @@ func _draw() -> void:
 	_bore = size * 0.5
 	_rect = Rect2(Vector2(_bore.x - _s * 0.5, _bore.y - _s * 0.42), Vector2(_s, _s))
 	_focal = size.y * 0.5 / tan(deg_to_rad(vertical_fov_deg) * 0.5)
-	_lw = maxf(1.5, _s / 420.0)
-	_fs = int(maxf(11.0, _s / 42.0))
+	var on_android := OS.has_feature("android")
+	_lw = maxf(1.5, _s / 420.0) * (ANDROID_LINE_SCALE if on_android else 1.0)
+	_fs = int(maxf(11.0, _s / 42.0) * (ANDROID_FONT_SCALE if on_android else 1.0))
 
 	var fpm := _bore if heli else _fpm_position()
 	_draw_pitch_ladder(fpm)
@@ -535,6 +539,9 @@ func _draw_data_block() -> void:
 	# 速度・高度テープの下の単位ラベル(0.78s + 1.9·fs)と重ならないよう、画面が小さくて文字が相対的に大きいときは下へずらす
 	var y := _rect.position.y + maxf(_s * 0.84, _s * 0.78 + _fs * 2.8)
 	var step := _fs * 1.3
+	if OS.has_feature("android"):
+		y = minf(y, size.y - step * 7.5 - 150.0)          # 文字が大きいので、下の行が画面の外へ出ないよう、全体を上げる
+		left = 300.0                              # 速度の単位ラベル・迎角の目盛りと重ならないよう、スロットルの右(画面の左寄り)へ
 	_text(Vector2(left, y), mode_text, HORIZONTAL_ALIGNMENT_LEFT)
 	if not heli:
 		_text(Vector2(left, y + step), "Mach %.2f" % mach, HORIZONTAL_ALIGNMENT_LEFT)
