@@ -265,4 +265,4 @@ func load_photo() -> Image:
 	if img == null or img.is_empty():
 		push_warning("エンドの山の写真が読めない: %s" % p)
 		return null
-	return img
+	return preload("res://scripts/terrain_field.gd").shrink_photo(img)

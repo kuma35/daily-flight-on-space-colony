@@ -1,0 +1,219 @@
+extends Control
+## Touch overlay for the F-16 scene: virtual stick, rudder, throttle slider and buttons.
+##
+## JP: F-16 の飛行の場面用のタッチ操作(仮想スティック・ラダー・スロットル・ボタン)。
+## 入力は、既存のジョイスティックのアクション(joy_push など)の強さと、キーと同じアクション名に、
+## `Input.parse_input_event()` で流し込む(`input_actions.gd` の冒頭の方針)。飛行側のコードは変えない。
+## 画面を持つ端末の物理サイズは約 15×7cm(1080px で約 7cm)。部品は指で押せる大きさにしてある。
+## 表示するだけの Control なので、場面をまたいで残るよう、`root` の子にする(`tools/android/flight_main.gd`)。
+
+## スティックの半径(px)
+const STICK_R := 250.0
+## ラダーの横幅の半分(px)
+const PEDAL_HALF := 230.0
+## スロットルのつまみの移動範囲(px。上が全開)
+const THROTTLE_LEN := 520.0
+## 左端の余白(カットアウト・角丸を避ける)
+const MARGIN_X := 110.0
+const BTN_SIZE := Vector2(190.0, 130.0)
+
+## ボタン: [表示, アクション, 押している間だけか(true)/ 1 回押すだけか(false)]
+const BUTTONS := [
+	["GUN", &"fire_gun", true], ["MSL", &"fire_missile", true],
+	["A-BRK", &"airbrake", true], ["W-BRK", &"wheel_brake", true],
+	["GEAR", &"gear_toggle", false], ["FLAP", &"flaps_toggle", false],
+	["TGT", &"target_next", false], ["VIEW", &"toggle_view", false],
+	["HUD", &"toggle_hud", false],
+]
+
+## 指の番号 -> 何を触っているか("stick" / "pedal" / "throttle" / ボタンの添字)
+var _touches := {}
+var _stick := Vector2.ZERO          # -1〜1(右・下が +)
+var _pedal := 0.0                   # -1〜1(右が +)
+var _throttle := 0.5                # 0〜1(1 = 全開)。つまみの位置
+var _sent := {}                     # アクション名 -> 最後に送った強さ
+var _down := {}                     # ボタンの添字 -> 押している
+var _vs := Vector2(2432.0, 1080.0)   # 画面(ビューポート)の大きさ。CanvasLayer の下の Control は size が 0 になるので、ビューポートから取る
+
+
+func _ready() -> void:
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_send_lever()
+
+
+func _process(_delta: float) -> void:
+	var v := get_viewport().get_visible_rect().size
+	if v != _vs:
+		_vs = v
+		queue_redraw()
+
+
+func _stick_center() -> Vector2:
+	return Vector2(_vs.x - STICK_R - 90.0, _vs.y - STICK_R - 70.0)
+
+
+func _pedal_center() -> Vector2:
+	return Vector2(MARGIN_X + 140.0 + PEDAL_HALF, _vs.y - 90.0)
+
+
+func _throttle_x() -> float:
+	return MARGIN_X + 60.0
+
+
+func _throttle_top() -> float:
+	return _vs.y - 200.0 - THROTTLE_LEN
+
+
+func _button_rect(i: int) -> Rect2:
+	# 3 列 × 3 行。スティックの左、ラダーの右の空きに置く
+	var col := i % 3
+	var row := i / 3
+	var x0 := _stick_center().x - STICK_R - 60.0 - 3.0 * (BTN_SIZE.x + 20.0)
+	return Rect2(Vector2(x0 + col * (BTN_SIZE.x + 20.0), _vs.y - 70.0 - (3 - row) * (BTN_SIZE.y + 20.0) + 20.0), BTN_SIZE)
+
+
+func _input(event: InputEvent) -> void:
+	# メニューが開いているときは、メニューのタッチ(マウスへの変換で届く)に任せる。持っていた操作は離す
+	if not UiState.accepts_input():
+		if not _touches.is_empty():
+			for index in _touches.keys():
+				_touch_up(index)
+		return
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_touch_down(event.index, event.position)
+			if _touches.has(event.index):
+				get_viewport().set_input_as_handled()
+		elif _touches.has(event.index):
+			_touch_up(event.index)
+			get_viewport().set_input_as_handled()
+	elif event is InputEventScreenDrag and _touches.has(event.index):
+		_touch_move(event.index, event.position)
+		get_viewport().set_input_as_handled()
+
+
+func _touch_down(index: int, p: Vector2) -> void:
+	var c := _stick_center()
+	if p.distance_to(c) < STICK_R * 1.5 and p.x > _vs.x * 0.55:
+		_touches[index] = "stick"
+	elif absf(p.x - _throttle_x()) < 110.0 and p.y > _throttle_top() - 80.0 and p.y < _throttle_top() + THROTTLE_LEN + 80.0:
+		_touches[index] = "throttle"
+	elif absf(p.x - _pedal_center().x) < PEDAL_HALF + 80.0 and absf(p.y - _pedal_center().y) < 110.0:
+		_touches[index] = "pedal"
+	else:
+		for i in BUTTONS.size():
+			if _button_rect(i).grow(10.0).has_point(p):
+				_touches[index] = i
+				_press_button(i, true)
+				break
+	if _touches.has(index):
+		_touch_move(index, p)
+
+
+func _touch_move(index: int, p: Vector2) -> void:
+	if not _touches.has(index):
+		return
+	match _touches[index]:
+		"stick":
+			_stick = ((p - _stick_center()) / STICK_R).limit_length(1.0)
+			_send_stick()
+		"pedal":
+			_pedal = clampf((p.x - _pedal_center().x) / PEDAL_HALF, -1.0, 1.0)
+			_send_pedal()
+		"throttle":
+			_throttle = clampf(1.0 - (p.y - _throttle_top()) / THROTTLE_LEN, 0.0, 1.0)
+			_send_lever()
+
+
+func _touch_up(index: int) -> void:
+	if not _touches.has(index):
+		return
+	var what = _touches[index]
+	_touches.erase(index)
+	if what is String:
+		if what == "stick":
+			_stick = Vector2.ZERO
+			_send_stick()
+		elif what == "pedal":
+			_pedal = 0.0
+			_send_pedal()
+	else:
+		_press_button(what, false)
+
+
+func _send_stick() -> void:
+	# 操縦桿を手前に引く(画面の下へ)= joy_pull。右へ倒す = joy_right
+	_set_strength(&"joy_pull", maxf(_stick.y, 0.0))
+	_set_strength(&"joy_push", maxf(-_stick.y, 0.0))
+	_set_strength(&"joy_right", maxf(_stick.x, 0.0))
+	_set_strength(&"joy_left", maxf(-_stick.x, 0.0))
+
+
+func _send_pedal() -> void:
+	_set_strength(&"joy_yaw_right", maxf(_pedal, 0.0))
+	_set_strength(&"joy_yaw_left", maxf(-_pedal, 0.0))
+
+
+## スロットルのレバーは絶対位置の軸(押し込む = −)。つまみを上げる(全開)= joy_slider_up。
+## 中立(つまみが中央)は 0 で、場面に入った時の位置と同じ。動かすまで、飛行側の値が使われる。
+func _send_lever() -> void:
+	var lever := 1.0 - 2.0 * _throttle
+	_set_strength(&"joy_slider_down", maxf(lever, 0.0))
+	_set_strength(&"joy_slider_up", maxf(-lever, 0.0))
+
+
+func _press_button(i: int, down: bool) -> void:
+	var action: StringName = BUTTONS[i][1]
+	var hold: bool = BUTTONS[i][2]
+	if hold:
+		_set_strength(action, 1.0 if down else 0.0)
+	elif down:
+		# 1 回押すアクション: 押して、すぐ離す
+		_send_action(action, true, 1.0)
+		_send_action(action, false, 0.0)
+	_down[i] = down
+	queue_redraw()
+
+
+func _set_strength(action: StringName, strength: float) -> void:
+	if absf(_sent.get(action, 0.0) - strength) < 0.005:
+		return
+	_sent[action] = strength
+	_send_action(action, strength > 0.0, strength)
+	queue_redraw()
+
+
+func _send_action(action: StringName, pressed: bool, strength: float) -> void:
+	var e := InputEventAction.new()
+	e.action = action
+	e.pressed = pressed
+	e.strength = strength
+	Input.parse_input_event(e)
+
+
+func _draw() -> void:
+	var ink := Color(1, 1, 1, 0.55)
+	var fill := Color(1, 1, 1, 0.12)
+	# スティック
+	var c := _stick_center()
+	draw_circle(c, STICK_R, fill)
+	draw_arc(c, STICK_R, 0.0, TAU, 64, ink, 4.0)
+	draw_circle(c + _stick * STICK_R, 70.0, Color(1, 1, 1, 0.45))
+	# ラダー
+	var pc := _pedal_center()
+	draw_rect(Rect2(pc.x - PEDAL_HALF, pc.y - 40.0, PEDAL_HALF * 2.0, 80.0), fill)
+	draw_rect(Rect2(pc.x - PEDAL_HALF, pc.y - 40.0, PEDAL_HALF * 2.0, 80.0), ink, false, 4.0)
+	draw_circle(Vector2(pc.x + _pedal * PEDAL_HALF, pc.y), 56.0, Color(1, 1, 1, 0.45))
+	# スロットル
+	var tx := _throttle_x()
+	var top := _throttle_top()
+	draw_rect(Rect2(tx - 30.0, top, 60.0, THROTTLE_LEN), fill)
+	draw_rect(Rect2(tx - 30.0, top, 60.0, THROTTLE_LEN), ink, false, 4.0)
+	draw_circle(Vector2(tx, top + (1.0 - _throttle) * THROTTLE_LEN), 64.0, Color(1, 0.8, 0.3, 0.6))
+	# ボタン
+	var font := ThemeDB.fallback_font
+	for i in BUTTONS.size():
+		var r := _button_rect(i)
+		draw_rect(r, Color(1, 1, 1, 0.35) if _down.get(i, false) else fill)
+		draw_rect(r, ink, false, 4.0)
+		draw_string(font, r.position + Vector2(0.0, r.size.y * 0.62), BUTTONS[i][0], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 44, Color(1, 1, 1, 0.85))

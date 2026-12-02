@@ -24,7 +24,8 @@
   でなく、元のプロジェクトの SPEC.md(下の `git show`)。
 - ユーザーの実機確認が済んでいない項目は
   [実機確認待ち](SPECS/pending-checks.md)。確認待ちの変更
-  を重ねるときは、そこへ追記する。
+  を重ねるときは、そこへ追記する。Android 版の実機確認は別ファイル
+  [pending-checks-android.md](SPECS/pending-checks-android.md)。
 - 章を足す・分けるときは、この目次の「概要」「特に注意すること」
   「失敗したこと」「章立て」も直す。
 

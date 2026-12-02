@@ -71,7 +71,13 @@ var _extra_enabled: Array[bool] = []          # 追加の機種ごとの、デ�
 var credits     # クレジット画面 credits_ui.gd(最初に開くときに作る)
 
 
+## Android(画面が物理的に約 15×7cm)で、メニュー全体を何倍に拡大するか(アイコン・パネル・文字。2026-12-03 user 指示: 小さすぎてタッチできない)。
+const ANDROID_SCALE := 2.2
+
+
 func _ready() -> void:
+	if OS.has_feature("android"):
+		scale = Vector2.ONE * ANDROID_SCALE        # CanvasLayer の拡大。位置・大きさ・タッチの判定が、まとめて拡大される
 	# JP: (以前の、ゲーム全体の一時停止(P)中も、メニューが操作できるように。いまの P は静止だが、念のため残す)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	hamburger.pressed.connect(_toggle)

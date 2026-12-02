@@ -170,7 +170,20 @@ func _load_textures(dir: String, files: Array, progress: Callable) -> Dictionary
 	ready.resize(files.size())
 	ready.fill(false)
 	var mutex := Mutex.new()
+	# JP: 同時に復号している・主スレッドの登録を待っている画像の数に上限を付ける(2026-12-03)。付けないと、全画像(倉敷 261 枚)が
+	# 先に復号されて、一時的に約 1GB を使い、RAM の少ない端末(Android)で強制終了された。主スレッドが登録するたびに空く。
+	var limit := maxi(OS.get_processor_count() * 2, 8)
+	var inflight := [0]
 	var work := func(i: int) -> void:
+		while true:
+			mutex.lock()
+			var ok: bool = inflight[0] < limit
+			if ok:
+				inflight[0] += 1
+			mutex.unlock()
+			if ok:
+				break
+			OS.delay_msec(3)
 		var img := Image.load_from_file(dir.path_join(safe_rel(str(files[i]))))
 		var item = null
 		if img != null:
@@ -195,6 +208,7 @@ func _load_textures(dir: String, files: Array, progress: Callable) -> Dictionary
 				taken[i] = true
 				batch.append([i, prepared[i]])
 				prepared[i] = null
+		inflight[0] -= batch.size()                # 登録に取りかかった分の枠を空ける(下で登録し終わるまでの間に、次が復号を始める)
 		mutex.unlock()
 		for e in batch:
 			var item = e[1]

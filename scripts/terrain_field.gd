@@ -124,6 +124,17 @@ func load_photo() -> Image:
 	if absf(got / want - 1.0) > 0.02:
 		push_warning("航空写真のテクスチャの縦横比 %.2f が、地形(%.2f)と合わない。photo_bake.py で焼き直す: %s" % [got, want, p])
 		return null
+	return shrink_photo(img)
+
+## 設定 photo_scale(GameSettings。無ければ 1)に従って、読み込んだ写真を縮める(メモリを減らす。Android 向け)。
+static func shrink_photo(img: Image) -> Image:
+	var loop := Engine.get_main_loop()
+	var settings: Node = (loop as SceneTree).root.get_node_or_null("GameSettings") if loop is SceneTree else null
+	if settings == null:
+		return img
+	var k: float = settings.get_value("photo_scale")
+	if k < 0.999:
+		img.resize(maxi(int(img.get_width() * k), 1), maxi(int(img.get_height() * k), 1), Image.INTERPOLATE_BILINEAR)
 	return img
 
 

@@ -1,8 +1,13 @@
 #!/bin/bash
 # Android 実機の性能計測用 APK を作り、端末に入れて、起動し、結果を表示する。
 #
-# 使い方: tools/android/build_perf_apk.sh [--terrain] [--args "--render-scale=0.5"]
+# 使い方: tools/android/build_perf_apk.sh [--terrain] [--args "--render-scale=0.5"] [--flight]
 #   --terrain  `user://terrain/` の都市(枠。シンボリックリンクは実体にして)を端末へ送る
+#   --flight   計測でなく、F-16 を飛ばす(仮想スティックのタッチ操作。フレーム時間は画面と logcat。
+#              終了は端末のホーム/戻る。`adb logcat -s godot:I` で 5 秒ごとの値が読める)
+#   --settings 端末の user://settings.cfg を書く(例 "render_scale=0.5;photo_scale=0.5")。
+#              Android のメモリ対策。
+#   --ui       端末の user://ui.cfg [ui] を書く(例 "end_mountain=false;building_detail=false;help_visible=false")。値は true/false/数値
 #   --args     端末の user://perf_args.txt に書く(設定項目の上書き。`;` 区切りで複数)
 # 前提: USB デバッグで接続済みの端末 1 台、エクスポートテンプレート 4.7.1、
 #       Android SDK(エディタ設定の android_sdk_path)。
@@ -12,10 +17,16 @@ set -eu
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 PKG=jp.example.dailyflight.perf
 TERRAIN=0
+FLIGHT=0
+SETTINGS=""
+UI=""
 ARGS=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --terrain) TERRAIN=1 ;;
+    --flight) FLIGHT=1 ;;
+    --settings) shift; SETTINGS="$1" ;;
+    --ui) shift; UI="$1" ;;
     --args) shift; ARGS="$1" ;;
     *) echo "不明な引数: $1" >&2; exit 2 ;;
   esac
@@ -26,7 +37,9 @@ W="$(mktemp -d)"
 trap 'rm -rf "$W"' EXIT
 rsync -a --exclude=.git --exclude=.godot "$REPO/" "$W/"
 cd "$W"
-sed -i 's#^run/main_scene=.*#run/main_scene="res://tools/android/perf_main.tscn"#' project.godot
+MAIN=perf_main
+[ "$FLIGHT" = 1 ] && MAIN=flight_main
+sed -i "s#^run/main_scene=.*#run/main_scene=\"res://tools/android/$MAIN.tscn\"#" project.godot
 cat >> project.godot <<'CFG'
 
 [rendering]
@@ -76,10 +89,22 @@ if [ "$TERRAIN" = 1 ]; then
   cp -rL "$UD/terrain" "$W/terrain"
   adb push "$W/terrain" "$TMP/" | tail -1
 fi
-adb shell "run-as $PKG sh -c 'rm -rf files/terrain files/perf_args.txt; cp -r $TMP/* files/'"
+if [ -n "$SETTINGS" ]; then
+  { echo "[quality]"; echo "$SETTINGS" | tr ';' '\n'; } > "$W/settings.cfg"
+  adb push "$W/settings.cfg" "$TMP/" >/dev/null
+fi
+if [ -n "$UI" ]; then
+  { echo "[ui]"; echo "$UI" | tr ';' '\n'; } > "$W/ui.cfg"
+  adb push "$W/ui.cfg" "$TMP/" >/dev/null
+fi
+adb shell "run-as $PKG sh -c 'rm -rf files/terrain files/perf_args.txt files/settings.cfg files/ui.cfg; cp -r $TMP/* files/'"
 adb shell "rm -rf $TMP"
 adb logcat -c
 adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+if [ "$FLIGHT" = 1 ]; then
+  echo "起動した。端末で F-16 を飛ばす。値は: adb logcat -s godot:I"
+  exit 0
+fi
 echo "計測中(約 1〜2 分)..."
 for _ in $(seq 1 60); do
   sleep 5

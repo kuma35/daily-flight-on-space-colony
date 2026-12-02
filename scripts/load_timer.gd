@@ -1,5 +1,5 @@
 extends RefCounted
-## Stage timer for scene loading (prints only when the environment variable LOAD_TIMING is set).
+## Stage timer for scene loading (prints only when the environment variable LOAD_TIMING is set, or on Android).
 ##
 ## JP: 場面の読み込み(起動・E/B の切り替えの暗転)の、段階ごとの時間を測る(2026-11-11)。環境変数 `LOAD_TIMING` があるときだけ、
 ## 標準出力に出す(通常は何もしない)。`mark("ラベル")` で、前の mark からの経過(ms)を出す。
@@ -7,7 +7,7 @@ extends RefCounted
 
 static var _last := 0
 static var _first := 0
-static var _on := OS.get_environment("LOAD_TIMING") != ""
+static var _on := OS.get_environment("LOAD_TIMING") != "" or OS.has_feature("android")
 
 
 ## 計測を始める(これまでの経過を 0 に戻す)。
@@ -32,5 +32,6 @@ static func progress(text: String, fraction: float) -> void:
 static func mark(label: String) -> void:
 	var now := Time.get_ticks_msec()
 	if _on:
-		print("[読み込み] %6d ms  %s(累計 %d ms)" % [now - _last, label, now - _first])
+		print("[読み込み] %6d ms  %s(累計 %d ms、メモリ %d MB、ピーク %d MB)" % [now - _last, label, now - _first,
+				OS.get_static_memory_usage() / 1048576, OS.get_static_memory_peak_usage() / 1048576])
 	_last = now
