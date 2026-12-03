@@ -528,8 +528,12 @@ func _type_air_start_speed(start: Dictionary) -> Dictionary:
 ## その速さで、迎角(= ピッチ角。経路は水平)・推力・水平尾翼のトリムを、力の釣り合い(揚力 = 見かけの重力、推力 = 抗力)とモーメント 0 で解く。
 ## 見かけの重力は、遠心力 + コリオリ(`acceleration_at`。軸方向の向きならコリオリは 0)。脚は上げ、フラップは 0。
 const AIR_TRIM_MARGIN := 1.2
+## 解いた釣り合いのキャッシュ(キー: 機種・出発の地点と向き。値: v・alpha・dh・t)。再スタート(墜落・メニューの出発など)のたびに解き直さない(PC で約 8 ms。Android はもっと重い。user 指摘 2026-12-03)。
+## JP: static なので、機種の切り替えで場面を作り直しても、ふつうは残る(キーに機種を含めるので、混ざらない。屋外を経てスクリプトが解放されると空に戻るが、1 回解き直すだけ)。
+## 実行中に諸元(data/aircraft/*.json)を書き換えても、古い解が残る(開発時だけの注意。再起動で直る)。
+static var _air_trim_cache := {}
 
-func _apply_air_trim(fwd: Vector3, right: Vector3, up: Vector3) -> void:
+func _apply_air_trim(fwd: Vector3, right: Vector3, up: Vector3, key: String) -> void:
 	var p: Vector3 = flight.pos
 	flight.gear_down = flight.gear_fixed
 	flight.flap_pos = 0.0
@@ -540,13 +544,28 @@ func _apply_air_trim(fwd: Vector3, right: Vector3, up: Vector3) -> void:
 	var g: float = -ColonyPhysics.acceleration_at(p, fwd * 50.0).dot(up)
 	if rho <= 0.0 or g <= 0.0:
 		return
-	if flight.ROTOR_RADIUS > 0.0:                                 # ヘリ: その場でホバー(推力 = その地点の重さ。諸元の start_thrust は床の重さで、高い所では上昇し続けた)
+	var level := Basis(right, up, -fwd)
+	if flight.ROTOR_RADIUS > 0.0:                                 # ヘリ: その場でホバー(推力 = その地点の重さ。諸元の start_thrust は床の重さで、高い所では上昇し続けた)。軽いので、キャッシュしない
 		flight.vel = Vector3.ZERO
-		flight.basis = Basis(right, up, -fwd)
+		flight.basis = level
 		flight.thrust = flight.MASS * g
 		throttle = _throttle_for_thrust(flight.thrust)
 		flight.throttle = throttle
 		return
+	var sol: Dictionary = _air_trim_cache.get(key, {})
+	if sol.is_empty():
+		sol = _solve_air_trim(fwd, right, up, p, g, rho)
+		_air_trim_cache[key] = sol
+	flight.vel = fwd * float(sol["v"])
+	flight.basis = Basis(right, deg_to_rad(float(sol["alpha"]))) * level
+	flight.pitch_trim_dh = float(sol["dh"])
+	flight.thrust = float(sol["t"])
+	throttle = _throttle_for_thrust(flight.thrust)               # vel を入れた後に(プロペラ機の推力は、速さで変わる)
+	flight.throttle = throttle
+
+
+## 固定翼機の水平飛行の釣り合いを解く(`_apply_air_trim` が使う)。戻り値: {v(m/s)・alpha(度)・dh(度)・t(N)}。flight の状態を書き換えるので、呼んだ側が最後に入れ直す。
+func _solve_air_trim(fwd: Vector3, right: Vector3, up: Vector3, p: Vector3, g: float, rho: float) -> Dictionary:
 	var v := AIR_TRIM_MARGIN * sqrt(2.0 * flight.MASS * g / (rho * flight.WING_AREA * flight.STALL_CL_MAX))
 	var level := Basis(right, up, -fwd)
 	var alpha := 0.0
@@ -560,7 +579,7 @@ func _apply_air_trim(fwd: Vector3, right: Vector3, up: Vector3) -> void:
 		flight.throttle = 1.0
 		var t_max: float = flight.thrust_target(p)
 		t = 0.0
-		for it in 4:                                              # 回数は控えめに(1 回の評価で `_solve_trim_dh` が 24 回、空力を引く。再スタートのたびに走るので、Android で止まらないように)
+		for it in 4:                                              # 回数は控えめに(1 回の評価で `_solve_trim_dh` が 24 回、空力を引く)
 			var lo := -5.0
 			var hi := 30.0
 			for k in 20:
@@ -576,12 +595,7 @@ func _apply_air_trim(fwd: Vector3, right: Vector3, up: Vector3) -> void:
 		if t <= t_max:
 			break
 		t = minf(t, t_max)
-	flight.vel = fwd * v
-	flight.basis = Basis(right, deg_to_rad(alpha)) * level
-	flight.pitch_trim_dh = dh
-	flight.thrust = t
-	throttle = _throttle_for_thrust(t)
-	flight.throttle = throttle
+	return {"v": v, "alpha": alpha, "dh": dh, "t": t}
 
 
 ## 迎角 alpha・推力 t(水平尾翼は、その迎角の釣り合い)のときの、見かけの加速度(m/s²。空力 + 推力 + 見かけの重力)。`_apply_air_trim` が使う。
@@ -751,7 +765,7 @@ func reset_to_start() -> void:
 	throttle = 0.0 if on_ground else _throttle_for_thrust(flight.START_THRUST)
 	flight.throttle = throttle
 	if start.get("air_trim", false) and not on_ground:            # 空中の出発(F-16 以外): 水平飛行の釣り合い(ヘリはホバー)で始める
-		_apply_air_trim(fwd, right, up)
+		_apply_air_trim(fwd, right, up, "%s|%.3f|%.3f|%.3f|%d" % [aircraft_type, float(start["angle"]) + 0.0, float(start["axial"]) + 0.0, float(start["altitude"]) + 0.0, int(signf(start["heading"]))])
 	if start.get("final", false):                                 # 最終進入からの出発: 脚・フラップ最大・3° の降下・進入速度。スロットルは、進入速度を保つ値(自動着陸の試験と同じ)
 		var glide := deg_to_rad(-AirportScript.ILS_GLIDE_DEG)
 		flight.gear_down = true
