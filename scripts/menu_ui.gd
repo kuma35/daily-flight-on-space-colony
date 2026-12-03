@@ -80,6 +80,18 @@ const ANDROID_SCALE := 2.2
 func _ready() -> void:
 	if OS.has_feature("android"):
 		scale = Vector2.ONE * ANDROID_SCALE        # CanvasLayer の拡大。位置・大きさ・タッチの判定が、まとめて拡大される
+		# JP: Android では使わない項目を消す(user 指示 2026-12-03):
+		# 操作説明 = PC のキーボードの説明、メッセージ = 見ていない(どちらも表示しない。`_apply`)、
+		# エディット(✎ とメニューの「エディットへ」)= 使わない、「機体選択・機体の設定へ」= ✈ で足りる
+		for c: Control in [help_check, message_check, edit_button, aircraft_jump_button, edit_jump_button]:
+			c.visible = false
+		# JP: 出発の選択肢の「U で自動着陸」は、PC のキーの説明。Android は ILS-AUTO のボタンがあるので消す。
+		# 最終進入には、着陸後の止め方を足す(自動 WB は高速では効かないので、先に A-BRK で減速する。user 指示 2026-12-03)
+		for i in start_option.item_count:
+			var t := start_option.get_item_text(i).replace("、U で自動着陸", "").replace("・U で自動着陸", "")
+			if t.begins_with("最終進入") and t.ends_with(")"):
+				t = t.trim_suffix(")") + "・A-BRK で減速後、自動 WB)"
+			start_option.set_item_text(i, t)
 	# JP: (以前の、ゲーム全体の一時停止(P)中も、メニューが操作できるように。いまの P は静止だが、念のため残す)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	hamburger.pressed.connect(_toggle)
@@ -112,6 +124,13 @@ func _ready() -> void:
 	gravity_option.item_selected.connect(func(i: int) -> void: GravityState.set_mode(i as GravityState.GravityMode))
 	_build_extra_toggles()
 	_build_heli_check()
+	if OS.has_feature("android"):
+		_android_check_buttons()
+		# JP: 機体の選択の「(Alt+1)」などは、キーボードの説明。Android ではキーで選べないので消す(user 指示 2026-12-03)
+		var alt := RegEx.create_from_string(" ?\\(Alt\\+\\d+\\)$")
+		for b in vehicle_toggles[VEHICLE_F16].get_parent().get_children():
+			if b is Button:
+				b.text = alt.sub(b.text, "")
 	for i in vehicle_toggles.size():
 		vehicle_toggles[i].pressed.connect(_on_vehicle_toggle.bind(i))
 	reset_button.pressed.connect(_on_reset)
@@ -480,6 +499,32 @@ func _on_aircraft_selected(index: int) -> void:
 	UiState.set_aircraft_visual(str(aircraft_option.get_item_metadata(index)))
 
 
+## Android: チェックボックスを、行全体が枠つきのボタンに見えるようにする(user 指示 2026-12-03)。
+## JP: 小さい画面では、上下の行と区別できず、押したい行を押せなかった。CheckBox は、もともと行全体で
+## トグルするので、見た目だけを変える: 枠を描き、ON は明るく塗る、行を高く・間を空ける。
+func _android_check_buttons() -> void:
+	var off := StyleBoxFlat.new()
+	off.bg_color = Color(0.14, 0.15, 0.18, 1.0)
+	off.border_color = Color(0.45, 0.50, 0.58, 1.0)
+	off.set_border_width_all(1)
+	off.set_corner_radius_all(4)
+	off.set_content_margin_all(6)
+	var on := off.duplicate() as StyleBoxFlat
+	on.bg_color = Color(0.22, 0.38, 0.62, 1.0)
+	on.border_color = Color(0.70, 0.80, 0.95, 1.0)
+	for c in find_children("*", "CheckBox", true, false):
+		var cb := c as CheckBox
+		cb.custom_minimum_size.y = maxf(cb.custom_minimum_size.y, 40.0)
+		for st in [&"normal", &"hover", &"focus"]:
+			cb.add_theme_stylebox_override(st, off)
+		for st in [&"pressed", &"hover_pressed"]:
+			cb.add_theme_stylebox_override(st, on)
+		cb.add_theme_stylebox_override(&"focus", StyleBoxEmpty.new())
+		var box := cb.get_parent() as BoxContainer
+		if box != null and box.vertical:
+			box.add_theme_constant_override(&"separation", 12)
+
+
 ## 表示設定を実際のノードに反映する。
 ## JP: 対象はシーンごとに名前が違う(HelpUI / HelpUIColony)ので、
 ## ノード名ではなくグループで拾う。
@@ -489,10 +534,11 @@ func _apply() -> void:
 		var hud: Color = HudF16.PRESET_COLORS.get(UiState.hud_color_preset, HudF16.PRESET_COLORS[HudF16.ColorPreset.RED])
 		for b in [hamburger, aircraft_button, edit_button]:
 			b.modulate = Color(hud, 1.0)
+	var android := OS.has_feature("android")      # Android では、操作説明・メッセージを出さない(`_ready`)
 	for node in get_tree().get_nodes_in_group("help_ui"):
-		node.visible = UiState.help_visible
+		node.visible = UiState.help_visible and not android
 	for node in get_tree().get_nodes_in_group("guide_ui"):
-		node.visible = UiState.messages_visible
+		node.visible = UiState.messages_visible and not android
 
 
 ## 初期位置に戻す。何が初期位置かはシーンごとに違うのでシーンのルートに任せる。

@@ -3,6 +3,7 @@ extends Node
 ## `root` の子にして、場面(`SceneRouter` が差し替える)をまたいで残す。`flight_main.gd` が足す。
 
 const TouchControls := preload("res://scripts/android/touch_controls.gd")
+const SpecularOff := preload("res://scripts/android/specular_off.gd")
 
 var _label: Label
 var _times: PackedFloat64Array
@@ -20,6 +21,7 @@ func _ready() -> void:
 	layer.layer = 100
 	add_child(layer)
 	layer.add_child(TouchControls.new())
+	add_child(SpecularOff.new())                    # 鏡面反射を切る(Adreno で黒・白に化けるため。specular_off.gd)
 	_label = Label.new()
 	_label.position = Vector2(420.0, 10.0)        # メニューのアイコン(拡大後は幅約 360px)の右
 	_label.add_theme_font_size_override("font_size", 40)

@@ -108,6 +108,8 @@ const MS_TO_KMH := 3.6
 @export var radar_range_m := 10000.0
 @export var radar_half_angle_deg := 60.0
 @export_range(0, 1) var radar_corner := 0
+## レーダーの中心(px)。x が負なら radar_corner の隅(Android は、右上のボタンの空きへ。f16_scene.gd の _android_view_setup)
+@export var radar_center := Vector2(-1.0, -1.0)
 ## スロットルの位置(0〜1)。パーセントで表示する。
 @export_range(0.0, 1.0) var throttle := 0.0
 
@@ -384,6 +386,8 @@ func _draw_radar() -> void:
 	var r := minf(size.x, size.y) * 0.11
 	var margin := r * 0.25
 	var c := Vector2(size.x - r - margin if radar_corner == 0 else r + margin, size.y - r - margin)
+	if radar_center.x >= 0.0:
+		c = radar_center
 	var dim := Color(hud_color, hud_color.a * 0.5)
 	draw_circle(c, r, Color(0.0, 0.0, 0.0, 0.35))
 	draw_arc(c, r, 0.0, TAU, 48, hud_color, _lw, true)
@@ -459,11 +463,11 @@ func _draw_altitude_tape() -> void:
 	# 電波高度: テープの下に `AR 999` を枠で囲んで出す(主単位。imperial = ft、metric = m)。その下に、絶対高度の単位の文字
 	var radar_value := maxf(radar_altitude, 0.0) * (M_TO_FT if units == Units.IMPERIAL else 1.0)
 	var radar_label := "AR %d" % roundi(radar_value)
-	var radar_center := Vector2(x, _rect.position.y + _s * 0.78)
+	var ralt_center := Vector2(x, _rect.position.y + _s * 0.78)
 	var label_w := _font.get_string_size(radar_label, HORIZONTAL_ALIGNMENT_LEFT, -1, _fs).x
-	var radar_box := Rect2(radar_center - Vector2(label_w + _fs, _fs * 1.6) * 0.5, Vector2(label_w + _fs, _fs * 1.6))
+	var radar_box := Rect2(ralt_center - Vector2(label_w + _fs, _fs * 1.6) * 0.5, Vector2(label_w + _fs, _fs * 1.6))
 	draw_rect(radar_box, hud_color, false, _lw, true)
-	_text(radar_center, radar_label, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(ralt_center, radar_label, HORIZONTAL_ALIGNMENT_CENTER)
 	_text(Vector2(x, _rect.position.y + _s * 0.78 + _fs * 1.9), altitude_unit_text(), HORIZONTAL_ALIGNMENT_CENTER)
 
 

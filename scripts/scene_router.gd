@@ -81,22 +81,28 @@ func _make_loading_panel(layer: CanvasLayer) -> void:
 	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_loading_panel.add_child(back)
 	# JP: ダイアログ風のパネル(枠つき)。見出し + 進捗の文字 + 進捗バー
+	# JP: Android(画面が約 15×7cm)では、メニューと同じく 2.2 倍にする(`menu_ui.gd` の ANDROID_SCALE。user 指示 2026-12-03)
+	var k := 2.2 if OS.has_feature("android") else 1.0
 	var dialog := PanelContainer.new()
 	dialog.set_anchors_preset(Control.PRESET_CENTER)
-	dialog.custom_minimum_size = Vector2(640, 0)
-	dialog.position = Vector2(-320, -60)
+	dialog.custom_minimum_size = Vector2(640, 0) * k
+	dialog.position = Vector2(-320, -60) * k
+	if k != 1.0:
+		var t := Theme.new()
+		t.default_font_size = int(16 * k)
+		dialog.theme = t
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.09, 0.10, 0.12, 1.0)
 	style.border_color = Color(0.45, 0.50, 0.58, 1.0)
 	style.set_border_width_all(2)
 	style.set_corner_radius_all(6)
-	style.set_content_margin_all(18)
+	style.set_content_margin_all(18 * k)
 	dialog.add_theme_stylebox_override("panel", style)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
+	box.add_theme_constant_override("separation", int(10 * k))
 	var title := Label.new()
 	title.text = "読み込み中"
-	title.add_theme_font_size_override("font_size", 20)
+	title.add_theme_font_size_override("font_size", int(20 * k))
 	box.add_child(title)
 	_loading_label = Label.new()
 	_loading_label.text = "…"
@@ -106,7 +112,7 @@ func _make_loading_panel(layer: CanvasLayer) -> void:
 	_loading_bar.min_value = 0.0
 	_loading_bar.max_value = 1.0
 	_loading_bar.show_percentage = false
-	_loading_bar.custom_minimum_size = Vector2(600, 14)
+	_loading_bar.custom_minimum_size = Vector2(600, 14) * k
 	box.add_child(_loading_bar)
 	dialog.add_child(box)
 	_loading_panel.add_child(dialog)

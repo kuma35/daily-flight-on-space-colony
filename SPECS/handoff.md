@@ -35,7 +35,7 @@ handoff 更新のコミット。その前は `e784639`)。作業ツリーはき�
 `pending-checks.md` と分ける。user 指示)。
 - 実機の起動(端末を USB でつなぐ。地形は PC で軽くしたもの):
   `python3 -I tools/android_pack.py hamamatsu kurashiki2 okutama2 --out /tmp/android_terrain --lod2 3 --min-side 20 --min-height 20 --override okutama2:5:8`
-  → `tools/android/build_perf_apk.sh --terrain-dir /tmp/android_terrain --flight --settings "render_scale=0.4;shadows=0" --ui "end_mountain=false;building_detail=true;help_visible=false;start_mode=4"`
+  → `tools/android/build_perf_apk.sh --terrain-dir /tmp/android_terrain --flight --settings "render_scale=0.4;shadows=0" --ui "end_mountain=false;building_detail=false;help_visible=false;start_mode=0"`
   (`/tmp/android_terrain` は再起動で消える。消えたら作り直す)。
 - タッチ操作(`scripts/android/touch_controls.gd`。`tools/android/flight_stats.gd`
   が root に置く)は、操縦の対象で配置を替える:

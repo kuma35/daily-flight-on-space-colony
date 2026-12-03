@@ -13,6 +13,20 @@ func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	if OS.has_feature("android"):
 		label.add_theme_font_size_override("font_size", 40)        # 画面が小さい(約 15×7cm)ので、大きくする
+		# JP: 右上の最上部へ寄せる。下の空きは、タッチ操作のボタンを上げて、スティックから離すのに使う
+		# (`touch_controls.gd` の `_button_rect`。user 指示 2026-12-03)
+		($Panel as Control).offset_top = 12.0
+		# JP: 時計をタップすると、次の時間帯へ進める(PC の T。`TimeState.jump_to_next_phase`。user 指示 2026-12-03)
+		var panel := $Panel as Control
+		panel.mouse_filter = Control.MOUSE_FILTER_STOP
+		panel.gui_input.connect(_on_panel_input)
+
+
+## 時計のタップ(Android。タッチから作られるマウスの押下で受ける)。メニューを開いている間は効かない(T と同じ)。
+func _on_panel_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and UiState.accepts_input():
+		TimeState.jump_to_next_phase()
+		($Panel as Control).accept_event()
 
 
 func _process(_delta: float) -> void:

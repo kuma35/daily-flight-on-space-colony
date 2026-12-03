@@ -3,10 +3,10 @@ extends Control
 ##
 ## JP: F-16 の飛行の場面と、ロボット・ビークル(屋外・部屋)のタッチ操作(仮想スティック・ラダー・スロットル・ボタン)。
 ## 配置は、操縦の対象で切り替える(`_layout`。user 指示 2026-12-03):
-## - F-16: スティック = 操縦桿、ラダー、スロットル、ボタン(ゲームの GUN・ゲームの MSL・A-BRK・GEAR・VIEW・CENTER)。
+## - F-16: スティック = 操縦桿、ラダー、スロットル、ボタン(ゲームの GUN・ゲームの MSL・A-BRK・GEAR・VIEW・CENTER・ILS-AUTO)。
 ## - ロボット・ビークル: スティック = 前後(上下)と向きを変える(左右)、スロットル = ブースト(つまみが 55% を超えると。
 ##   `InputActions.boost_pressed`)、ラダーなし、ボタンは UP(上昇)・DOWN(下降)・CENTER(見回しを正面へ。PC の C)と、
-##   ビークルだけ GEAR(走行 ⇔ 飛行。PC の G。表記は F-16 に合わせて GEAR。user 指示 2026-12-03)。
+##   VIEW(一人称 ⇔ 三人称。PC の V)と、ビークルだけ GEAR(走行 ⇔ 飛行。PC の G。表記は F-16 に合わせて GEAR。user 指示 2026-12-03)。
 ##   ビークルの走行のときは、UP・DOWN が効かないので暗く描く(押しても送らない)。
 ## 入力は、既存のジョイスティックのアクション(joy_push など)の強さと、キーと同じアクション名に、
 ## `Input.parse_input_event()` で流し込む(`input_actions.gd` の冒頭の方針)。飛行側のコードは変えない。
@@ -20,7 +20,7 @@ const STICK_R := 220.0
 ## ラダーの横幅の半分(px)
 const PEDAL_HALF := 230.0
 ## スロットルのつまみの移動範囲(px。上が全開)
-const THROTTLE_LEN := 520.0
+const THROTTLE_LEN := 460.0     # 520 から縮めた(上端を下げ、左上のゲームの武装のボタンとの間を空ける。user 指示 2026-12-03)
 ## 左端の余白(カットアウト・角丸を避ける)
 const MARGIN_X := 110.0
 const BTN_SIZE := Vector2(150.0, 100.0)
@@ -31,16 +31,37 @@ const BTN_SIZE := Vector2(150.0, 100.0)
 ## ホイールブレーキ = 接地中に THR 0% で自動(`f16_scene.gd` の AUTO_WHEEL_BRAKE)、
 ## フラップ = 脚を出すと自動(`F16Flight.flap_deflection`)、標的 = 自動の捕捉だけ(`F16Missile.update_seeker`)、
 ## HUD = 常に表示。
+## 先頭の WEAPON_COUNT 個(ゲームの MSL・ゲームの GUN)は、左上(☰ とスロットルの間)に横並びで置く(`_button_rect`。user 指示 2026-12-03)。
+## JP: 初めの指示は「スロットルの左に、上 = GUN・下 = MSL」。スロットルの左は幅が約 130px しかなく、画面の端の
+## 「戻る」ジェスチャーと、スロットルのタッチの範囲に挟まれるので、指示の代わりの案(☰ とスロットルの間に横並び。
+## 左 = MSL、右 = GUN)にした。
 const BUTTONS_FLIGHT := [
-	["GUN", &"fire_gun", "hold"], ["MSL", &"fire_missile", "hold"],
-	["A-BRK", &"airbrake", "toggle"],
+	["MSL", &"fire_missile", "hold"], ["GUN", &"fire_gun", "hold"],
 	["GEAR", &"gear_toggle", "tap"], ["VIEW", &"toggle_view", "tap"],
 	["CENTER", &"center_view", "tap"],
+	["ILS-AUTO", &"autoland", "tap"],     # 自動着陸(PC の U)。押すたびに入 / 切(場面の側がトグルする)。入の間は色を変える(`_button_lit`)。
+	                                      # 36 / 18 の最終進入だけ。条件に合わなければ HUD に断りが出る(f16_scene.gd の _toggle_autoland)
+	["A-BRK", &"airbrake", "toggle"],     # 右上の枠の、一番右の 3 段目(AIRBRAKE_SLOT)。右の親指で押しやすく(user 指示 2026-12-03)
 ]
+## F-16 の A-BRK を置く、右上の枠の位置(3 列 × 3 行の 8 番 = 一番右の 3 段目)。ほかは 0 番から順に詰める
+const AIRBRAKE_SLOT := 8
 
-## ロボット・ビークル用のボタン(GEAR = 走行 ⇔ 飛行は、ビークルだけ。`_buttons`)。CENTER = 見回しを正面へ戻す(PC の C)
+## F-16 の配置で、左上に置くボタンの数(BUTTONS_FLIGHT の先頭。ゲームの武装)
+const WEAPON_COUNT := 2
+## 左上のボタンの上端(px)・高さ・2 つの間(px)。左の親指(太い)で押すので、まわりを広めに空ける(user 指示 2026-12-03):
+## 間はボタン 1 つ分、上端はボタンの高さの半分だけ下げて ☰ ✈ から離す。下は、スロットルのタッチの範囲(上端の 80px 上から)まで約 55px 空く
+const WEAPON_TOP := 195.0
+const WEAPON_H := 90.0
+const WEAPON_GAP := 150.0
+
+## 「入」のボタン(ILS-AUTO の自動着陸中)の塗り。HUD の色(赤・緑・琥珀)のどれとも区別できる水色
+const LIT_COLOR := Color(0.25, 0.75, 1.0, 0.55)
+
+## ロボット・ビークル用のボタン(GEAR = 走行 ⇔ 飛行は、ビークルだけ。`_buttons`)。CENTER = 見回しを正面へ戻す(PC の C)。
+## VIEW = 一人称 ⇔ 三人称(PC の V。user 指示 2026-12-03)
 const BUTTONS_GROUND := [
 	["UP", &"ascend", "hold"], ["DOWN", &"descend", "hold"], ["CENTER", &"center_view", "tap"],
+	["VIEW", &"toggle_view", "tap"],
 	["GEAR", &"toggle_flight_mode", "tap"],
 ]
 ## ロボット・ビークルのグループ(player_controller.gd・vehicle_controller.gd が入る。apply_touch_look を持つ)
@@ -75,8 +96,8 @@ func _process(_delta: float) -> void:
 	var layout := _current_layout()
 	if layout != _layout:
 		_switch_layout(layout)
-	elif layout != "flight":
-		queue_redraw()                       # 走行 ⇔ 飛行・重力の有無で、UP・DOWN・BOOST の明るさが変わる
+	else:
+		queue_redraw()                       # 走行 ⇔ 飛行・重力の有無で、UP・DOWN・BOOST の明るさが変わる。F-16 は、自動着陸の入 / 切で ILS-AUTO の色が変わる
 
 
 ## 操縦の対象(操作しているロボット・ビークル。無ければ F-16 の場面)。
@@ -112,7 +133,7 @@ func _buttons() -> Array:
 		return BUTTONS_FLIGHT
 	if _layout == "vehicle":
 		return BUTTONS_GROUND
-	return BUTTONS_GROUND.slice(0, 3)       # ロボットは、走行 ⇔ 飛行(GEAR)が無い
+	return BUTTONS_GROUND.slice(0, 4)       # ロボットは、走行 ⇔ 飛行(GEAR)が無い
 
 
 ## ボタンが効かない(暗く描き、押しても送らない)か。
@@ -131,10 +152,25 @@ func _button_disabled(i: int) -> bool:
 	return action == &"descend" and not GravityState.is_weightless_at(body.global_position)
 
 
+## ボタンを「入」の色で描くか(場面の側の状態。いまは ILS-AUTO = 自動着陸の最中だけ。f16_scene.gd の autoland_active)。
+func _button_lit(i: int) -> bool:
+	if _layout != "flight" or _buttons()[i][1] != &"autoland":
+		return false
+	var scene := get_tree().current_scene
+	return scene != null and scene.has_method(&"autoland_active") and scene.autoland_active()
+
+
 ## ブースト(スロットル)が効かないか(暗く描くだけ。送るのは止めない)。ブーストは、ビークルの飛行のときだけ効く。
 func _boost_disabled() -> bool:
 	var body := _active_body()
 	return body == null or not body.has_method(&"toggle_mode") or body.get(&"mode") == 0
+
+
+## 画面の下の、スロットル(左)とスティック(右)にかからない範囲の、左端からと右端からの余白(px)。
+## JP: ロボット・ビークルの状態表示(`colony_hud.gd`)の置き場所に使う(Android ではメッセージの帯を出さない)。
+## 左 = スロットルのつまみの右端 + 余白、右 = スティックの円の左端 + 余白。画面の大きさに依らない。
+static func free_bottom_margins() -> Vector2:
+	return Vector2(MARGIN_X + 130.0 + 64.0 + 50.0, 170.0 + STICK_R * 2.0 + 50.0)
 
 
 func _stick_center() -> Vector2:
@@ -154,11 +190,37 @@ func _throttle_top() -> float:
 
 
 func _button_rect(i: int) -> Rect2:
-	# 3 列 × 3 行。HUD(画面中央)と重ならないよう、右上(スティックの上、時計の下)に置く
+	if _layout == "flight":
+		if i < WEAPON_COUNT:                 # ゲームの武装: 左上に横並び(左 = MSL、右 = GUN)
+			return Rect2(Vector2(MARGIN_X + i * (BTN_SIZE.x + WEAPON_GAP), WEAPON_TOP), Vector2(BTN_SIZE.x, WEAPON_H))
+		if _buttons()[i][1] == &"airbrake":
+			return _grid_rect(AIRBRAKE_SLOT)
+		return _grid_rect(i - WEAPON_COUNT)
+	return _grid_rect(i)
+
+
+## F-16 のレーダーの中心(px)。右上の枠の 3 段目の、左の 2 つ(空き)の中央(`f16_scene.gd` の _android_view_setup。user 指示 2026-12-03)。
+## JP: レーダーの円(半径は画面の高さの 0.11)は、空きより大きいので、上の段のボタンに少し重なる。レーダーは表示だけで、タッチは受けない。
+static func radar_center(vs: Vector2) -> Vector2:
+	var x0 := _grid_x0(vs)
+	return Vector2(x0 + BTN_SIZE.x + 7.0, 128.0 + 2.0 * (BTN_SIZE.y + 12.0) + BTN_SIZE.y * 0.5)
+
+
+## 右上のボタンの枠の左端(px)。
+static func _grid_x0(vs: Vector2) -> float:
+	return vs.x - 140.0 - 3.0 * (BTN_SIZE.x + 14.0)
+
+
+## 右上のボタンの枠(j 番目)。
+func _grid_rect(j: int) -> Rect2:
+	var i := j
+	# 3 列 × 3 行。HUD(画面中央)と重ならないよう、右上(スティックの上、時計の下)に置く。
+	# 時計を最上部へ寄せ(`clock_ui.gd`)、1 段上げて、ボタンをスティックから離した(user 指示 2026-12-03)。
+	# 3 段目は、左 2 つがレーダー(`radar_center`)、右端が A-BRK(`AIRBRAKE_SLOT`)
 	var col := i % 3
 	var row := i / 3
-	var x0 := _vs.x - 140.0 - 3.0 * (BTN_SIZE.x + 14.0)
-	return Rect2(Vector2(x0 + col * (BTN_SIZE.x + 14.0), 240.0 + row * (BTN_SIZE.y + 12.0)), BTN_SIZE)
+	var x0 := _grid_x0(_vs)
+	return Rect2(Vector2(x0 + col * (BTN_SIZE.x + 14.0), 128.0 + row * (BTN_SIZE.y + 12.0)), BTN_SIZE)
 
 
 ## 見回し(追尾視点)を受け付ける範囲。画面の中央の HUD のあたりだけ(user 指示 2026-12-03)。
@@ -166,7 +228,7 @@ func _button_rect(i: int) -> Rect2:
 ## 上端のメニュー(☰ ✈ ✎)の帯も外す。
 func _look_rect() -> Rect2:
 	var left := _pedal_center().x + PEDAL_HALF + 120.0
-	var right := minf(_stick_center().x - STICK_R * 1.5 - 120.0, _button_rect(0).position.x - 120.0)
+	var right := minf(_stick_center().x - STICK_R * 1.5 - 120.0, _grid_rect(0).position.x - 120.0)
 	return Rect2(Vector2(left, 200.0), Vector2(maxf(right - left, 0.0), _vs.y - 200.0))
 
 
@@ -186,7 +248,7 @@ func _input(event: InputEvent) -> void:
 			_touch_up(event.index)
 			get_viewport().set_input_as_handled()
 	elif event is InputEventScreenDrag and _touches.has(event.index):
-		if _touches[event.index] == "look":
+		if typeof(_touches[event.index]) == TYPE_STRING and _touches[event.index] == "look":     # ボタンの指は添字(int)。int と文字列の == はエラーになる
 			_drag_look(event.index, event.position, event.relative)
 		else:
 			_touch_move(event.index, event.position)
@@ -369,6 +431,12 @@ func _draw() -> void:
 	for i in buttons.size():
 		var r := _button_rect(i)
 		var a := 0.3 if _button_disabled(i) else 1.0       # 効かないボタンは暗く
-		draw_rect(r, Color(hud, 0.4 * a) if _down.get(i, false) else Color(hud, 0.12 * a))
+		if _button_lit(i):
+			draw_rect(r, LIT_COLOR)                          # 入(自動着陸の最中)は、HUD の色と別の色で塗る
+		else:
+			draw_rect(r, Color(hud, 0.4 * a) if _down.get(i, false) else Color(hud, 0.12 * a))
 		draw_rect(r, Color(hud, 0.8 * a), false, 4.0)
-		draw_string(font, r.position + Vector2(0.0, r.size.y * 0.62), buttons[i][0], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, 36, Color(hud, 0.95 * a))
+		var fs := 36
+		while fs > 20 and font.get_string_size(buttons[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 12.0:
+			fs -= 2                                         # 長い表記(ILS-AUTO)は、枠に収まるまで小さくする
+		draw_string(font, r.position + Vector2(0.0, r.size.y * 0.62), buttons[i][0], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, fs, Color(hud, 0.95 * a))

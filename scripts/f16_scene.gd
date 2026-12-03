@@ -18,6 +18,7 @@ const Visual = preload("res://scripts/aircraft_visual.gd")
 const AircraftSpec = preload("res://scripts/aircraft_spec.gd")
 const AirportScript = preload("res://scripts/airport.gd")
 const Autoland = preload("res://scripts/f16_autoland.gd")
+const TouchControlsScript = preload("res://scripts/android/touch_controls.gd")
 const ApproachRings = preload("res://scripts/approach_rings.gd")
 
 ## 開始の状態: 軸方向の水平飛行の釣り合い(`f16_flight_check` の軸方向。高度 200 m、V=150 m/s)。
@@ -324,6 +325,8 @@ func _exit_tree() -> void:
 
 
 func _ready() -> void:
+	if OS.has_feature("android"):
+		_android_view_setup()
 	hud.vertical_fov_deg = camera.fov   # HUD の画角は、カメラの視野角(縦)と同じでないと、FPM とピッチスケールが景色からずれる
 	_applied_mode = UiState.game_mode
 	_applied_start = UiState.start_mode
@@ -1072,6 +1075,24 @@ func _toggle_autoland() -> void:
 func _release_lever() -> void:
 	_joy_throttle_active = false
 	_joy_throttle_base = _lever()
+
+
+## Android の画面に合わせる(user 指示 2026-12-03。試して、だめなら戻す):
+## JP: 視野角: カメラの視野角は縦で固定(70°)なので、横長の画面(2.25:1)では横が約 115° に広がり、追尾視点で左右の端が
+## 大きく歪んだ。横を PC(16:9)の約 102° にそろえる(縦は約 58° になる)。
+## レーダー: 右下だとスティックと重なるので、右上のボタンの枠の空き(3 段目の左の 2 つ)の中央へ移す(ボタンと少し重なる)。
+func _android_view_setup() -> void:
+	var vs: Vector2 = get_viewport().get_visible_rect().size
+	var aspect: float = vs.x / maxf(vs.y, 1.0)
+	var pc_half_h: float = tan(deg_to_rad(camera.fov * 0.5)) * 16.0 / 9.0      # PC(16:9)の横の半角の tan
+	if aspect > 16.0 / 9.0:
+		camera.fov = rad_to_deg(2.0 * atan(pc_half_h / aspect))
+	hud.radar_center = TouchControlsScript.radar_center(vs)
+
+
+## 自動着陸の最中か(Android のタッチ操作の ILS-AUTO のボタンを、点灯させる。`touch_controls.gd`)。
+func autoland_active() -> bool:
+	return _autoland != null
 
 
 func _say_autoland(text: String) -> void:

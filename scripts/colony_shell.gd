@@ -140,6 +140,9 @@ func _build_end_caps() -> void:
 		var material := StandardMaterial3D.new()
 		material.vertex_color_use_as_albedo = true
 		material.roughness = 1.0
+		# 鏡面反射を切る: 粗い面なので見た目はほぼ変わらない。Android(Adreno・Mobile)では、壁の全体が、ときどき白く光った
+		# (切れかけの蛍光灯のよう。user 報告 2026-12-03)。空港の舗装が真っ黒に化けた件(`airport.gd`)と同じ材質の組み合わせ
+		material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 		material.cull_mode = BaseMaterial3D.CULL_DISABLED
 		mesh_instance.material_override = material
 		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -371,6 +374,9 @@ func _terrain_photo_material(photo: Image) -> ShaderMaterial:
 	photo.generate_mipmaps()
 	var shader := Shader.new()
 	shader.code = PHOTO_SHADER_CODE
+	if OS.has_feature("android"):
+		# JP: Android(Adreno)では鏡面反射が化けて、黒・白に光ることがあるので切る(`scripts/android/specular_off.gd` は ShaderMaterial を直せない)
+		shader.code = shader.code.replace("shader_type spatial;", "shader_type spatial;\nrender_mode specular_disabled;")
 	var material := ShaderMaterial.new()
 	material.shader = shader
 	material.set_shader_parameter("photo", ImageTexture.create_from_image(photo))
@@ -402,6 +408,10 @@ func _make_window_material() -> StandardMaterial3D:
 		_window_material.metallic = 0.3
 		_window_material.emission_enabled = true
 		_window_material.emission = RIVER_EMISSION
+		if OS.has_feature("android"):
+			# JP: Android(Adreno・Mobile)では、艶のある窓の鏡面反射が化けて、窓と端の壁のあたりが、高速に白く光ったり
+			# 戻ったりした(切れかけの蛍光灯のよう。user 報告 2026-12-03)。Android だけ鏡面反射を切る(PC の艶は残す)
+			_window_material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 	return _window_material
 
 

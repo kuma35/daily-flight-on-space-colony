@@ -10,7 +10,9 @@ const HEADING_THRESHOLD := 0.5
 ## 円周方向と軸方向を区別する内積のしきい値。
 const AXIAL_THRESHOLD := 0.7
 
-const HEAVY_COLOR := Color(1.0, 0.62, 0.42)
+const TouchControls := preload("res://scripts/android/touch_controls.gd")
+
+const HEAVY_COLOR:= Color(1.0, 0.62, 0.42)
 const NORMAL_COLOR := Color(0.92, 0.94, 0.96)
 const LIGHT_COLOR := Color(0.58, 0.84, 1.0)
 
@@ -22,6 +24,22 @@ const LIGHT_COLOR := Color(0.58, 0.84, 1.0)
 
 ## 表示対象。コロニーシーンのルートが乗り換えのたびに差し替える。
 var _target: Node3D
+
+
+func _ready() -> void:
+	if OS.has_feature("android"):
+		# JP: 左下のままだと、タッチ操作のスロットルの下端と重なる。スロットルの右の、画面の下端へ移す
+		# (Android ではメッセージの帯を出さないので、下端が空く。`menu_ui.gd` の `_apply`)。
+		# 文字は、画面が小さい(約 15×7cm)ので大きくする(user 指示 2026-12-03)。
+		# 大きさは中身に合わせて、右と上へ伸びる(grow_vertical = 0)
+		var panel: PanelContainer = $Panel
+		var t := Theme.new()
+		t.default_font_size = 36
+		panel.theme = t
+		panel.offset_left = TouchControls.free_bottom_margins().x
+		panel.offset_right = panel.offset_left
+		panel.offset_bottom = -20.0
+		panel.offset_top = panel.offset_bottom
 
 
 ## 表示対象を差し替える。body は global_position / velocity / mode_name() を持つこと。
