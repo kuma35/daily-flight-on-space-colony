@@ -492,7 +492,7 @@ func _start_state() -> Dictionary:
 		start["axial"] = rs["axial"]
 		start["altitude"] = rs["altitude"]
 		start["heading"] = rs["heading"]
-		return start
+		return _type_air_start_speed(start)
 	var ground_start := _ground_start()                      # 滑走路からの出発(メニューの「出発」。空港のある陸のとき)。屋外から乗った位置より優先
 	if not ground_start.is_empty():
 		return ground_start
@@ -508,7 +508,89 @@ func _start_state() -> Dictionary:
 			start["heading"] = -float(start["heading"])
 		start["speed"] = flight.START_SPEED                         # 速度は、dev.cfg の [f16_start] でなく、既定(屋外の位置が優先)
 		start["altitude"] = spawn_altitude(start["angle"], start["axial"], start["heading"])
+	return _type_air_start_speed(start)
+
+
+## 空中の出発を、F-16 以外は機種に合わせる(user 指示 2026-12-03)。F-16 は、そのまま(既定・dev.cfg の速さ・START_ALPHA など)。
+## JP: ヘリは、諸元の速さ(ホバー = 0)。dev.cfg の速さ(F-16 向けの 150 m/s など)は、ヘリの最高速度を超え、減速し続けるだけだった(user 報告)。
+## そのほか(F-4EJ・零戦・SPAD XIII・ヘリ)は、印(`air_trim`)を付け、速さ・姿勢・推力は `_apply_air_trim` が、出発の地点の水平飛行の釣り合い(ヘリはホバー)で決める。
+func _type_air_start_speed(start: Dictionary) -> Dictionary:
+	if aircraft_type == AircraftSpec.DEFAULT_NAME:
+		return start
+	if flight.ROTOR_RADIUS > 0.0:
+		start["speed"] = flight.START_SPEED
+	start["air_trim"] = true
 	return start
+
+
+## 空中の出発(F-16 以外): その地点で、水平飛行で巡航できる最低限の速さ・ピッチ角で始める(フラップ無し。user 指示 2026-12-03)。
+## JP: 速さは、1 G の失速速度(諸元の stall_cl_max)の AIR_TRIM_MARGIN 倍(釣り合いの迎角が、失速の手前に残る)。最大推力で足りなければ、5% ずつ上げる。
+## その速さで、迎角(= ピッチ角。経路は水平)・推力・水平尾翼のトリムを、力の釣り合い(揚力 = 見かけの重力、推力 = 抗力)とモーメント 0 で解く。
+## 見かけの重力は、遠心力 + コリオリ(`acceleration_at`。軸方向の向きならコリオリは 0)。脚は上げ、フラップは 0。
+const AIR_TRIM_MARGIN := 1.2
+
+func _apply_air_trim(fwd: Vector3, right: Vector3, up: Vector3) -> void:
+	var p: Vector3 = flight.pos
+	flight.gear_down = flight.gear_fixed
+	flight.flap_pos = 0.0
+	flight.pitch = 0.0
+	flight.roll = 0.0
+	flight.yaw = 0.0
+	var rho: float = flight.air_density(p)
+	var g: float = -ColonyPhysics.acceleration_at(p, fwd * 50.0).dot(up)
+	if rho <= 0.0 or g <= 0.0:
+		return
+	if flight.ROTOR_RADIUS > 0.0:                                 # ヘリ: その場でホバー(推力 = その地点の重さ。諸元の start_thrust は床の重さで、高い所では上昇し続けた)
+		flight.vel = Vector3.ZERO
+		flight.basis = Basis(right, up, -fwd)
+		flight.thrust = flight.MASS * g
+		throttle = _throttle_for_thrust(flight.thrust)
+		flight.throttle = throttle
+		return
+	var v := AIR_TRIM_MARGIN * sqrt(2.0 * flight.MASS * g / (rho * flight.WING_AREA * flight.STALL_CL_MAX))
+	var level := Basis(right, up, -fwd)
+	var alpha := 0.0
+	var t := 0.0
+	var dh := 0.0
+	for attempt in 20:                                            # 推力が足りなければ、速さを 5% ずつ上げる(最後の試行は、上げずに、その速さの解を使う)
+		if attempt > 0:
+			v *= 1.05
+		var vel := fwd * v
+		flight.vel = vel
+		flight.throttle = 1.0
+		var t_max: float = flight.thrust_target(p)
+		t = 0.0
+		for it in 4:                                              # 回数は控えめに(1 回の評価で `_solve_trim_dh` が 24 回、空力を引く。再スタートのたびに走るので、Android で止まらないように)
+			var lo := -5.0
+			var hi := 30.0
+			for k in 20:
+				alpha = 0.5 * (lo + hi)
+				var net := _air_trim_net(p, vel, level, right, alpha, t)
+				if net.dot(up) < 0.0:
+					lo = alpha
+				else:
+					hi = alpha
+			dh = flight.pitch_trim_dh
+			var along := _air_trim_net(p, vel, level, right, alpha, t).dot(fwd)
+			t = maxf(t - flight.MASS * along / cos(deg_to_rad(alpha)), 0.0)
+		if t <= t_max:
+			break
+		t = minf(t, t_max)
+	flight.vel = fwd * v
+	flight.basis = Basis(right, deg_to_rad(alpha)) * level
+	flight.pitch_trim_dh = dh
+	flight.thrust = t
+	throttle = _throttle_for_thrust(t)
+	flight.throttle = throttle
+
+
+## 迎角 alpha・推力 t(水平尾翼は、その迎角の釣り合い)のときの、見かけの加速度(m/s²。空力 + 推力 + 見かけの重力)。`_apply_air_trim` が使う。
+func _air_trim_net(p: Vector3, vel: Vector3, level: Basis, right: Vector3, alpha: float, t: float) -> Vector3:
+	var b := Basis(right, deg_to_rad(alpha)) * level
+	flight.pitch_trim_dh = fcs._solve_trim_dh(flight, alpha, false)
+	flight.thrust = t
+	var info: Dictionary = flight.evaluate(p, vel, b, Vector3.ZERO)
+	return flight.to_world(info["force"], b) / flight.MASS + ColonyPhysics.acceleration_at(p, vel)
 
 
 ## 滑走路からの出発(空港 段階 3): メニューの「出発」が滑走路 36 / 18 / 27 / 09 で、その番号の滑走路がある(空港を置いた陸が読まれている)とき。
@@ -668,6 +750,8 @@ func reset_to_start() -> void:
 	flight.pitch_trim_dh = 0.0 if on_ground else flight.START_TRIM_DH
 	throttle = 0.0 if on_ground else _throttle_for_thrust(flight.START_THRUST)
 	flight.throttle = throttle
+	if start.get("air_trim", false) and not on_ground:            # 空中の出発(F-16 以外): 水平飛行の釣り合い(ヘリはホバー)で始める
+		_apply_air_trim(fwd, right, up)
 	if start.get("final", false):                                 # 最終進入からの出発: 脚・フラップ最大・3° の降下・進入速度。スロットルは、進入速度を保つ値(自動着陸の試験と同じ)
 		var glide := deg_to_rad(-AirportScript.ILS_GLIDE_DEG)
 		flight.gear_down = true
