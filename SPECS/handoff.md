@@ -25,7 +25,65 @@
    折り返さなくてよい(その前後で折り返す)。新しく書く・直す部分
    から守る(既存の行を一括で折り返し直さない)。
 
-## 最新の引き継ぎ(2026-12-03)
+## 最新の引き継ぎ(2026-12-03 夕)
+
+**状態**: `flight-in-colony`。**未 push**(origin より 21 コミット先。
+最後は handoff 更新のコミット。その前は `9990a33`)。作業ツリーは
+きれい。
+
+**この回にしたこと**(詳細は各ファイル):
+- Android の UI の整理(`1d8a8eb`。user の実機確認済み)。☰ メニュー
+  の項目の削除・チェックボックスを大きなトグルに、ゲームの MSL・GUN
+  を左上に、VIEW・ILS-AUTO(トグル・点灯)のボタン、A-BRK を右の
+  3 段目、時計を最上部(タップで次の時間帯)、状態表示・ロード画面の
+  文字を大きく、F-16 の横の視野角を PC にそろえ、レーダーを右上へ。
+  鏡面反射を Android で切った(白いちらつき・黒い四角の対策。
+  `scripts/android/specular_off.gd`)。確認の記録は
+  `SPECS/pending-checks-android.md`(すべて確認済み)。
+- F-16 以外の空中の出発(`b00d4cf`・`1a10c1d`・`9990a33`。PC で
+  user 確認済み)。固定翼機は、その地点で水平飛行できる最低限の速さ
+  (1 G の失速速度の 1.2 倍・フラップ 0)と釣り合いのピッチ・推力・
+  トリムで始める。ヘリはその場のホバー。`dev.cfg` の速さは F-16
+  だけに効く。釣り合いは地点ごとにキャッシュ。検査は
+  `tools/checks/air_start_check.gd`。詳細は `SPECS/aircraft-types.md`
+  の「空中の出発の速さ」。
+
+**次の作業**
+1. push(事前に個人情報を確認。CLAUDE.md の「push 前の個人情報の
+   確認」)。
+2. 保留(user 決定。今は直さない): 直結の機体(零戦・SPAD XIII)の
+   自動トリム(`f16_fcs.gd` の `_auto_trim`)が、低速で機首下げへ
+   発散する。`SPECS/aircraft-types.md` の「空中の出発の速さ」。
+3. Android の残り:
+   - F-16 の HUD の左下の文字・AOA の目盛りが、スロットル・ペダルに
+     少し触れる。
+   - ✈ のパネルが、起動時に開いていることがある(原因は未調査)。
+   - 段階 E(発熱・長時間・ライフサイクル)、F(署名・README・アプリ
+     内の出典)。他の機体(F-4EJ・零戦・SPAD・UH-1J)のタッチ操作は
+     未確認(UH-1J のコレクティブの扱いなど)。
+4. 前回からの残り(別 PC・Windows の確認、速度表示の既定値など)は、
+   下の 2026-12-02 の節。
+
+**Android の実機の起動**(地形は PC で軽くしたもの。
+`/tmp/android_terrain` は再起動で消えるので、消えたら作り直す):
+  `python3 -I tools/android_pack.py hamamatsu kurashiki2 okutama2 --out /tmp/android_terrain --lod2 3 --min-side 20 --min-height 20 --override okutama2:5:8`
+  → `tools/android/build_perf_apk.sh --terrain-dir /tmp/android_terrain --flight --settings "render_scale=0.4;shadows=0" --ui "end_mountain=false;building_detail=false;help_visible=false;start_mode=0"`
+
+**教訓**
+- Adreno 710(Mobile レンダラー)では、材質の鏡面反射が化ける
+  (舗装が真っ黒・壁や窓が高速に白く光る・黒い四角)。Android では
+  鏡面反射を切る。
+- 「操作できない」報告は、まず出発の条件を疑う。ヘリが前へ加速
+  しないのは、制御則ではなく、`dev.cfg` の F-16 向けの速さ
+  (150 m/s)で始まっていたためだった。
+- 新しい分岐を足したら、それを通る検査があるか確かめる
+  (`f16_scene_check` は F-16 だけで、F-16 以外の出発を通らなかった)。
+
+---
+
+**(これより後ろは過去の引き継ぎ。特に必要なときだけ読む)**
+
+## 引き継ぎ 2026-12-03 朝(当時の最新)
 
 **状態**: `flight-in-colony`。**未 push**(origin より 16 コミット先。最後は
 handoff 更新のコミット。その前は `e784639`)。作業ツリーはきれい。
