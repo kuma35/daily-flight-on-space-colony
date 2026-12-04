@@ -184,16 +184,13 @@ popup/item_1/id = 1
 popup/item_2/text = "無重力"
 popup/item_2/id = 2
 
-[node name="F16Page" type="VBoxContainer" parent="AircraftPanel/Margin/Items"]
-theme_override_constants/separation = 6
+[node name="GameModeRow" type="HBoxContainer" parent="AircraftPanel/Margin/Items"]
 
-[node name="GameModeRow" type="HBoxContainer" parent="AircraftPanel/Margin/Items/F16Page"]
-
-[node name="GameModeLabel" type="Label" parent="AircraftPanel/Margin/Items/F16Page/GameModeRow"]
+[node name="GameModeLabel" type="Label" parent="AircraftPanel/Margin/Items/GameModeRow"]
 layout_mode = 2
-text = "F-16 のモード"
+text = "ゲームモード"
 
-[node name="GameModeOption" type="OptionButton" parent="AircraftPanel/Margin/Items/F16Page/GameModeRow"]
+[node name="GameModeOption" type="OptionButton" parent="AircraftPanel/Margin/Items/GameModeRow"]
 layout_mode = 2
 size_flags_horizontal = 3
 item_count = 4
@@ -205,6 +202,9 @@ popup/item_2/text = "射撃練習(バルーン)"
 popup/item_2/id = 2
 popup/item_3/text = "対戦(敵機)"
 popup/item_3/id = 3
+
+[node name="F16Page" type="VBoxContainer" parent="AircraftPanel/Margin/Items"]
+theme_override_constants/separation = 6
 
 [node name="StartRow" type="HBoxContainer" parent="AircraftPanel/Margin/Items/F16Page"]
 
@@ -384,9 +384,17 @@ tooltip_text = "屋外で建物を狙って右クリックすると、その建�
 [node name="HideResetButton" type="Button" parent="EditPanel/Margin/Items"]
 text = "非表示の建物を全て再表示"
 
+[node name="SinkSelectButton" type="Button" parent="EditPanel/Margin/Items"]
+text = "建物を地形にめり込ませる"
+tooltip_text = "屋外で建物を狙って、M / N で底を 1 m 上げる・下げる(丘・斜面で浮いた建物を沈める。押し続けると繰り返す)。J = 基準の切り替え、K = 戻す。もう一度押すと終える"
+
 [node name="CourseMakeButton" type="Button" parent="EditPanel/Margin/Items"]
-text = "コースを作る"
-tooltip_text = "屋外で地面を狙って右クリックすると、エアレースのリング・射撃のバルーンを置く(高さ・向きは、いまのビークルの高度・向きが既定)。Tab でリング → バルーン → 選択・編集。もう一度押すと終える"
+text = "エアレースコース作成"
+tooltip_text = "屋外で地面を狙って右クリックすると、エアレースのリングを置く(高さ・向きは、いまのビークルの高度・向きが既定)。Tab で選択・編集(置いたリングを選んで、高さ・向きを直す)。もう一度押すと終える"
+
+[node name="BalloonMakeButton" type="Button" parent="EditPanel/Margin/Items"]
+text = "バルーンコース作成"
+tooltip_text = "屋外で地面を狙って右クリックすると、射撃練習のバルーンを置く(高さは、いまのビークルの高度が既定)。Tab で選択・編集(置いたバルーンを選んで、高さを直す)。もう一度押すと終える"
 
 [node name="CourseClearButton" type="Button" parent="EditPanel/Margin/Items"]
 text = "コースを全て消す"

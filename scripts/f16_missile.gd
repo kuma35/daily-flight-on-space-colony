@@ -1,9 +1,16 @@
 class_name F16Missile
 extends RefCounted
-## F-16 の赤外線誘導ミサイル(AIM-9 風)。シーカーの捕捉、発射、飛行(誘導)、命中の判定。描画をしない(headless で検査できる)。
+## ゲームの MSL。シーカーの捕捉、発射、飛行(誘導)、命中の判定。描画をしない(headless で検査できる)。
 ##
-## JP: SPECS/weapons.md の「ミサイル」。同時に飛ばせるのは 1 発。**ロックしているときだけ発射できる**(2026-11-12 ユーザー決定)。
-## 赤外線誘導は、熱源を模擬せず、単純に標的(F16Weapons.targets の 1 つ)の位置を追う。
+## JP: SPECS/weapons.md の「ミサイル」。**ロックしているときだけ発射できる**(2026-11-12 ユーザー決定)。
+## 2 種類(2026-12-04 user 指示。`sel_kind` で選んで撃つ。満載の数は機体ごとに F2 で決める(`set_load`。既定は F-16・F-4EJ が
+## 赤外線 4・レーダー 2、ほかは 0。UiState.weapons_load_of)。補給・やり直しで、満載と、既定の種類(`default_kind`)に戻る):
+## - 赤外線(IR。AIM-9 風): 撃ちっぱなし。発射後は自機の狙いと無関係に、ミサイル自身のシーカーで追う。続けて何発でも撃てる
+##   (残数まで)。発射のたびに、このクラスを新しく作って `ir_flights` に入れ、飛ばす。
+## - レーダー(RDR。AIM-7 風。2026-12-03 までの唯一のミサイル): 自機が標的を捉え続けている(射手の円錐 `SEEKER_HALF_ANGLE`・
+##   `SEEKER_RANGE` の中にある)間だけ誘導する。外れたら直進(LOST。戻らない)。照射は、場面が毎ステップ `illuminate` で決める。
+##   同時に飛ばせるのは 1 発(このインスタンス自身の `flying`)。
+## どちらも熱源・電波を模擬せず、単純に標的(F16Weapons.targets の 1 つ)の位置を追う。
 ## 飛行は、弾と同じ回転座標系(ColonyPhysics.acceleration_at = 遠心力 + コリオリ)で積分する質点。姿勢は持たず、機軸は速度の向きとみなす。
 ## - 推力: BURN_TIME 秒だけ、速度の向きに加速する。尽きたあとは、慣性と空力の舵だけで飛ぶ(空気抵抗で減速し、曲がれる量も減る)。
 ## - 誘導: 比例航法(視線の回る速さ × 接近速度 × NAV_GAIN)。見かけの力(遠心力・コリオリ)の横成分は、舵で打ち消す(実物の重力バイアスに相当)。
@@ -17,9 +24,13 @@ const Collision = preload("res://scripts/colony_collision.gd")
 const Flight = preload("res://scripts/f16_flight.gd")
 
 enum Seeker { NONE, TRACK, LOCK }
+enum Kind { IR, RDR }
 
-## 搭載数(F-16 の翼端 2 + 翼下 4 の想定)と、1 発のダメージ(標的の耐久から引く。敵機の耐久は 100 なので、当たれば撃墜。2026-11-12 ユーザー決定)。
-const COUNT_MAX := 6
+## 搭載数の既定(赤外線 4 + レーダー 2 = 合計 6。2026-12-04 user 決定。機体ごとの数は `set_load`)、1 種類の上限(F2 で選べる範囲)と、1 発のダメージ(標的の耐久から引く。敵機の耐久は 100 なので、当たれば撃墜。2026-11-12 ユーザー決定)。
+const COUNT_IR := 4
+const COUNT_RDR := 2
+const COUNT_MAX := COUNT_IR + COUNT_RDR
+const LOAD_MAX := 8
 const DAMAGE := 120.0
 ## シーカー(発射前): 機首からの半角(度)、距離(m)、追い続けてロックになるまでの秒数。
 const SEEKER_HALF_ANGLE := 10.0
@@ -58,7 +69,24 @@ const TRAIL_EVERY := 2
 const TRAIL_MAX := 150
 const RESULT_SHOW := 3.0
 
-var count := COUNT_MAX
+## 満載の数(機体ごと。`set_load`)と、残数。
+var ir_max := COUNT_IR
+var rdr_max := COUNT_RDR
+var ir_count := COUNT_IR
+var rdr_count := COUNT_RDR
+## 合計の残数。代入すると、赤外線から先に割り振る(検査用)。
+var count: int:
+	get: return ir_count + rdr_count
+	set(v):
+		ir_count = clampi(v, 0, ir_max)
+		rdr_count = clampi(v - ir_count, 0, rdr_max)
+## 撃つ種類(発射機として)。このインスタンスが飛ばす発の種類は `kind`(自身 = レーダー、`ir_flights` の各発 = 赤外線)。
+var sel_kind := Kind.IR
+var kind := Kind.RDR
+## 飛んでいる赤外線の発(F16Missile。撃ちっぱなし)。
+var ir_flights: Array = []
+## レーダーの照射: 自機が標的を捉えているか(`illuminate`)。false のステップで、レーダーの発は誘導を失う。
+var illuminated := true
 ## シーカーの状態と、追っている標的の番号(-1 = なし)。
 var seeker := Seeker.NONE
 var seeker_target := -1
@@ -79,13 +107,35 @@ var trail := PackedVector3Array()
 var _trail_tick := 0
 
 
-## ミサイルの残数だけ満タンにする(空港で停止したときの補給。飛んでいるミサイル・シーカーは、そのまま)。
+## 満載の数を決めて、満タンにする(機体の乗り換え・F2 で数を変えたとき)。各 0〜LOAD_MAX。
+func set_load(ir: int, rdr: int) -> void:
+	ir_max = clampi(ir, 0, LOAD_MAX)
+	rdr_max = clampi(rdr, 0, LOAD_MAX)
+	resupply()
+
+
+## 満タンか(補給の判定)。
+func is_full() -> bool:
+	return ir_count >= ir_max and rdr_count >= rdr_max
+
+
+## 既定の撃つ種類: 赤外線(積んでいなければ、レーダー)。
+func default_kind() -> Kind:
+	return Kind.IR if ir_max > 0 or rdr_max <= 0 else Kind.RDR
+
+
+## ミサイルの残数を満タンにし、撃つ種類を既定へ戻す(空港で停止したときの補給。user 指示 2026-12-04)。
+## 飛んでいるミサイル・シーカーは、そのまま。
 func resupply() -> void:
-	count = COUNT_MAX
+	ir_count = ir_max
+	rdr_count = rdr_max
+	sel_kind = default_kind()
 
 
 func reset() -> void:
-	count = COUNT_MAX
+	resupply()
+	ir_flights.clear()
+	illuminated = true
 	seeker = Seeker.NONE
 	seeker_target = -1
 	_lock_timer = 0.0
@@ -124,7 +174,7 @@ func _in_cone(t: Dictionary, from: Vector3, nose: Vector3) -> float:
 ## 同じ標的を LOCK_TIME 秒追い続けると、ロック。残数が無いときは、捕捉しない。
 func update_seeker(dt: float, from: Vector3, nose: Vector3, targets: Array, selected: int) -> void:
 	var cand := -1
-	if count > 0:
+	if sel_count() > 0:
 		if selected >= 0 and selected < targets.size() and _in_cone(targets[selected], from, nose) >= 0.0:
 			cand = selected
 		else:
@@ -144,19 +194,47 @@ func update_seeker(dt: float, from: Vector3, nose: Vector3, targets: Array, sele
 	seeker = Seeker.LOCK if _lock_timer >= LOCK_TIME else Seeker.TRACK
 
 
-## 発射できるか(ロックしていて、残数があり、前の発が飛んでいない)。
+## 選んでいる種類の残数。
+func sel_count() -> int:
+	return ir_count if sel_kind == Kind.IR else rdr_count
+
+
+## 撃つ種類を切り替える(赤外線 ⇔ レーダー)。片方しか積んでいなければ、変えない。
+func toggle_kind() -> void:
+	if ir_max > 0 and rdr_max > 0:
+		sel_kind = Kind.RDR if sel_kind == Kind.IR else Kind.IR
+
+
+## 発射できるか(ロックしていて、選んでいる種類の残数があり、レーダーなら前の発が飛んでいない)。
 func can_fire() -> bool:
-	return seeker == Seeker.LOCK and count > 0 and not flying
+	return seeker == Seeker.LOCK and sel_count() > 0 and (sel_kind == Kind.IR or not flying)
 
 
 ## 発射する。from・from_vel は機体の位置・速度、nose は機首の向き。発射できなければ false。
 func fire(from: Vector3, from_vel: Vector3, nose: Vector3) -> bool:
 	if not can_fire():
 		return false
-	count -= 1
+	if sel_kind == Kind.IR:
+		ir_count -= 1
+		var m = get_script().new()
+		m.kind = Kind.IR
+		m.ir_count = 0
+		m.rdr_count = 0
+		m._launch(from, from_vel, nose, seeker_target)
+		ir_flights.append(m)
+	else:
+		rdr_count -= 1
+		_launch(from, from_vel, nose, seeker_target)
+	drop_seeker()                   # 次の発は、捕捉し直す
+	return true
+
+
+## 自身を、標的 tgt へ向けて飛ばし始める。
+func _launch(from: Vector3, from_vel: Vector3, nose: Vector3, tgt: int) -> void:
 	flying = true
 	guided = true
-	target = seeker_target
+	illuminated = true
+	target = tgt
 	pos = from
 	vel = from_vel + nose.normalized() * LAUNCH_SPEED
 	age = 0.0
@@ -166,8 +244,41 @@ func fire(from: Vector3, from_vel: Vector3, nose: Vector3) -> bool:
 	trail.clear()
 	trail.append(pos)
 	_trail_tick = 0
-	drop_seeker()                   # 次の発は、捕捉し直す
-	return true
+
+
+## レーダーの照射: 自機(from・狙う向き aim)の円錐に、飛んでいるレーダーの発の標的が入っているか。毎ステップ、場面が呼ぶ。
+func illuminate(from: Vector3, aim: Vector3, targets: Array) -> void:
+	illuminated = flying and target >= 0 and target < targets.size() and _in_cone(targets[target], from, aim) >= 0.0
+
+
+## 飛んでいる発の数(レーダー 0〜1 + 赤外線)。
+func flying_count() -> int:
+	return (1 if flying else 0) + ir_flights.size()
+
+
+## 飛んでいる発(F16Missile)の一覧。描画・HUD 用。
+func flights() -> Array:
+	var out: Array = [self] if flying else []
+	out.append_array(ir_flights)
+	return out
+
+
+## 飛んでいる発のどれかが誘導しているか。
+func any_guided() -> bool:
+	for m in flights():
+		if m.guided:
+			return true
+	return false
+
+
+## HUD の残数の表記。選んでいる種類を [ ] で囲む(例 "[IR 4] RDR 2")。積んでいない種類は出さない(両方無ければ "")。
+func count_text() -> String:
+	var parts := PackedStringArray()
+	if ir_max > 0:
+		parts.append(("[IR %d]" if sel_kind == Kind.IR else "IR %d") % ir_count)
+	if rdr_max > 0:
+		parts.append(("[RDR %d]" if sel_kind == Kind.RDR else "RDR %d") % rdr_count)
+	return " ".join(parts)
 
 
 ## フレアが撒かれた。確率でロックを失う(失ったら true)。飛んでいない・誘導していないときは false。
@@ -196,9 +307,22 @@ func _finish(text: String) -> void:
 	result_age = 0.0
 
 
-## 1 物理ステップ進める。戻り値: このステップで壊した標的の数(0 か 1)。
+## 1 物理ステップ進める(自身のレーダーの発と、赤外線の発すべて)。戻り値: このステップで壊した標的の数。
 ## targets は F16Weapons.targets(pos・vel・radius・health・alive)。terrain は TerrainField(無ければ null)、colliders は建物の判定のデータ。
 func step(dt: float, targets: Array, physics: Node, terrain, colliders: PackedFloat32Array) -> int:
+	var kills := _step_self(dt, targets, physics, terrain, colliders)
+	for i in range(ir_flights.size() - 1, -1, -1):
+		var m = ir_flights[i]
+		kills += m._step_self(dt, targets, physics, terrain, colliders)
+		if not m.flying:
+			result = m.result                                     # 最後の結果(HIT・MISS)を、発射機の表示へ
+			result_age = 0.0
+			ir_flights.remove_at(i)
+	return kills
+
+
+## 自身(1 発)を 1 物理ステップ進める。
+func _step_self(dt: float, targets: Array, physics: Node, terrain, colliders: PackedFloat32Array) -> int:
 	if not flying:
 		if result != "":
 			result_age += dt
@@ -211,6 +335,8 @@ func step(dt: float, targets: Array, physics: Node, terrain, colliders: PackedFl
 	var has_target: bool = target >= 0 and target < targets.size() and targets[target]["alive"]
 	if not has_target:
 		guided = false
+	if kind == Kind.RDR and not illuminated:
+		guided = false                                            # レーダー: 自機が標的を捉えていない(照射が切れた)。以後は直進
 	var sigma := _sigma(pos, physics)
 	var apparent: Vector3 = physics.acceleration_at(pos, vel)
 	var lateral := Vector3.ZERO

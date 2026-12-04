@@ -139,6 +139,9 @@ const MS_TO_KMH := 3.6
 @export var lateral_speed := 0.0
 ## ヘリの速度を符号つき(機首方向の成分 + LAT)で出すか。false なら、全体の速さ(大きさ)
 @export var heli_signed := true
+## 屋外のロボット・ビークル(ゲームの GUN・MSL を ON にしたとき。2026-12-03): 機体は傾かない(ピッチ・バンクは固定)。
+## ピッチスケールは視線のピッチ(場面が pitch_deg に入れる)、速度ベクトル・バンク角・Mach・G・THR・VS・AOA は出さない
+@export var ground := false
 
 var _font: Font
 var hud_color := Color()  # 今描いている色。color_preset から決める
@@ -206,10 +209,10 @@ func _draw() -> void:
 	_lw = maxf(1.5, _s / 420.0) * (ANDROID_LINE_SCALE if on_android else 1.0)
 	_fs = int(maxf(11.0, _s / 42.0) * (ANDROID_FONT_SCALE if on_android else 1.0))
 
-	var fpm := _bore if heli else _fpm_position()
+	var fpm := _bore if heli or ground else _fpm_position()
 	_draw_pitch_ladder(fpm)
 	_draw_boresight()
-	if not heli:
+	if not heli and not ground:
 		_draw_fpm(fpm)
 	_draw_ccip()
 	_draw_markers()
@@ -219,8 +222,11 @@ func _draw() -> void:
 	_draw_speed_tape()
 	_draw_altitude_tape()
 	_draw_heading_tape()
-	_draw_bank_scale()
+	if not ground:
+		_draw_bank_scale()
 	_draw_data_block()
+	if ground:
+		return
 	if ils_on:
 		_draw_ils(fpm)
 	if heli:
@@ -547,6 +553,12 @@ func _draw_data_block() -> void:
 		y = minf(y, size.y - step * 7.5 - 150.0)          # 文字が大きいので、下の行が画面の外へ出ないよう、全体を上げる
 		left = 300.0                              # 速度の単位ラベル・迎角の目盛りと重ならないよう、スロットルの右(画面の左寄り)へ
 	_text(Vector2(left, y), mode_text, HORIZONTAL_ALIGNMENT_LEFT)
+	if ground:                                                   # 屋外: 飛行の値(Mach・G・THR・STL・脚)は出さない。レースと GUN・MSL の行だけ
+		var r := 1
+		for line in ([race_text] if race_text != "" else []) + Array(extra_lines):
+			_text(Vector2(left, y + step * float(r)), line, HORIZONTAL_ALIGNMENT_LEFT)
+			r += 1
+		return
 	if not heli:
 		_text(Vector2(left, y + step), "Mach %.2f" % mach, HORIZONTAL_ALIGNMENT_LEFT)
 	# G は現在値(開始から出た最大値)の形: 1.0G(4.6G)

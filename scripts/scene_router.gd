@@ -192,6 +192,7 @@ var _home_startup_read := false
 ## ホーム選択の試行中(屋内の部屋を、選んだ建物の仮の設定で見ている間)。`home()` は試行中の値を返す。
 var previewing := false
 var preview_values := {}
+var _preview_history: Array = []        # 試行の調節の履歴([値, ホーム])。K で 1 つずつ戻す
 var _preview_home := {}
 ## 屋外の場面へ出たら、すぐホームの選択モードにする(屋内のメニューから「ホームを選ぶ」を押したとき)。
 var home_select_pending := false
@@ -222,6 +223,7 @@ func begin_preview(terrain: String, row: int) -> bool:
 		return false
 	preview_values = values
 	_preview_home = h
+	_preview_history.clear()
 	previewing = true
 	return true
 
@@ -240,6 +242,7 @@ func preview_adjust(dyaw: float, dfloor: float) -> Dictionary:
 		return _preview_home
 	if values["floor_mode"] == "level":
 		values["floor_m"] = h.floor_offset                  # クランプ後の値を持つ
+	_preview_history.append([preview_values, _preview_home])
 	preview_values = values
 	_preview_home = h
 	return h
@@ -256,6 +259,16 @@ func commit_preview() -> bool:
 	previewing = false
 	home_select_return = {}
 	return true
+
+
+## 試行の直前の調節(向き・階)を 1 つ戻す(K。2026-12-03 user 指示)。戻すものが無ければ、今の値のまま。
+func preview_undo() -> Dictionary:
+	if not previewing or _preview_history.is_empty():
+		return _preview_home
+	var last: Array = _preview_history.pop_back()
+	preview_values = last[0]
+	_preview_home = last[1]
+	return _preview_home
 
 
 ## 試行をやめる(元のホームのまま)。部屋の作り直しは、呼び出し側(`go_indoor`)。

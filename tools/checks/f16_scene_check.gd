@@ -23,6 +23,7 @@ var physics: Node
 func _process(_delta: float) -> bool:
 	physics = root.get_node("ColonyPhysics")
 	root.get_node("UiState").cfg_path = "user://ui_check.cfg"      # 利用者の保存(ui.cfg)を触らない
+	root.get_node("UiState").weapons_load.clear()                 # 機体ごとの GUN・MSL の数は既定
 	root.get_node("UiState").stick_feel = 0                       # 軸の対応を見る検査なので、感度は標準(入力をそのまま。感度の検査は stick_feel_check)
 	_isolate_from_real_joystick()
 	_scene = load("res://scenes/f16.tscn").instantiate()
@@ -698,7 +699,7 @@ func _test_ground_start() -> void:
 	_scene.weapons.ammo = 100
 	_scene.missile.count = 2
 	_run(0.3)
-	_expect("空港で停止すると、GUN・MSL が初期値に戻る", [_scene.weapons.ammo, _scene.missile.count], [_scene.weapons.AMMO_MAX, _scene.missile.COUNT_MAX])
+	_expect("空港で停止すると、GUN・MSL が初期値に戻る", [_scene.weapons.ammo, _scene.missile.is_full()], [_scene.weapons.AMMO_MAX, true])
 	ui.start_mode = 0
 	_scene.reset_to_start()
 	_scene.weapons.ammo = 100
@@ -751,12 +752,13 @@ func _test_ground_start() -> void:
 	ui.start_mode = 0
 	_scene.reset_to_start()
 	if _scene.weapons.targets.size() > 0:
-		var kids_before: int = _scene.get_child_count()
+		var range_node: Node = _scene.game_range                        # 爆発の絵は、遊び場(game_range.gd)の子に出る(2026-12-03 に切り出した)
+		var kids_before: int = range_node.get_child_count()
 		_scene.weapons.targets[0]["alive"] = false
 		_scene._refresh_balloons()
-		_expect("バルーン撃破: 爆発のノードが 2 つ増え、バルーンは消える", [_scene.get_child_count() - kids_before, _scene._balloon_nodes[0].visible], [2, false])
+		_expect("バルーン撃破: 爆発のノードが 2 つ増え、バルーンは消える", [range_node.get_child_count() - kids_before, _scene._balloon_nodes[0].visible], [2, false])
 		_scene._refresh_balloons()
-		_expect("もう一度更新しても、爆発は増えない", _scene.get_child_count() - kids_before, 2)
+		_expect("もう一度更新しても、爆発は増えない", range_node.get_child_count() - kids_before, 2)
 	ui.game_mode = mode_before
 	ui.start_mode = 1
 	# 空港のある陸が無いとき(地形なし)は、空中のまま

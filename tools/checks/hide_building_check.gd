@@ -195,6 +195,56 @@ func _check_offset(box_ci: int, lod2_ci: int) -> void:
 	_expect("表示に戻すと、調節した判定に戻る", props.toggle_hidden(ci) == false and absf(props.colliders[o + 11] - (h + 3.0)) < 1e-4 and absf(props.colliders[o] - nb.x) < 1e-4, true)
 	_expect("下げると、判定の底ごと下がる(高さは同じ)", props.change_offset(ci, -2.0, props.REF_MANUAL) and absf(props.colliders[o + 11] - h) < 1e-4 and absf((Vector3(props.colliders[o], props.colliders[o + 1], props.colliders[o + 2]) - base0 + up * 2.0).length()) < 0.01, true)
 	props.change_offset(ci, 3.0, props.REF_MANUAL)
+	# 選択モード: 底の高さの調節は「建物を地形にめり込ませる」(SINK)だけ。「表示・非表示」(HIDE)では M でも変わらない(2026-12-03 に独立)
+	var picker: Node = scene.home_picker
+	var m_key := InputEventAction.new()
+	m_key.action = &"bldg_raise"
+	m_key.pressed = true
+	scene.toggle_hide_select()
+	picker._hit = ci
+	picker._input(m_key)
+	_expect("表示・非表示のモードでは、M で底は変わらない", props.offset_of(ci), 3.0)
+	scene.toggle_sink_select()
+	_expect("めり込みのモードに切り替わる", picker.active and picker.mode == picker.Mode.SINK, true)
+	picker._hit = ci
+	picker._input(m_key)
+	_expect("めり込みのモードでは、M で 1 m 上がる(Shift の 5 m 刻みは無い)", props.offset_of(ci), minf(4.0, props.offset_range(ci).y))
+	scene.toggle_sink_select()                                    # いったん終える(次は、新しく入った時点が基準)
+	# 終わり方(2026-12-03): Q = 取りやめ(入った時点へ戻す)、W = 保存して終了
+	var q_key := InputEventAction.new()
+	q_key.action = &"home_cancel"
+	q_key.pressed = true
+	var w_key := InputEventAction.new()
+	w_key.action = &"home_confirm"
+	w_key.pressed = true
+	scene.toggle_sink_select()
+	var off_in: float = props.offset_of(ci)
+	picker._hit = ci
+	picker._input(m_key)
+	picker._hit = ci
+	picker._input(m_key)
+	picker._input(q_key)
+	_expect("めり込み: Q で、入った時点の底へ戻して終える", [props.offset_of(ci), picker.active], [off_in, false])
+	scene.toggle_sink_select()
+	picker._hit = ci
+	picker._input(m_key)
+	var off_w: float = props.offset_of(ci)
+	picker._input(w_key)
+	_expect("めり込み: W で、変えたまま終える", [props.offset_of(ci), picker.active], [off_w, false])
+	scene.toggle_hide_select()
+	picker._hit = ci
+	picker._pick()
+	_expect("表示・非表示: 右クリックで非表示", props.is_hidden(ci), true)
+	var k_key := InputEventAction.new()
+	k_key.action = &"bldg_reset"
+	k_key.pressed = true
+	picker._input(k_key)
+	_expect("表示・非表示: K で直前の切り替えを戻す", props.is_hidden(ci), false)
+	picker._hit = ci
+	picker._pick()
+	picker._input(q_key)
+	_expect("表示・非表示: Q で、入った時点(表示)へ戻して終える", [props.is_hidden(ci), picker.active], [false, false])
+	props.change_offset(ci, 3.0, props.REF_MANUAL)
 	if lod2_ci >= 0:
 		var holder: Node3D = props._lod2_holder[lod2_ci]
 		var xf0: Transform3D = props._lod2_xf0[lod2_ci]

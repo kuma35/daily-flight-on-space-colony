@@ -22,6 +22,7 @@ func _process(_delta: float) -> bool:
 	physics = root.get_node("ColonyPhysics")
 	ui = root.get_node("UiState")
 	ui.cfg_path = "user://ui_check.cfg"
+	ui.weapons_load.clear()             # 機体ごとの数は既定(F-16 = GUN 511)。利用者の ui.cfg に左右されない
 	_test_ballistics()
 	_test_rate_and_ammo()
 	_test_hit()
@@ -266,7 +267,7 @@ func _test_scene() -> void:
 	_expect("バルーンは 12 個", scene.weapons.targets.size(), 12)
 	scene._update_view()
 	var lines: PackedStringArray = scene.hud.extra_lines
-	_expect("HUD: GUN 511 MSL 6 DMG 0% / BALLOON 0/12", lines, PackedStringArray(["GUN 511 MSL 6 DMG 0%", "BALLOON 0/12"]))
+	_expect("HUD: GUN 511 [IR 4] RDR 2 DMG 0% / BALLOON 0/12", lines, PackedStringArray(["GUN 511 [IR 4] RDR 2 DMG 0%", "BALLOON 0/12"]))
 	# 先頭のバルーンを壊す
 	scene.weapons.targets[0]["alive"] = false
 	scene._refresh_balloons()

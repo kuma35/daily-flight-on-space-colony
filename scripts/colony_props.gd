@@ -740,6 +740,14 @@ func _set_split(ci: int, e: Dictionary) -> bool:
 	return true
 
 
+## 分割の記録を、控えた状態 e に戻す(エディットの取りやめ。e が空なら、分割を外す)。保存する。
+func restore_split(ci: int, e: Dictionary) -> bool:
+	ci = primary_of(ci)
+	if e.is_empty():
+		return reset_split(ci) if _split.has(ci) else true
+	return _set_split(ci, e.duplicate(true))
+
+
 ## 建物 ci の分割を、やめて元の 1 つの箱に戻す。保存まで行う。保存できなければ、変えずに false。
 func reset_split(ci: int) -> bool:
 	ci = primary_of(ci)

@@ -1,16 +1,16 @@
 extends Node
 ## コース作成モード(屋外)。エアレースのリング・射撃練習のバルーンを、ゲームの中で置く。
 ##
-## JP: メニューの「コースを作る」で入る(キーの割り当ては無い)。画面中央の照準(＋)で**地面のポイント**を狙い、右クリック(か Enter)で置く。
+## JP: メニューの「エアレースコース作成」(リング)・「バルーンコース作成」(バルーン)で入る(キーの割り当ては無い。2026-12-03 user 指示で、1 つの「コースを作る」と Tab の切り替えを、2 つの項目に分けた)。画面中央の照準(＋)で**地面のポイント**を狙い、右クリック(か Enter)で置く。
 ## 高さ・向きの既定は、**置く瞬間のビークル(か、ロボット)の高度と向き**:
 ##   高さ(agl。その地点の地面からの高さ)= ビークルの床からの高度 − 狙った地点の地面の高さ(`COURSE_MIN_AGL` = 15 m 未満は 15 m)、
 ##   方位 = いま見ている向き(カメラの前方を、その地点の水平面へ射影した方位。0 = +x、90 = スピンワード)、ピッチ = 0。
 ## 置く前に、M / N(高さ。10 m。押し続けると繰り返す)・U / I(方位。15°)・PageUp / PageDown(ピッチ。5°。リングのみ)で、既定からずらせる(置いたら 0 に戻る)。
-## Tab で リング → バルーン → 選択・編集 の順に切り替える。K で、このモードで最後に置いた 1 つを取り消す。Q でやめる。置く・取り消すたびに、`course.json` を書く(下)。
+## 置く種類は、入った項目で決まる(`kind`。モードの中では変えない)。K で、このモードで最後に置いた 1 つを取り消す。W = 保存して終了、Q = 取りやめ(このモードに入ってから変えたコースを、入った時点へ戻して終了。2026-12-03 user 指示で、エディットの各機能の終わり方を統一)。置く・取り消すたびに、`course.json` を書く(下)。
 ##
-## 選択・編集(ユーザー要望 2026-11-19): 飛んでいる最中に、高さ・向きまで決めながら狙うのは難しいので、**置いたあとで直す**。Tab で「選択・編集」にして、リング・バルーンの印を狙い、
-## 右クリック(か Enter)で選ぶ(もう一度で解除)。選んだものを、M / N(高さ。10 m)・U / I(方位。15°)・PageUp / PageDown(ピッチ。5°。リングのみ)で直す(押すたびに保存)。
-## K = 選んだものを削除。狙っている印は黄、選んだ印は赤で囲み、選んだリングには、くぐる向きの矢印が出る。
+## 選択・編集(ユーザー要望 2026-11-19): 飛んでいる最中に、高さ・向きまで決めながら狙うのは難しいので、**置いたあとで直す**。Tab で「置く」⇔「選択・編集」を切り替える(`edit_mode`)。
+## 選択・編集では、同じ種類の印だけ(リングのモードならリング、バルーンのモードならバルーン。2026-12-03 user 指示)を狙い、右クリック(か Enter)で選ぶ(もう一度で解除)。
+## 選んだものを、M / N(高さ。10 m)・U / I(方位。15°)・PageUp / PageDown(ピッチ。5°。リングのみ)で直す(押すたびに保存)。K = 選んだものを削除(3 秒以内に 2 回)。狙っている印は黄、選んだ印は赤で囲み、選んだリングには、くぐる向きの矢印が出る。
 ##
 ## ファイル: 狙った地点のセクタの都市の `course.json`(形は `tools/plateau/course_editor.py` と同じ。角度 = セクタの中心から、軸方向、agl)。
 ## ライブラリ(`user://terrain_library/<都市>/`。正本)と、枠(`user://terrain/<都市>/`。ゲームが読む所)の両方へ、一時ファイル経由で書く。
@@ -40,13 +40,14 @@ const CLEAR_ARM_MSEC := 5000
 
 const KIND_RING := &"ring"
 const KIND_BALLOON := &"balloon"
-const KIND_EDIT := &"edit"                          # 置いたものを選んで直す
 
 ## ライブラリの置き場。検査が差し替えられるよう、変数にしてある。
 var library_base := "user://terrain_library"
 
 var active := false
 var kind: StringName = KIND_RING
+## Tab で切り替える「選択・編集」(false = 置く)。入るとき・種類を変えたときは、置くから。
+var edit_mode := false
 
 var _guide: Node
 var _body_fn := Callable()
@@ -83,6 +84,7 @@ var _arrow: MeshInstance3D
 var _arrow_tip: MeshInstance3D
 var _frame := 0
 var _clear_armed_at := -100000
+var _snapshot := {}                                # 入った時点の各地形のコース(Q の取りやめで戻す)
 var _clear_dir := ""
 
 
@@ -308,6 +310,17 @@ func toggle() -> void:
 	set_active(not active)
 
 
+## メニューの項目から: 種類 k のモードを入れる・終える。別の種類のモードの最中なら、それを終えて(保存済み)、k で入り直す。
+func toggle_kind(k: StringName) -> void:
+	if active and kind == k:
+		set_active(false)
+		return
+	if active:
+		set_active(false)
+	kind = k
+	set_active(true)
+
+
 func set_active(on: bool) -> void:
 	if on == active:
 		return
@@ -321,9 +334,10 @@ func set_active(on: bool) -> void:
 	_hide_edit_visuals()
 	set_process(on)
 	if on:
-		kind = KIND_RING                                                        # 入るときは、いつも「リングを置く」から(案内の文と合わせる)
 		_del_armed_at = -100000
+		edit_mode = false
 		_load_all()
+		_snapshot = _data.duplicate(true)
 		_rebuild_markers()
 		_agl_set = false
 		_off_yaw = 0.0
@@ -332,7 +346,12 @@ func set_active(on: bool) -> void:
 		_update_hit()
 		_show_info()
 		if _guide != null:
-			_guide.show_line("コース作成: 照準を地面に合わせて、右クリック(か Enter)で置く。高さ・向きの既定は、いまのビークルの高度・向き。Tab = リング → バルーン → 選択・編集(置いたものを選んで、高さ・向きを直す)、M / N = 高さ、U / I = 方位、PageUp / PageDown = ピッチ、K = 取り消す(選択・編集では削除)、Q でやめる。")
+			_guide.show_line("%s: 照準を地面に合わせて、右クリック(か Enter)で置く。高さ・向きの既定は、いまのビークルの高度・向き。M / N = 高さ%s、K = 直前に戻す。Tab = 選択・編集(置いた印を選んで、同じキーで直す。K = 削除)。W = 保存して終了 / Q = 取りやめ(このモードで変えた分を戻して終了)。" % [mode_name(), "、U / I = 方位、PageUp / PageDown = ピッチ" if kind == KIND_RING else ""])
+
+
+## モードの名前(メニューの項目と同じ)。
+func mode_name() -> String:
+	return "エアレースコース作成" if kind == KIND_RING else "バルーンコース作成"
 
 
 ## 枠(ゲームが読む所)の各地形の course.json を読む。無ければ空のコース。
@@ -371,18 +390,18 @@ func _update_hit() -> void:
 	var cam := get_viewport().get_camera_3d()
 	var terrain = _terrain()
 	_scale_markers(cam)
-	if kind == KIND_EDIT:                                                       # 選択・編集: 地面でなく、印を狙う
-		_clear_hide_previews()
+	_clear_hide_previews()
+	if edit_mode:                                                               # 選択・編集: 地面でなく、同じ種類の印を狙う
 		_update_edit_view(cam)
 		return
 	_hide_edit_visuals()
+	_aim_ref = -1
 	if cam != null and terrain != null:
 		var center := get_viewport().get_visible_rect().size * 0.5
 		var p0 := cam.project_ray_origin(center)
 		_hit = ground_hit(_physics_node(), terrain, p0, cam.project_ray_normal(center))
 		if not _hit.is_empty():
 			_hit["field"] = terrain.field_for_sector(TerrainSetScript.sector_at(float(_hit["angle"])))
-	_clear_hide_previews()
 	if _hit.is_empty():
 		return
 	var phys := _physics_node()
@@ -428,11 +447,13 @@ func _hide_edit_visuals() -> void:
 			n.visible = false
 
 
-## 照準の線に近い印(すでにあるコース)のうち、手前のものを狙い印にする。許容 = 線から max(20 m, 距離の 3 %)。戻り値は `_refs` の番号(無ければ -1)。
+## 照準の線に近い、いまの種類の印(すでにあるコース。リングのモードならリングだけ)のうち、手前のものを狙い印にする。許容 = 線から max(20 m, 距離の 3 %)。戻り値は `_refs` の番号(無ければ -1)。
 func pick_marker(p0: Vector3, dir: Vector3) -> int:
 	var best := -1
 	var best_t := INF
 	for i in range(_refs.size()):
+		if bool(_refs[i]["ring"]) != (kind == KIND_RING):
+			continue
 		var v: Vector3 = (_refs[i]["pos"] as Vector3) - p0
 		var t := v.dot(dir)
 		if t < 0.0 or t > REACH * 1.5:
@@ -487,7 +508,7 @@ func _sel_index() -> int:
 	return -1
 
 
-## 選択・編集で、狙っている印を選ぶ(選んだものをもう一度狙って押すと解除。印を狙っていなければ解除)。選んだら true。
+## 狙っている印を選ぶ(選んだものをもう一度狙って押すと解除。印を狙っていなければ解除)。選んだら true。
 func _pick_select() -> bool:
 	if _aim_ref < 0:
 		if not _sel.is_empty():
@@ -662,16 +683,17 @@ func _show_info() -> void:
 		total_r += d["rings"].size()
 		total_b += d["balloons"].size()
 	counts = "リング %d・バルーン %d" % [total_r, total_b]
-	var title := "コース作成【%s】  (%s)" % [{KIND_RING: "リング", KIND_BALLOON: "バルーン", KIND_EDIT: "選択・編集"}[kind], counts]
-	if kind == KIND_EDIT:
-		_label.text = title + "\n" + _edit_info() + "\n右クリック(か Enter)= 選ぶ・解除 / M・N = 高さ / U・I = 方位 / PgUp・PgDn = ピッチ / K = 削除 / Tab = 次のモード\n【終了は O】(Q でも可)"
+	var title := "%s【%s】  (%s)" % [mode_name(), "選択・編集" if edit_mode else "置く", counts]
+	var ring_keys := " / U・I = 方位 / PgUp・PgDn = ピッチ" if kind == KIND_RING else ""          # バルーンは向きを持たない
+	if edit_mode:
+		_label.text = title + "\n" + _edit_info() + "\n右クリック(か Enter)= 選ぶ・解除 / M・N = 高さ%s / K = 削除 / Tab = 置くへ\n【W = 保存して終了 / Q = 取りやめ(このモードで変えた分を戻して終了)】" % ring_keys
 		return
 	if _hit.is_empty():
-		_label.text = title + "\n地面を狙っていない(照準を地面へ)\n【終了は O】(Q でも可)"
+		_label.text = title + "\n地面を狙っていない(照準を地面へ)\n【W = 保存して終了 / Q = 取りやめ(このモードで変えた分を戻して終了)】"
 		return
 	var f = _hit["field"]
 	if f == null:
-		_label.text = title + "\nこのセクタには地形が無いので、置けない(陸のセクタの地面を狙う)\n【終了は O】(Q でも可)"
+		_label.text = title + "\nこのセクタには地形が無いので、置けない(陸のセクタの地面を狙う)\n【W = 保存して終了 / Q = 取りやめ(このモードで変えた分を戻して終了)】"
 		return
 	var v := _preview_values()
 	var rel: float = f.relative_deg(float(_hit["angle"]))
@@ -681,7 +703,7 @@ func _show_info() -> void:
 		line += "  方位 %.0f°  ピッチ %+.0f°  (%d 個目)" % [float(v["heading"]), float(v["pitch"]), _data[f.dir]["rings"].size() + 1]
 	else:
 		line += "  (%d 個目)" % [_data[f.dir]["balloons"].size() + 1]
-	_label.text = title + "\n" + line + "\n右クリック(か Enter)で置く / Tab = 種類 / M・N = 高さ / U・I = 方位 / PgUp・PgDn = ピッチ / K = 取消\n【終了は O】(Q でも可)"
+	_label.text = title + "\n" + line + "\n右クリック(か Enter)で置く / M・N = 高さ%s / K = 直前に戻す / Tab = 選択・編集\n【W = 保存して終了 / Q = 取りやめ(このモードで変えた分を戻して終了)】" % ring_keys
 
 
 ## 選択・編集の情報(選んだ印の値と、狙っている印)。
@@ -698,7 +720,7 @@ func _edit_info() -> String:
 			if bool(r["ring"]):
 				text += "  方位 %.0f°  ピッチ %+.0f°" % [float(it["heading_deg"]), float(it["pitch_deg"])]
 	else:
-		text = "選択なし(リング・バルーンの印を狙って、右クリック)"
+		text = "選択なし(%sの印を狙って、右クリックで選ぶ)" % ("リング" if kind == KIND_RING else "バルーン")
 	if _aim_ref >= 0:
 		var a: Dictionary = _refs[_aim_ref]
 		text += "\n狙っている印: %s %d" % ["リング" if bool(a["ring"]) else "バルーン", int(a["index"]) + 1]
@@ -720,36 +742,43 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return                                   # マウスを放しているときの右クリックは、捕まえ直しに流す
-	if event.is_action_pressed(&"home_cancel"):
-		set_active(false)
+	if event.is_action_pressed(&"home_cancel"):          # Q = 取りやめ(このモードで変えた分を戻して終了)
 		get_viewport().set_input_as_handled()
+		var n := revert_all()
+		set_active(false)
+		if n != 0:
+			_say("取りやめた(%d 地形のコースを元に戻した)。" % n if n > 0 else "取りやめたが、course.json を書けず、元に戻せない地形があった。")
+	elif event.is_action_pressed(&"home_confirm"):       # W = 保存して終了(置く・消すたびに保存済み)
+		get_viewport().set_input_as_handled()
+		set_active(false)
+		_say("保存して終えた。")
 	elif event.is_action_pressed(&"home_pick"):
 		get_viewport().set_input_as_handled()
 		place()
 	elif event.is_action_pressed(&"course_kind"):
 		get_viewport().set_input_as_handled()
-		set_kind(next_kind())
+		set_edit(not edit_mode)
 	elif event.is_action_pressed(&"bldg_reset"):
 		get_viewport().set_input_as_handled()
 		undo()
 	elif event.is_action_pressed(&"bldg_raise", true) or event.is_action_pressed(&"bldg_lower", true):
 		get_viewport().set_input_as_handled()
-		if kind == KIND_EDIT and not _edit_repeat_ok():
+		if edit_mode and not _edit_repeat_ok():
 			return
 		nudge_height(HEIGHT_STEP if event.is_action_pressed(&"bldg_raise", true) else -HEIGHT_STEP)
 	elif event.is_action_pressed(&"home_yaw_left", true) or event.is_action_pressed(&"home_yaw_right", true):
 		get_viewport().set_input_as_handled()
-		if kind == KIND_EDIT and not _edit_repeat_ok():
+		if edit_mode and not _edit_repeat_ok():
 			return
 		nudge_yaw(YAW_STEP if event.is_action_pressed(&"home_yaw_right", true) else -YAW_STEP)
 	elif event.is_action_pressed(&"course_pitch_up", true) or event.is_action_pressed(&"course_pitch_down", true):
 		get_viewport().set_input_as_handled()
-		if kind == KIND_EDIT and not _edit_repeat_ok():
+		if edit_mode and not _edit_repeat_ok():
 			return
 		nudge_pitch(PITCH_STEP if event.is_action_pressed(&"course_pitch_up", true) else -PITCH_STEP)
 
 
-## 選択・編集で、キーの繰り返しの保存を、0.08 秒おきにする(1 回ごとにファイル 2 つを書き、印を作り直すので)。
+## 選んだものを直すとき、キーの繰り返しの保存を、0.08 秒おきにする(1 回ごとにファイル 2 つを書き、印を作り直すので)。
 func _edit_repeat_ok() -> bool:
 	var now := Time.get_ticks_msec()
 	if now - _last_edit_ms < 80:
@@ -758,27 +787,30 @@ func _edit_repeat_ok() -> bool:
 	return true
 
 
-## Tab の次の種類(リング → バルーン → 選択・編集 → リング)。
-func next_kind() -> StringName:
-	if kind == KIND_RING:
-		return KIND_BALLOON
-	if kind == KIND_BALLOON:
-		return KIND_EDIT
-	return KIND_RING
-
-
-func set_kind(k: StringName) -> void:
+## Tab: 置く ⇔ 選択・編集。置くへ戻るときは、選択を外す。
+func set_edit(on: bool) -> void:
 	_del_armed_at = -100000
-	if kind == KIND_EDIT and k != KIND_EDIT:
+	if not on:
 		_sel = {}
 		_hide_edit_visuals()
+	edit_mode = on
+	_update_hit()
+	_show_info()
+
+
+## 種類を変える(検査用。ふだんは `toggle_kind` で入るときに決まる)。選択は外し、置くに戻す。
+func set_kind(k: StringName) -> void:
+	_del_armed_at = -100000
+	_sel = {}
+	_hide_edit_visuals()
+	edit_mode = false
 	kind = k
 	_update_hit()
 	_show_info()
 
 
 func nudge_height(d: float) -> void:
-	if kind == KIND_EDIT:
+	if edit_mode:
 		edit_selected(d, 0.0, 0.0)
 		return
 	var v := _preview_values()
@@ -791,7 +823,7 @@ func nudge_height(d: float) -> void:
 
 
 func nudge_yaw(d: float) -> void:
-	if kind == KIND_EDIT:
+	if edit_mode:
 		edit_selected(0.0, d, 0.0)
 		return
 	_off_yaw = wrapf(_off_yaw + d, -180.0, 180.0)
@@ -800,7 +832,7 @@ func nudge_yaw(d: float) -> void:
 
 
 func nudge_pitch(d: float) -> void:
-	if kind == KIND_EDIT:
+	if edit_mode:
 		edit_selected(0.0, 0.0, d)
 		return
 	if kind == KIND_RING:
@@ -811,7 +843,7 @@ func nudge_pitch(d: float) -> void:
 
 ## 狙っている地点に、いまの種類を置く。置けたら true。
 func place() -> bool:
-	if kind == KIND_EDIT:
+	if edit_mode:
 		return _pick_select()
 	if _hit.is_empty():
 		_say("地面を狙っていないので、置けない。")
@@ -845,9 +877,9 @@ func place() -> bool:
 	return true
 
 
-## このモードで最後に置いた 1 つ(リングかバルーン)を取り消す。ブラウザの編集ページで作ったものは、消さない。取り消せたら true。
+## 選択・編集では、選んだものを削除(2 回押し)。置くでは、このモードで最後に置いた 1 つ(リングかバルーン)を取り消す。ブラウザの編集ページで作ったものは、消さない。取り消せたら true。
 func undo() -> bool:
-	if kind == KIND_EDIT:
+	if edit_mode:
 		return delete_selected()
 	if _placed.is_empty():
 		_say("このモードで置いたものが無いので、取り消せない(それ以外は、編集ページで消す)。")
@@ -960,6 +992,31 @@ func _save(f) -> bool:
 			return false
 	f.course = f.load_course(f.dir)
 	return true
+
+
+## このモードに入った時点のコースへ戻す(Q の取りやめ)。戻り値 = 戻した地形の数(書けない地形があれば −1)。
+func revert_all() -> int:
+	var terrain = _terrain()
+	if terrain == null:
+		return 0
+	var n := 0
+	var failed := false
+	for f in terrain.fields:
+		if not _snapshot.has(f.dir):
+			continue
+		var now: Dictionary = _read_course(f)                              # ファイルの最新と比べる
+		if now == _snapshot[f.dir]:
+			continue
+		_data[f.dir] = (_snapshot[f.dir] as Dictionary).duplicate(true)
+		if _save(f):
+			n += 1
+		else:
+			_data[f.dir] = now
+			failed = true
+	_snapshot.clear()
+	_placed.clear()
+	_rebuild_markers()
+	return -1 if failed else n
 
 
 ## 一時ファイルへ書いてから置き換える(途中で止まっても、空のファイル・半端なファイルを残さない)。リンクは、実ファイルに置き換わる。

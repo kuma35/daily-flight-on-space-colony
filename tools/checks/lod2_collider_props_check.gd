@@ -282,6 +282,16 @@ func _check_picker(ci: int) -> void:
 	_expect("もう一度選ぶと、また分割", props.is_split(ci), true)
 	picker._pick()
 	_expect("さらに選ぶと、元に戻る(切り替え)", props.is_split(ci), false)
+	# 終わり方(2026-12-03): Q = 取りやめ(入った時点へ戻す)
+	scene.toggle_collider_select()
+	scene.toggle_collider_select()                                # 入り直す(分割していない状態が、入った時点)
+	picker._hit = ci
+	picker._pick()
+	picker._adjust_collider(_action(&"bldg_raise"))
+	picker._input(_action(&"home_cancel"))
+	_expect("Q で、入った時点(分割なし)へ戻して終える", [props.is_split(ci), picker.active], [false, false])
+	scene.toggle_collider_select()
+	picker._hit = ci
 	picker._pick()
 	scene.reset_colliders()
 	_expect("全て元に戻す: 1 回目は確認だけ", props.is_split(ci), true)

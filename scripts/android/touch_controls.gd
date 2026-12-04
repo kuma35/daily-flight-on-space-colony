@@ -4,10 +4,12 @@ extends Control
 ## JP: F-16 の飛行の場面と、ロボット・ビークル(屋外・部屋)のタッチ操作(仮想スティック・ラダー・スロットル・ボタン)。
 ## 配置は、操縦の対象で切り替える(`_layout`。user 指示 2026-12-03):
 ## - F-16: スティック = 操縦桿、ラダー、スロットル、ボタン(ゲームの GUN・ゲームの MSL・A-BRK・GEAR・VIEW・CENTER・ILS-AUTO)。
-## - ロボット・ビークル: スティック = 前後(上下)と向きを変える(左右)、スロットル = ブースト(つまみが 55% を超えると。
-##   `InputActions.boost_pressed`)、ラダーなし、ボタンは UP(上昇)・DOWN(下降)・CENTER(見回しを正面へ。PC の C)と、
+## - ロボット・ビークル: スティック = 前後(上下)と向きを変える(左右)。前後へ 9 割以上倒し続けると加速する
+##   (`InputActions.forward_hold_gain`。2026-12-03 にブーストのスロットルをやめた。PC の Shift のブーストを、前後のキーに統合したため)。
+##   スロットル・ラダーなし、ボタンは UP(上昇)・DOWN(下降)・CENTER(見回しを正面へ。PC の C)と、
 ##   VIEW(一人称 ⇔ 三人称。PC の V)と、ビークルだけ GEAR(走行 ⇔ 飛行。PC の G。表記は F-16 に合わせて GEAR。user 指示 2026-12-03)。
 ##   ビークルの走行のときは、UP・DOWN が効かないので暗く描く(押しても送らない)。
+##   屋外で、メニューの「ゲームの GUN・MSL を使う」が ON のときは、F-16 と同じ左上に MSL・GUN を足す(狙いは見回しの向き。2026-12-03)。
 ## 入力は、既存のジョイスティックのアクション(joy_push など)の強さと、キーと同じアクション名に、
 ## `Input.parse_input_event()` で流し込む(`input_actions.gd` の冒頭の方針)。飛行側のコードは変えない。
 ## 画面を持つ端末の物理サイズは約 15×7cm(1080px で約 7cm)。部品は指で押せる大きさにしてある。
@@ -37,6 +39,7 @@ const BTN_SIZE := Vector2(150.0, 100.0)
 ## 左 = MSL、右 = GUN)にした。
 const BUTTONS_FLIGHT := [
 	["MSL", &"fire_missile", "hold"], ["GUN", &"fire_gun", "hold"],
+	["IR", &"msl_select", "tap"],         # ゲームの MSL の種類(赤外線 ⇔ レーダー。PC の F。2026-12-04)。表記は、いま選んでいる種類(`_button_label`)
 	["GEAR", &"gear_toggle", "tap"], ["VIEW", &"toggle_view", "tap"],
 	["CENTER", &"center_view", "tap"],
 	["ILS-AUTO", &"autoland", "tap"],     # 自動着陸(PC の U)。押すたびに入 / 切(場面の側がトグルする)。入の間は色を変える(`_button_lit`)。
@@ -46,8 +49,8 @@ const BUTTONS_FLIGHT := [
 ## F-16 の A-BRK を置く、右上の枠の位置(3 列 × 3 行の 8 番 = 一番右の 3 段目)。ほかは 0 番から順に詰める
 const AIRBRAKE_SLOT := 8
 
-## F-16 の配置で、左上に置くボタンの数(BUTTONS_FLIGHT の先頭。ゲームの武装)
-const WEAPON_COUNT := 2
+## F-16 の配置で、左上に置くボタンの数(BUTTONS_FLIGHT の先頭。ゲームの武装: MSL・GUN・MSL の種類。種類は GUN の右に同じ間で)
+const WEAPON_COUNT := 3
 ## 左上のボタンの上端(px)・高さ・2 つの間(px)。左の親指(太い)で押すので、まわりを広めに空ける(user 指示 2026-12-03):
 ## 間はボタン 1 つ分、上端はボタンの高さの半分だけ下げて ☰ ✈ から離す。下は、スロットルのタッチの範囲(上端の 80px 上から)まで約 55px 空く
 const WEAPON_TOP := 195.0
@@ -76,6 +79,7 @@ var _sent := {}                     # アクション名 -> 最後に送った�
 var _down := {}                     # ボタンの添字 -> 押している(toggle は ON)
 var _look_pos := {}                 # 見回しの指の番号 -> 今の位置(2 本ならピンチでズーム)
 var _layout := "flight"             # "flight"(F-16)/ "robot" / "vehicle"
+var _ground_weapons := false        # ロボット・ビークルの配置に、ゲームの MSL・GUN を足しているか(屋外で ON のとき)
 var _vs := Vector2(2432.0, 1080.0)   # 画面(ビューポート)の大きさ。CanvasLayer の下の Control は size が 0 になるので、ビューポートから取る
 
 
@@ -94,10 +98,11 @@ func _process(_delta: float) -> void:
 		_vs = v
 		queue_redraw()
 	var layout := _current_layout()
-	if layout != _layout:
-		_switch_layout(layout)
+	var weapons := layout != "flight" and _outdoor_weapons_active()
+	if layout != _layout or weapons != _ground_weapons:
+		_switch_layout(layout, weapons)
 	else:
-		queue_redraw()                       # 走行 ⇔ 飛行・重力の有無で、UP・DOWN・BOOST の明るさが変わる。F-16 は、自動着陸の入 / 切で ILS-AUTO の色が変わる
+		queue_redraw()                       # 走行 ⇔ 飛行・重力の有無で、UP・DOWN の明るさが変わる。F-16 は、自動着陸の入 / 切で ILS-AUTO の色が変わる
 
 
 ## 操縦の対象(操作しているロボット・ビークル。無ければ F-16 の場面)。
@@ -115,13 +120,21 @@ func _current_layout() -> String:
 	return "vehicle" if body.has_method(&"toggle_mode") else "robot"
 
 
-## 配置を替える: 持っている指・ボタンを、すべて離す。ロボット・ビークルへ移ったら、スロットル(ブースト)を下端へ。
-func _switch_layout(layout: String) -> void:
+## 屋外の場面で、ゲームの GUN・MSL が動いているか(colony_scene.gd の weapons_active)。部屋・F-16 では false。
+func _outdoor_weapons_active() -> bool:
+	var scene := get_tree().current_scene
+	return scene != null and scene.has_method(&"weapons_active") and scene.weapons_active()
+
+
+## 配置を替える: 持っている指・ボタンを、すべて離す。ロボット・ビークルへ移ったら、スロットルを下端へ
+## (ロボット・ビークルでは使わない。F-16 へ戻ったとき、前の位置が残らないように)。
+func _switch_layout(layout: String, weapons := false) -> void:
 	for index in _touches.keys():
 		_touch_up(index)
 	release_toggles()
 	_down.clear()                          # ボタンの添字は配置ごとに違う
 	_layout = layout
+	_ground_weapons = weapons
 	if layout != "flight":
 		_throttle = 0.0
 		_send_lever()
@@ -131,17 +144,33 @@ func _switch_layout(layout: String) -> void:
 func _buttons() -> Array:
 	if _layout == "flight":
 		return BUTTONS_FLIGHT
-	if _layout == "vehicle":
-		return BUTTONS_GROUND
-	return BUTTONS_GROUND.slice(0, 4)       # ロボットは、走行 ⇔ 飛行(GEAR)が無い
+	var ground: Array = BUTTONS_GROUND if _layout == "vehicle" else BUTTONS_GROUND.slice(0, 4)     # ロボットは、走行 ⇔ 飛行(GEAR)が無い
+	if _ground_weapons:
+		return BUTTONS_FLIGHT.slice(0, WEAPON_COUNT) + ground      # 先頭にゲームの MSL・GUN(F-16 と同じ左上)
+	return ground
+
+
+## 左上に横並びで置く、ゲームの武装のボタンの数(F-16 と、屋外で ON のロボット・ビークル)。
+func _weapon_count() -> int:
+	return WEAPON_COUNT if _layout == "flight" or _ground_weapons else 0
 
 
 ## ボタンが効かない(暗く描き、押しても送らない)か。
 ## ビークルが走行のときの UP・DOWN。ロボットが重力下のときの DOWN(下降は無重力のときだけ。player_controller.gd)。
+## ゲームの MSL は、積んでいない機体(F2 の数が 0。2026-12-04)では MSL を、片方しか積んでいなければ種類のボタンを暗くする。
+## ゲームの GUN も、弾の数が 0 の機体では暗くする(2026-12-05)。
 func _button_disabled(i: int) -> bool:
+	var action: StringName = _buttons()[i][1]
+	if action == &"fire_gun":
+		var gr = _game_range()
+		return gr != null and gr.weapons.ammo_max <= 0                  # GUN の弾を積んでいない機体(F2 の数が 0)
+	if action == &"fire_missile" or action == &"msl_select":
+		var m = _missile()
+		if m == null:
+			return false
+		return (m.ir_max + m.rdr_max <= 0) if action == &"fire_missile" else (m.ir_max <= 0 or m.rdr_max <= 0)
 	if _layout == "flight":
 		return false
-	var action: StringName = _buttons()[i][1]
 	if action != &"ascend" and action != &"descend":
 		return false
 	var body := _active_body()
@@ -152,18 +181,34 @@ func _button_disabled(i: int) -> bool:
 	return action == &"descend" and not GravityState.is_weightless_at(body.global_position)
 
 
+## ボタンの表記。MSL の種類のボタンは、いま選んでいる種類(IR / RDR)を出す。
+func _button_label(i: int) -> String:
+	var b: Array = _buttons()[i]
+	if b[1] == &"msl_select":
+		var m = _missile()
+		if m != null:
+			return "IR" if m.sel_kind == 0 else "RDR"
+	return b[0]
+
+
+## 今の場面の遊び場(game_range.gd。無ければ null)。
+func _game_range():
+	var scene := get_tree().current_scene
+	return scene.get(&"game_range") if scene != null else null
+
+
+## 今の場面のゲームの MSL(F16Missile。無ければ null)。
+func _missile():
+	var gr = _game_range()
+	return gr.missile if gr != null else null
+
+
 ## ボタンを「入」の色で描くか(場面の側の状態。いまは ILS-AUTO = 自動着陸の最中だけ。f16_scene.gd の autoland_active)。
 func _button_lit(i: int) -> bool:
 	if _layout != "flight" or _buttons()[i][1] != &"autoland":
 		return false
 	var scene := get_tree().current_scene
 	return scene != null and scene.has_method(&"autoland_active") and scene.autoland_active()
-
-
-## ブースト(スロットル)が効かないか(暗く描くだけ。送るのは止めない)。ブーストは、ビークルの飛行のときだけ効く。
-func _boost_disabled() -> bool:
-	var body := _active_body()
-	return body == null or not body.has_method(&"toggle_mode") or body.get(&"mode") == 0
 
 
 ## 画面の下の、スロットル(左)とスティック(右)にかからない範囲の、左端からと右端からの余白(px)。
@@ -190,13 +235,12 @@ func _throttle_top() -> float:
 
 
 func _button_rect(i: int) -> Rect2:
-	if _layout == "flight":
-		if i < WEAPON_COUNT:                 # ゲームの武装: 左上に横並び(左 = MSL、右 = GUN)
-			return Rect2(Vector2(MARGIN_X + i * (BTN_SIZE.x + WEAPON_GAP), WEAPON_TOP), Vector2(BTN_SIZE.x, WEAPON_H))
-		if _buttons()[i][1] == &"airbrake":
-			return _grid_rect(AIRBRAKE_SLOT)
-		return _grid_rect(i - WEAPON_COUNT)
-	return _grid_rect(i)
+	var wc := _weapon_count()
+	if i < wc:                               # ゲームの武装: 左上に横並び(左 = MSL、右 = GUN)
+		return Rect2(Vector2(MARGIN_X + i * (BTN_SIZE.x + WEAPON_GAP), WEAPON_TOP), Vector2(BTN_SIZE.x, WEAPON_H))
+	if _layout == "flight" and _buttons()[i][1] == &"airbrake":
+		return _grid_rect(AIRBRAKE_SLOT)
+	return _grid_rect(i - wc)
 
 
 ## F-16 のレーダーの中心(px)。右上の枠の 3 段目の、左の 2 つ(空き)の中央(`f16_scene.gd` の _android_view_setup。user 指示 2026-12-03)。
@@ -229,7 +273,7 @@ func _grid_rect(j: int) -> Rect2:
 func _look_rect() -> Rect2:
 	var left := _pedal_center().x + PEDAL_HALF + 120.0
 	var right := minf(_stick_center().x - STICK_R * 1.5 - 120.0, _grid_rect(0).position.x - 120.0)
-	return Rect2(Vector2(left, 200.0), Vector2(maxf(right - left, 0.0), _vs.y - 200.0))
+	return Rect2(Vector2(left, 200.0), Vector2(maxf(right - left, 0.0), maxf(_vs.y - 200.0, 0.0)))     # 画面が小さい(headless の検査)ときも、負の大きさにしない
 
 
 func _input(event: InputEvent) -> void:
@@ -259,7 +303,7 @@ func _touch_down(index: int, p: Vector2) -> void:
 	var c := _stick_center()
 	if p.distance_to(c) < STICK_R * 1.5 and p.x > _vs.x * 0.55:
 		_touches[index] = "stick"
-	elif absf(p.x - _throttle_x()) < 110.0 and p.y > _throttle_top() - 80.0 and p.y < _throttle_top() + THROTTLE_LEN + 80.0:
+	elif _layout == "flight" and absf(p.x - _throttle_x()) < 110.0 and p.y > _throttle_top() - 80.0 and p.y < _throttle_top() + THROTTLE_LEN + 80.0:
 		_touches[index] = "throttle"
 	elif _layout == "flight" and absf(p.x - _pedal_center().x) < PEDAL_HALF + 80.0 and absf(p.y - _pedal_center().y) < 110.0:
 		_touches[index] = "pedal"
@@ -416,16 +460,14 @@ func _draw() -> void:
 		draw_rect(Rect2(pc.x - PEDAL_HALF, pc.y - 40.0, PEDAL_HALF * 2.0, 80.0), fill)
 		draw_rect(Rect2(pc.x - PEDAL_HALF, pc.y - 40.0, PEDAL_HALF * 2.0, 80.0), ink, false, 4.0)
 		draw_circle(Vector2(pc.x + _pedal * PEDAL_HALF, pc.y), 56.0, knob)
-	# スロットル
-	var tx := _throttle_x()
-	var top := _throttle_top()
-	var ta := 0.3 if _layout != "flight" and _boost_disabled() else 1.0       # ブーストが効かないとき(ロボット・ビークルの走行)は暗く
-	draw_rect(Rect2(tx - 30.0, top, 60.0, THROTTLE_LEN), Color(hud, 0.12 * ta))
-	draw_rect(Rect2(tx - 30.0, top, 60.0, THROTTLE_LEN), Color(hud, 0.8 * ta), false, 4.0)
-	draw_circle(Vector2(tx, top + (1.0 - _throttle) * THROTTLE_LEN), 64.0, Color(hud, 0.65 * ta))
+	# スロットル(F-16 だけ)
+	if _layout == "flight":
+		var tx := _throttle_x()
+		var top := _throttle_top()
+		draw_rect(Rect2(tx - 30.0, top, 60.0, THROTTLE_LEN), fill)
+		draw_rect(Rect2(tx - 30.0, top, 60.0, THROTTLE_LEN), ink, false, 4.0)
+		draw_circle(Vector2(tx, top + (1.0 - _throttle) * THROTTLE_LEN), 64.0, Color(hud, 0.65))
 	var font := ThemeDB.fallback_font
-	if _layout != "flight":
-		draw_string(font, Vector2(tx - 80.0, top - 24.0), "BOOST", HORIZONTAL_ALIGNMENT_CENTER, 160.0, 32, Color(hud, 0.95 * ta))
 	# ボタン
 	var buttons := _buttons()
 	for i in buttons.size():
@@ -437,6 +479,7 @@ func _draw() -> void:
 			draw_rect(r, Color(hud, 0.4 * a) if _down.get(i, false) else Color(hud, 0.12 * a))
 		draw_rect(r, Color(hud, 0.8 * a), false, 4.0)
 		var fs := 36
-		while fs > 20 and font.get_string_size(buttons[i][0], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 12.0:
+		var label := _button_label(i)
+		while fs > 20 and font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 12.0:
 			fs -= 2                                         # 長い表記(ILS-AUTO)は、枠に収まるまで小さくする
-		draw_string(font, r.position + Vector2(0.0, r.size.y * 0.62), buttons[i][0], HORIZONTAL_ALIGNMENT_CENTER, r.size.x, fs, Color(hud, 0.95 * a))
+		draw_string(font, r.position + Vector2(0.0, r.size.y * 0.62), label, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, fs, Color(hud, 0.95 * a))

@@ -17,10 +17,10 @@ const BINDINGS := {
 	&"move_back": [KEY_DOWN],
 	&"turn_left": [KEY_LEFT],
 	&"turn_right": [KEY_RIGHT],
-	# 上昇・下降(無重力の浮遊、ドローン飛行、徒歩のジャンプ)とブースト
-	&"ascend": [KEY_SPACE],
-	&"descend": [KEY_CTRL],
-	&"boost": [KEY_SHIFT],
+	# 上昇・下降(無重力の浮遊、ドローン飛行、徒歩のジャンプ)。A = 上昇・Z = 下降(user 指示 2026-12-03。Space・Shift はゲームの GUN・MSL に統一し、Ctrl は外した)。
+	# ブーストのキーは無い: 前後のキーを押し続けると加速する(`forward_hold_gain`)
+	&"ascend": [KEY_A],
+	&"descend": [KEY_Z],
 	# F-16 の操縦(飛行の場面)。操縦桿は矢印キー(↑ 押す・↓ 引く・← →)、ペダルは , .、スロットルは [ ](2026-11-21 ユーザー指示。
 	# 矢印は歩行・ビークルの前進・旋回と同じキーだが、場面が別。PageUp/PageDown は 89 キー配列で Fn+カーソルのため、スロットルは [ ] にした。
 	# 物理キーで、KEY_BRACKETLEFT = JIS の @、KEY_BRACKETRIGHT = JIS の [。凡例は SPECS/input.md)
@@ -32,9 +32,11 @@ const BINDINGS := {
 	&"pedal_right": [KEY_PERIOD],
 	&"throttle_up": [KEY_BRACKETLEFT],
 	&"throttle_down": [KEY_BRACKETRIGHT],
-	# 武器(F-16)。ガン = Space(トリガー)、ミサイル = Shift(刻印2)。ロボット・ビークルの上昇・ブーストと同じキーだが、場面が別
+	# 武器(F-16・屋外のロボット・ビークル。屋外は F2 で ON のとき)。ガン = Space(トリガー)、ミサイル = Shift(刻印2)
 	&"fire_gun": [KEY_SPACE],
 	&"fire_missile": [KEY_SHIFT],
+	# 撃つゲームの MSL の種類の切り替え(赤外線 ⇔ レーダー。2026-12-04 user 指示。F は全場面で空いていた。ジョイスティックには割り当てない)
+	&"msl_select": [KEY_F],
 	# 標的を近い順に 1 つずつ送って選ぶ(F-16 のターゲット選択。TD ボックスが移る)
 	&"target_next": [KEY_R],
 	# 開発用: 被弾のダメージ表示を試す(F9 = 敵機のガン 1 発ぶん(設定 enemy_gun_damage。既定 3 %)、F10 = 敵機のミサイル 1 発ぶん(enemy_missile_damage。既定 30 %))。敵機が入るまでの代わり
@@ -73,21 +75,21 @@ const BINDINGS := {
 	# ホームの選択(メニューの「ホームを選ぶ」から入る。開始のキーは無い)。屋外の選択モード: 照準の建物を選ぶ = 右クリックか Enter、やめる = Q。
 	# 屋内の試行: 窓の向き = U/I(15°)、床の高さ = N/M(3 m)、決定 = Enter、取消 = Q。右クリックの割り当ては、下の MOUSE_BINDINGS
 	&"home_pick": [KEY_ENTER, KEY_KP_ENTER],
-	&"home_confirm": [KEY_ENTER, KEY_KP_ENTER],
+	&"home_confirm": [KEY_W],                 # 保存して終了(エディットの各機能・屋内のホームの試行。2026-12-03 user 指示で Enter から W へ)
 	&"home_cancel": [KEY_Q],
 	&"home_yaw_left": [KEY_U],
 	&"home_yaw_right": [KEY_I],
 	&"home_floor_down": [KEY_N],
 	&"home_floor_up": [KEY_M],
 	# 建物の表示・非表示の選択モード(屋外。メニューの「建物の表示・非表示を選ぶ」から入る)の、底の高さの調節。
-	# 基準の切り替え = J(中心 → フットプリントの最低・平均・最高 → 周囲の平均・最高)、上げ下げ = M/N(1 m。Shift で 5 m)、戻す = K。屋内の試行(N/M)・F-16 の操縦(J/K)とは場面が別
+	# 基準の切り替え = J(中心 → フットプリントの最低・平均・最高 → 周囲の平均・最高)、上げ下げ = M/N(1 m。押し続けると繰り返す。Shift の 5 m は 2026-12-03 に廃止)、戻す = K。屋内の試行(N/M)・F-16 の操縦(J/K)とは場面が別
 	&"bldg_align": [KEY_J],
 	&"bldg_raise": [KEY_M],
 	&"bldg_lower": [KEY_N],
 	&"bldg_reset": [KEY_K],
-	# コース作成モード(屋外。メニューの「コースを作る」から入る)。置く = home_pick(右クリック・Enter)、高さ = M/N(bldg_raise/lower。10 m。押し続けると繰り返す)、
-	# 方位 = U/I(home_yaw_left/right。15°)、最後に置いた 1 つを取り消す = K(bldg_reset)、やめる = Q。種類の切り替え(リング → バルーン → 選択・編集)= Tab、リングのピッチ = PageUp/PageDown(5°。
-	# PageUp/PageDown のまま。スロットルは @ [ に移した(2026-11-21)ので、F-16 の場面とも重ならない)
+	# コース作成モード(屋外。メニューの「エアレースコース作成」「バルーンコース作成」から入る)。置く・印を選ぶ = home_pick(右クリック・Enter)、高さ = M/N(bldg_raise/lower。10 m。押し続けると繰り返す)、
+	# 方位 = U/I(home_yaw_left/right。15°)、最後に置いた 1 つを取り消す(選択・編集では削除)= K(bldg_reset)、W = 保存して終了、Q = 取りやめ。置く ⇔ 選択・編集 = Tab(course_kind。2026-12-03 にリング・バルーンをメニューで分けたので、種類は切り替えない)、
+	# リングのピッチ = PageUp/PageDown(5°。PageUp/PageDown のまま。スロットルは @ [ に移した(2026-11-21)ので、F-16 の場面とも重ならない)
 	&"course_kind": [KEY_TAB],
 	&"course_pitch_up": [KEY_PAGEUP],
 	&"course_pitch_down": [KEY_PAGEDOWN],
@@ -282,14 +284,24 @@ func joy_axis(negative: StringName, positive: StringName) -> float:
 	return Input.get_action_strength(positive) - Input.get_action_strength(negative)
 
 
-## ブースト(ビークルの飛行)。キー Shift か、スロットルのレバーを半分より押し込んだとき(ユーザー指示 2026-11-21)。
-## JP: レバーは、押し込む(出力を上げる)側が −。0(中央 = 50 %)は、接続しただけの機種が報告する値なので、中央付近(±0.1)では効かない(55 % を超えたとき)。
-## 中央付近のノイズで、ちらつかないための余裕。
-const BOOST_LEVER := 0.1
+## 前後のキーを押し続けると加速する(ブーストの代わり。user 指示 2026-12-03)。ロボット・ビークルの全モード。
+## JP: 前後の入力(`forward_axis`)の絶対値が HOLD_MIN 以上のまま押し続けた時間で、0 → 1 へ HOLD_RAMP_SEC 秒で上がる。離す(下回る)と 0 に戻る。
+## 各コントローラは、最高速度を「通常 → 上限」の間で、この値で補間する。キーは ±1、ジョイスティック・タッチのスティックは 9 割以上倒したとき。
+const HOLD_MIN := 0.9
+const HOLD_RAMP_SEC := 3.0
+var _hold_time := 0.0
 
 
-func boost_pressed() -> bool:
-	return pressed(&"boost") or joy_axis(&"joy_slider_up", &"joy_slider_down") < -BOOST_LEVER
+func _physics_process(delta: float) -> void:
+	if absf(forward_axis()) >= HOLD_MIN:
+		_hold_time = minf(_hold_time + delta, HOLD_RAMP_SEC)
+	else:
+		_hold_time = 0.0
+
+
+## 押し続けの加速の割合(0〜1)。
+func forward_hold_gain() -> float:
+	return _hold_time / HOLD_RAMP_SEC
 
 
 ## ロボット・ビークルの前後の入力(−1〜+1。+ が前進)。キー(矢印)は ±1、ジョイスティックは軸の倒し具合(アナログ)。

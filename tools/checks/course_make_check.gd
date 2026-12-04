@@ -26,6 +26,13 @@ func _expect(label: String, ok: bool, got = null) -> void:
 		_failed += 1
 
 
+func _tab() -> InputEventAction:
+	var e := InputEventAction.new()
+	e.action = &"course_kind"
+	e.pressed = true
+	return e
+
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -276,15 +283,14 @@ func _test_place_undo_clear() -> void:
 	maker._load_all()
 	maker._rebuild_markers()
 	_expect("印の一覧(リング 1・バルーン 1)", maker._refs.size() == 2 and bool(maker._refs[0]["ring"]) and not bool(maker._refs[1]["ring"]))
-	_expect("Tab の順: リング → バルーン → 選択・編集 → リング", (func() -> bool:
-		maker.set_kind(MakerScript.KIND_RING)
-		var a: StringName = maker.next_kind()
-		maker.set_kind(a)
-		var b: StringName = maker.next_kind()
-		maker.set_kind(b)
-		var c: StringName = maker.next_kind()
-		return a == MakerScript.KIND_BALLOON and b == MakerScript.KIND_EDIT and c == MakerScript.KIND_RING).call())
-	maker.set_kind(MakerScript.KIND_EDIT)
+	# 2026-12-03: リング・バルーンはメニューで分けた。Tab = 置く ⇔ 選択・編集。選択・編集では、同じ種類の印だけを選べる
+	var ball_pos0: Vector3 = maker._refs[1]["pos"]
+	maker.set_kind(MakerScript.KIND_RING)
+	maker._input(_tab())
+	_expect("Tab で選択・編集になる", maker.edit_mode)
+	cam.global_transform = Transform3D(Basis.looking_at((ball_pos0 - body.global_position).normalized(), up), body.global_position)
+	maker._update_hit()
+	_expect("リングのモードの選択・編集では、バルーンの印を狙えない", maker._aim_ref == -1, maker._aim_ref)
 	var ring_pos: Vector3 = maker._refs[0]["pos"]
 	cam.global_transform = Transform3D(Basis.looking_at((ring_pos - body.global_position).normalized(), up), body.global_position)
 	maker._update_hit()
@@ -302,7 +308,9 @@ func _test_place_undo_clear() -> void:
 	_expect("高さは 2000 m を超えない", absf(float(field.course["rings"][0]["agl"]) - 2000.0) < 0.01)
 	_expect("外部のバルーンは、そのまま", field.course["balloons"].size() == 1 and absf(float(field.course["balloons"][0]["agl"]) - 120.0) < 0.01)
 	_expect("画面に、選んだ印の赤い囲みと矢印が出る", maker._hl_sel.visible and maker._arrow.visible and maker._arrow_tip.visible)
-	# バルーンを選ぶ: ピッチ・方位は効かず、高さだけ
+	# バルーンを選ぶ(バルーンのモード): ピッチ・方位は効かず、高さだけ
+	maker.set_kind(MakerScript.KIND_BALLOON)
+	maker.set_edit(true)
 	var ball_pos: Vector3 = maker._refs[1]["pos"]
 	cam.global_transform = Transform3D(Basis.looking_at((ball_pos - body.global_position).normalized(), up), body.global_position)
 	maker._update_hit()
@@ -316,7 +324,8 @@ func _test_place_undo_clear() -> void:
 	_expect("2 回目で、選んだバルーンを削除", maker.undo() and field.course["balloons"].is_empty() and maker._sel.is_empty() and field.course["rings"].size() == 1)
 	_expect("何も選んでいないと、直せない(false)", not maker.edit_selected(10.0, 0.0, 0.0) and not maker.undo())
 	# ファイルが、選んだあとに変わった(編集ページで、前のリングが消えて、番号がずれた)ら、別のものを直さない
-	maker.set_kind(MakerScript.KIND_EDIT)
+	maker.set_kind(MakerScript.KIND_RING)
+	maker.set_edit(true)
 	var two := {"version": 1, "ring_radius_m": 10.0, "rings": [{"angle_deg": -1.0, "axial_m": -50.0, "agl_m": 60.0, "heading_deg": 0.0, "pitch_deg": 0.0}, {"angle_deg": 2.0, "axial_m": 50.0, "agl_m": 80.0, "heading_deg": 0.0, "pitch_deg": 0.0}], "balloons": []}
 	_write(lib_file, JSON.stringify(two))
 	_write(slot_file, JSON.stringify(two))
@@ -339,14 +348,16 @@ func _test_place_undo_clear() -> void:
 	_write(slot_file, JSON.stringify(two))
 	maker._load_all()
 	maker._rebuild_markers()
-	maker.set_kind(MakerScript.KIND_EDIT)
+	maker.set_kind(MakerScript.KIND_RING)
+	maker.set_edit(true)
 	maker._sel = {"dir": str(field.dir), "ring": true, "index": 1, "snap": (JSON.parse_string(FileAccess.get_file_as_string(lib_file))["rings"][1] as Dictionary).duplicate()}
 	var snap_item: Dictionary = MakerScript.normalize(JSON.parse_string(FileAccess.get_file_as_string(lib_file)))["rings"][1]
 	maker._sel["snap"] = snap_item
 	maker.delete_selected()
 	_expect("削除の確認(1 回目)", MakerScript.normalize(JSON.parse_string(FileAccess.get_file_as_string(lib_file)))["rings"].size() == 2)
 	_expect("削除(2 回目)で、履歴からも外れる", maker.delete_selected() and maker._placed.is_empty())
-	maker.set_kind(MakerScript.KIND_RING)
+	maker.set_edit(false)
+	_expect("Tab をもう一度で、置くに戻る(選択も外れる)", not maker.edit_mode and maker._sel.is_empty())
 	_expect("リングのモードの K は、履歴が空なら何も消さない(ファイルの 1 つ目は残る)", not maker.undo() and JSON.parse_string(FileAccess.get_file_as_string(lib_file))["rings"].size() == 1, before_n)
 	# 元に戻す(以降の検査: リング 1 つ・置くモード)
 	_write(lib_file, JSON.stringify(ext))
@@ -355,6 +366,33 @@ func _test_place_undo_clear() -> void:
 	maker._load_all()
 	maker._rebuild_markers()
 	maker.set_kind(MakerScript.KIND_RING)
+	cam.global_transform = Transform3D(Basis.looking_at((Vector3.RIGHT - up * 0.5).normalized(), up), body.global_position)
+	maker._update_hit()
+	# 終わり方(2026-12-03): Q = 取りやめ(入った時点のコースへ戻す)、W = 保存して終了
+	maker.set_active(false)
+	maker.set_active(true)
+	cam.global_transform = Transform3D(Basis.looking_at((Vector3.RIGHT - up * 0.5).normalized(), up), body.global_position)
+	maker._update_hit()
+	var n_in: int = field.course["rings"].size()
+	maker.place()
+	maker.place()
+	var qe := InputEventAction.new()
+	qe.action = &"home_cancel"
+	qe.pressed = true
+	maker._input(qe)
+	_expect("Q で、置いた 2 つを戻して終える(リング %d)" % field.course["rings"].size(), field.course["rings"].size() == n_in and not maker.active)
+	maker.set_active(true)
+	maker._update_hit()
+	maker.place()
+	var we := InputEventAction.new()
+	we.action = &"home_confirm"
+	we.pressed = true
+	maker._input(we)
+	_expect("W で、置いたまま終える(リング %d)" % field.course["rings"].size(), field.course["rings"].size() == n_in + 1 and not maker.active)
+	_write(lib_file, JSON.stringify(ext))                         # 元に戻す(リング 1 つ)
+	_write(slot_file, JSON.stringify(ext))
+	field.course = field.load_course(field.dir)
+	maker.set_active(true)
 	cam.global_transform = Transform3D(Basis.looking_at((Vector3.RIGHT - up * 0.5).normalized(), up), body.global_position)
 	maker._update_hit()
 	# 全て消す(2 回押し)

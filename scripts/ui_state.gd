@@ -41,7 +41,7 @@ const STICK_FEEL_NAMES := ["標準", "やや低", "低", "最低"]
 var airbrake_button := 4
 ## 標的の選択(F-16。TD ボックスの対象を次へ送る)のジョイスティックのボタン番号(0〜6)。user://ui.cfg に保存する。
 var target_button := 2
-## F-16 の遊び方(GameMode の値)。メニューで選ぶ。保存しない(起動のたびに通常飛行。ユーザー指示 2026-11-21。同日に一度保存にしたが、取りやめた)。
+## 遊び方(ゲームモード。GameMode の値)。F-16 などの飛行機と、屋外のロボット・ビークルで共通(2026-12-03)。メニューで選ぶ。保存しない(起動のたびに通常飛行。ユーザー指示 2026-11-21。同日に一度保存にしたが、取りやめた)。
 enum GameMode { NORMAL, AIR_RACE, GUNNERY, VERSUS }
 var game_mode := GameMode.NORMAL
 ## F-16 の出発(空港 段階 3): 0 = 空中(今までどおり)、1 = 滑走路 36、2 = 18、3 = 27、4 = 09、5〜7 = 最終進入 36F / 18F / 27F(空港がある陸のとき)。メニューで選ぶ。user://ui.cfg に保存する。
@@ -55,6 +55,18 @@ var relaxed_tail := false
 var relaxed_sink := false
 ## ヘリ(UH-1J)の操縦補助(メニュー。user://ui.cfg に保存。既定 on)。on = スティックが姿勢の指令・ペダルが回頭レートの指令・反トルクは自動。off = 実機寄り(サイクリック・テールロータを直接)。
 var heli_assist := true
+## ロボット・ビークルで、ゲームの GUN・MSL を使う(メニュー。user://ui.cfg に保存。既定 off。user 指示 2026-12-03)。
+var outdoor_weapons := false
+## ゲームの MSL・GUN の満載の数(機体ごと。F2 で決める。user://ui.cfg の [weapons_load] に保存。user 指示 2026-12-04・12-05)。
+## キー = 機体の id(f16・f4ej・a6m・spad13・uh1j・robot・vehicle)、値 = Vector3i(赤外線, レーダー, GUN の弾)。
+## MSL は各 0〜MSL_LOAD_MAX、GUN は 0〜GUN_LOAD_MAX。
+## 既定: MSL は F-16・F-4EJ が 赤外線 4・レーダー 2、ほかは 0(MSL 無し)。GUN は F-16 511・F-4EJ 640・零戦 700・SPAD XIII 400、
+## ほか(UH-1J・ロボット・ビークル。user の指定なし)は F-16 と同じ 511。
+const WEAPONS_LOAD_DEFAULT := {"f16": Vector3i(4, 2, 511), "f4ej": Vector3i(4, 2, 640), "a6m": Vector3i(0, 0, 700), "spad13": Vector3i(0, 0, 400)}
+const WEAPONS_LOAD_OTHER := Vector3i(0, 0, 511)
+const MSL_LOAD_MAX := 8
+const GUN_LOAD_MAX := 2000
+var weapons_load := {}
 ## ヘリの速度テープを、機首方向の符号つきの値(後進は負)+ 横方向 `LAT` で出す。切ると、全体の速さ(大きさ)
 var heli_signed_speed := true
 ## 円周方向(27)の ILS の範囲(接地点の手前の距離 m)。メニュー。6 km(既定)か 9 km。9 km を超えると、コロニーの半周(約 9.4 km)を超える。軸方向(36 / 18)は 12 km のまま。
@@ -86,7 +98,23 @@ func set_messages_visible(value: bool) -> void:
 	changed.emit()
 
 
+## 日本語の字形のフォント(既定のフォントに無い漢字・かなの代わり)。上から順に、その OS にあるものを使う。
+## JP: 既定のフォント(英字)に無い字は、OS のフォントで補われるが、Linux では中国語の字形(「直」「骨」など)が選ばれた
+## (2026-12-05 user 報告)。日本語のフォントを、名前で先に指定する。
+const JP_FONT_NAMES := ["Noto Sans CJK JP", "Noto Sans JP", "Source Han Sans JP", "IPAexGothic", "IPAGothic",
+	"Yu Gothic UI", "Yu Gothic", "Meiryo", "Hiragino Sans"]
+
+
+func _apply_jp_font() -> void:
+	var jp := SystemFont.new()
+	jp.font_names = PackedStringArray(JP_FONT_NAMES)
+	var base: Font = ThemeDB.fallback_font
+	if base != null:
+		base.fallbacks = [jp] + base.fallbacks
+
+
 func _ready() -> void:
+	_apply_jp_font()
 	var file := ConfigFile.new()
 	if file.load(cfg_path) == OK:
 		help_visible = bool(file.get_value("ui", "help_visible", not OS.has_feature("android")))        # Android は、キー操作の説明が役に立たない(既定は非表示)
@@ -105,7 +133,19 @@ func _ready() -> void:
 		relaxed_sink = bool(file.get_value("ui", "relaxed_sink", false))
 		heli_assist = bool(file.get_value("ui", "heli_assist", true))
 		heli_signed_speed = bool(file.get_value("ui", "heli_signed_speed", true))
+		outdoor_weapons = bool(file.get_value("ui", "outdoor_weapons", false))
 		ils_range_circ = clampi(int(file.get_value("ui", "ils_range_circ", 0)), 0, ILS_RANGE_CIRC_OPTIONS.size() - 1)
+		weapons_load.clear()
+		if file.has_section("msl_load"):              # 2026-12-04 の版(MSL だけ。Vector2i)。GUN は既定で補う
+			for id in file.get_section_keys("msl_load"):
+				var v: Variant = file.get_value("msl_load", id)
+				if typeof(v) == TYPE_VECTOR2I:
+					weapons_load[id] = _clamp_load(Vector3i(v.x, v.y, _default_load(id).z))
+		if file.has_section("weapons_load"):
+			for id in file.get_section_keys("weapons_load"):
+				var v: Variant = file.get_value("weapons_load", id)
+				if typeof(v) == TYPE_VECTOR3I:
+					weapons_load[id] = _clamp_load(v)
 		var av := str(file.get_value("ui", "aircraft_visual", DEFAULT_AIRCRAFT_VISUAL))
 		aircraft_visual = av if AircraftVisual.is_valid_name(av) else ""
 	InputActions.set_airbrake_button(airbrake_button)
@@ -144,6 +184,31 @@ func set_heli_assist(value: bool) -> void:
 	heli_assist = value
 	_save()
 	changed.emit()
+
+
+func set_outdoor_weapons(value: bool) -> void:
+	outdoor_weapons = value
+	_save()
+	changed.emit()
+
+
+## 機体 id のゲームの MSL・GUN の満載の数(赤外線, レーダー, GUN の弾)。
+func weapons_load_of(id: String) -> Vector3i:
+	return weapons_load.get(id, _default_load(id))
+
+
+func _default_load(id: String) -> Vector3i:
+	return WEAPONS_LOAD_DEFAULT.get(id, WEAPONS_LOAD_OTHER)
+
+
+func set_weapons_load(id: String, value: Vector3i) -> void:
+	weapons_load[id] = _clamp_load(value)
+	_save()
+	changed.emit()
+
+
+func _clamp_load(v: Vector3i) -> Vector3i:
+	return Vector3i(clampi(v.x, 0, MSL_LOAD_MAX), clampi(v.y, 0, MSL_LOAD_MAX), clampi(v.z, 0, GUN_LOAD_MAX))
 
 
 func set_heli_signed_speed(value: bool) -> void:
@@ -247,7 +312,10 @@ func _save() -> void:
 	file.set_value("ui", "relaxed_sink", relaxed_sink)
 	file.set_value("ui", "heli_assist", heli_assist)
 	file.set_value("ui", "heli_signed_speed", heli_signed_speed)
+	file.set_value("ui", "outdoor_weapons", outdoor_weapons)
 	file.set_value("ui", "ils_range_circ", ils_range_circ)
+	for id in weapons_load:
+		file.set_value("weapons_load", id, weapons_load[id])
 	var err := file.save(cfg_path)
 	if err != OK:
 		push_warning("UI 設定を保存できない: %s (%d)" % [cfg_path, err])

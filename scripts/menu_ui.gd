@@ -34,6 +34,8 @@ var _extra_enabled: Array[bool] = []          # 追加の機種ごとの、デ�
 	$AircraftPanel/Margin/Items/Selector/IndoorToggle, $AircraftPanel/Margin/Items/Selector/RobotToggle,
 	$AircraftPanel/Margin/Items/Selector/VehicleToggle, $AircraftPanel/Margin/Items/Selector/F16Toggle]
 @onready var page_note: Label = $AircraftPanel/Margin/Items/PageNote
+## ゲームモード(通常飛行・エアレース・射撃練習・対戦)の行。飛行機とロボット・ビークルで共通(屋内では隠す。user 指示 2026-12-03。前は F-16 のページの「F-16 のモード」)
+@onready var game_mode_row: Control = $AircraftPanel/Margin/Items/GameModeRow
 @onready var indoor_page: VBoxContainer = $AircraftPanel/Margin/Items/IndoorPage
 @onready var gravity_option: OptionButton = $AircraftPanel/Margin/Items/IndoorPage/GravityRow/GravityOption
 @onready var f16_page: VBoxContainer = $AircraftPanel/Margin/Items/F16Page
@@ -43,7 +45,7 @@ var _extra_enabled: Array[bool] = []          # 追加の機種ごとの、デ�
 @onready var lights_check: CheckBox = $Panel/Margin/Items/LightsCheck
 @onready var detail_check: CheckBox = $Panel/Margin/Items/DetailCheck
 @onready var mountain_check: CheckBox = $Panel/Margin/Items/MountainCheck
-@onready var game_mode_option: OptionButton = $AircraftPanel/Margin/Items/F16Page/GameModeRow/GameModeOption
+@onready var game_mode_option: OptionButton = $AircraftPanel/Margin/Items/GameModeRow/GameModeOption
 @onready var aircraft_row: HBoxContainer = $AircraftPanel/Margin/Items/F16Page/AircraftRow
 @onready var ils_range_option: OptionButton = $AircraftPanel/Margin/Items/F16Page/IlsRangeRow/IlsRangeOption
 @onready var rings_check: CheckBox = $AircraftPanel/Margin/Items/F16Page/RingsCheck
@@ -60,8 +62,10 @@ var _extra_enabled: Array[bool] = []          # 追加の機種ごとの、デ�
 @onready var home_select_button: Button = $EditPanel/Margin/Items/HomeSelectButton
 @onready var home_reset_button: Button = $EditPanel/Margin/Items/HomeResetButton
 @onready var hide_select_button: Button = $EditPanel/Margin/Items/HideSelectButton
+@onready var sink_select_button: Button = $EditPanel/Margin/Items/SinkSelectButton
 @onready var hide_reset_button: Button = $EditPanel/Margin/Items/HideResetButton
 @onready var course_make_button: Button = $EditPanel/Margin/Items/CourseMakeButton
+@onready var balloon_make_button: Button = $EditPanel/Margin/Items/BalloonMakeButton
 @onready var course_clear_button: Button = $EditPanel/Margin/Items/CourseClearButton
 @onready var collider_select_button: Button = $EditPanel/Margin/Items/ColliderSelectButton
 @onready var collider_clear_button: Button = $EditPanel/Margin/Items/ColliderClearButton
@@ -124,6 +128,8 @@ func _ready() -> void:
 	gravity_option.item_selected.connect(func(i: int) -> void: GravityState.set_mode(i as GravityState.GravityMode))
 	_build_extra_toggles()
 	_build_heli_check()
+	_build_outdoor_weapons_check()
+	_build_msl_load_row()
 	if OS.has_feature("android"):
 		_android_check_buttons()
 		# JP: 機体の選択の「(Alt+1)」などは、キーボードの説明。Android ではキーで選べないので消す(user 指示 2026-12-03)
@@ -136,7 +142,9 @@ func _ready() -> void:
 	reset_button.pressed.connect(_on_reset)
 	hide_select_button.pressed.connect(_on_hide_select)
 	hide_reset_button.pressed.connect(_on_hide_reset)
-	course_make_button.pressed.connect(_on_course_make)
+	sink_select_button.pressed.connect(_on_sink_select)
+	course_make_button.pressed.connect(_on_course_make.bind(true))
+	balloon_make_button.pressed.connect(_on_course_make.bind(false))
 	course_clear_button.pressed.connect(_on_course_clear)
 	collider_select_button.pressed.connect(_on_collider_select)
 	collider_clear_button.pressed.connect(_on_collider_clear)
@@ -227,6 +235,73 @@ func _build_heli_check() -> void:
 	heli_speed_check.toggled.connect(UiState.set_heli_signed_speed)
 	heli_speed_check.visible = false
 	f16_page.add_child(heli_speed_check)
+
+
+## ロボット・ビークルで、ゲームの GUN・MSL を使うかのチェック(ロボット・ビークルを選んでいるときだけ出す。user 指示 2026-12-03。既定 OFF)。
+var outdoor_weapons_check: CheckBox
+
+
+func _build_outdoor_weapons_check() -> void:
+	outdoor_weapons_check = CheckBox.new()
+	outdoor_weapons_check.text = "ゲームの GUN・MSL を使う(マウスの見回しの向きで狙う。Space = GUN・Shift = MSL・R = 標的の選択)"
+	if OS.has_feature("android"):                  # タッチ: 中央をなぞった見回しの向きで狙う(キー・マウスの説明は出さない。2026-12-04 実機で気づいた)
+		outdoor_weapons_check.text = "ゲームの GUN・MSL を使う(見回しの向きで狙う。左上の MSL・GUN のボタン)"
+	outdoor_weapons_check.set_pressed_no_signal(UiState.outdoor_weapons)
+	outdoor_weapons_check.toggled.connect(UiState.set_outdoor_weapons)
+	outdoor_weapons_check.visible = false
+	page_note.add_sibling(outdoor_weapons_check)
+
+
+## ゲームの MSL・GUN の満載の数(機体ごと。屋内以外のページに出す。user 指示 2026-12-04・12-05)。値は、表示中のページの機体のもの。
+var msl_load_row: HBoxContainer
+var msl_ir_spin: SpinBox
+var msl_rdr_spin: SpinBox
+var gun_spin: SpinBox
+var _msl_page_id := ""
+
+
+func _build_msl_load_row() -> void:
+	msl_load_row = HBoxContainer.new()
+	msl_load_row.name = "MslLoadRow"
+	var label := Label.new()
+	label.text = "搭載数(この機体)"
+	label.tooltip_text = "空港での補給・やり直しで、この数に戻る。0 = 積まない。"
+	msl_load_row.add_child(label)
+	msl_ir_spin = _make_msl_spin(msl_load_row, "IR")
+	msl_rdr_spin = _make_msl_spin(msl_load_row, "RDR")
+	gun_spin = _make_msl_spin(msl_load_row, "GUN")
+	gun_spin.max_value = UiState.GUN_LOAD_MAX
+	msl_load_row.visible = false
+	game_mode_row.add_sibling(msl_load_row)
+
+
+func _make_msl_spin(row: HBoxContainer, kind_label: String) -> SpinBox:
+	var l := Label.new()
+	l.text = "  " + kind_label
+	row.add_child(l)
+	var spin := SpinBox.new()
+	spin.min_value = 0
+	spin.max_value = UiState.MSL_LOAD_MAX
+	spin.step = 1
+	spin.value_changed.connect(func(_v: float) -> void: _on_msl_load_changed())
+	row.add_child(spin)
+	return spin
+
+
+func _on_msl_load_changed() -> void:
+	if _msl_page_id != "":
+		UiState.set_weapons_load(_msl_page_id, Vector3i(int(msl_ir_spin.value), int(msl_rdr_spin.value), int(gun_spin.value)))
+
+
+## ページの番号 → 機体の id(UiState.weapons_load_of のキー)。屋内は ""。
+func _vehicle_page_id(index: int) -> String:
+	match index:
+		VEHICLE_ROBOT: return "robot"
+		VEHICLE_VEHICLE: return "vehicle"
+		VEHICLE_F16: return "f16"
+	if index >= VEHICLE_EXTRA0 and index - VEHICLE_EXTRA0 < AircraftSpec.extra_ids().size():
+		return AircraftSpec.extra_ids()[index - VEHICLE_EXTRA0]
+	return ""
 
 
 ## 追加の機種のトグルを、F-16 の右に足す(起動時に 1 度)。飛行データと外観が揃っていない機種は、薄くして(disabled)、押せない。
@@ -447,9 +522,20 @@ func _select_vehicle(index: int) -> void:
 	indoor_page.visible = indoor
 	if indoor:
 		gravity_option.select(GravityState.current_mode)
+	game_mode_row.visible = not indoor
+	if msl_load_row != null:
+		_msl_page_id = _vehicle_page_id(index)
+		msl_load_row.visible = _msl_page_id != ""
+		var load: Vector3i = UiState.weapons_load_of(_msl_page_id)
+		msl_ir_spin.set_value_no_signal(load.x)
+		msl_rdr_spin.set_value_no_signal(load.y)
+		gun_spin.set_value_no_signal(load.z)
+	# JP: ロボットとビークルは、トグルは別だが出す項目は共通(屋外の項目: ゲームモードと、ゲームの GUN・MSL)
 	page_note.visible = not f16 and not indoor
-	# JP: ロボットとビークルは、トグルは別だが出す項目は共通(屋外の項目)。いまは、どちらも項目が無い
-	page_note.text = "屋外(ロボット・ビークル共通)の設定項目は、まだ無い。"
+	page_note.text = "屋外(ロボット・ビークル共通)の設定。対戦の敵機は、ロボット・ビークルを狙わない。"
+	if outdoor_weapons_check != null:
+		outdoor_weapons_check.visible = page_note.visible
+		outdoor_weapons_check.set_pressed_no_signal(UiState.outdoor_weapons)
 
 
 ## エディットは、屋外のビークルに乗っているときだけ使える。それ以外では項目を薄くして、案内を出す。
@@ -466,8 +552,8 @@ func _refresh_edit_panel() -> void:
 
 
 func _edit_buttons() -> Array[Button]:
-	return [home_select_button, home_reset_button, hide_select_button, hide_reset_button,
-		course_make_button, course_clear_button, collider_select_button, collider_clear_button]
+	return [home_select_button, home_reset_button, hide_select_button, hide_reset_button, sink_select_button,
+		course_make_button, balloon_make_button, course_clear_button, collider_select_button, collider_clear_button]
 
 
 ## エディットの項目を押したとき、使えない場面なら案内を出して false(何もしない)。
@@ -569,14 +655,24 @@ func _on_hide_select() -> void:
 		scene.toggle_hide_select()
 
 
-## コース作成モードを入れる・終える(屋外の場面)。
-func _on_course_make() -> void:
+## 建物を地形にめり込ませる(底の高さの調節)モードを入れる・終える(屋外の場面)。
+func _on_sink_select() -> void:
+	if not _edit_gate():
+		return
+	_set_open(false)
+	var scene := get_tree().current_scene
+	if scene != null and scene.has_method("toggle_sink_select"):
+		scene.toggle_sink_select()
+
+
+## コース作成モード(ring = true: エアレースのリング、false: バルーン)を入れる・終える(屋外の場面)。
+func _on_course_make(ring: bool) -> void:
 	if not _edit_gate():
 		return
 	_set_open(false)
 	var scene := get_tree().current_scene
 	if scene != null and scene.has_method("toggle_course_make"):
-		scene.toggle_course_make()
+		scene.toggle_course_make(ring)
 
 
 ## いまいるセクタのコースを消す(確認のため、5 秒以内に 2 回押す。場面に任せる)。メニューは開いたままにして、2 回目を押せるようにする。

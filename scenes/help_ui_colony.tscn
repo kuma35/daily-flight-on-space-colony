@@ -17,9 +17,9 @@ theme_override_constants/margin_right = 16
 theme_override_constants/margin_bottom = 10
 
 [node name="Label" type="Label" parent="Panel/Margin"]
-text = "[屋外の操作]  ↑ 前進   ↓ 後退   ← → 旋回   V 視点切替   マウス 見回し
+text = "[屋外の操作]  ↑ 前進   ↓ 後退(押し続けると加速)   ← → 旋回   V 視点切替   マウス 見回し
 　　　　　　E 視点を上へ   X 視点を下へ   S D 視点を左右(パン)   C 視点を正面へ
-　　　　　　Alt+2 ロボット / Alt+3 ビークル(どこでも)   G 走行⇔飛行(ビークル)   Shift ブースト(飛行)
-　　　　　　Space 上昇   Ctrl 下降   Alt+1 部屋へ戻る   Alt+4 F-16 に乗る   Esc マウス解放
+　　　　　　Alt+2 ロボット / Alt+3 ビークル(どこでも)   G 走行⇔飛行(ビークル)   A 上昇   Z 下降
+　　　　　　Space ゲームの GUN   Shift ゲームの MSL   F MSL の種類(IR ⇔ RDR)   R 標的の選択(F2 で ON のとき。見回しの向きで狙う)   Alt+1 部屋へ戻る   Alt+4 F-16 に乗る   Esc マウス解放
 　　　　　　P その場に静止/解除(時間は進む)   - ^ 時間の速さ   T 次の時間帯へ   F1 メニュー   F2 機体   F3 エディット(メニュー中は Tab・矢印で選び Enter で決定)   F12 撮影(Alt+F12 は表示を消して)   (US配列の場合 '@'は'['、'['は']'、'^'は'=' と読み替えて)"
 autowrap_mode = 3

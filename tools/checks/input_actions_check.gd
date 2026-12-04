@@ -6,9 +6,8 @@ extends SceneTree
 ## 表のすべてのアクションが InputMap にあり、表のキーを実際に押したとき
 ## アクションとして反応すること、メニューを開いている間は pressed() が false になることを見る。
 ## 同じ物理キーを2つのアクションへ割り当てていないかも見る(意図せぬ衝突を防ぐ)。
-## ただし、場面が別で同時に使わない組は許す(F-16 の武器とロボット・ビークルの上昇・ブースト。2026-11-06 ユーザー判断)。
-const SHARED_ACROSS_SCENES := [[&"fire_gun", &"ascend"], [&"fire_missile", &"boost"], [&"home_pick", &"home_confirm"],
-		[&"bldg_raise", &"home_floor_up"], [&"bldg_lower", &"home_floor_down"], [&"move_forward", &"stick_push"], [&"move_back", &"stick_pull"], [&"turn_left", &"stick_left"], [&"turn_right", &"stick_right"], [&"toggle_flight_mode", &"gear_toggle"], [&"home_yaw_right", &"ils_select"], [&"home_yaw_left", &"autoland"]]   # G: 屋外のビークルの走行 ⇔ 飛行(旧 F。2026-11-28)= F-16 の脚(場面が別。2026-11-25)。F-16 の操縦桿 = 屋外の前進・旋回と同じ矢印キー(場面が別。2026-11-21)
+## ただし、場面・モードが別で同時に使わない組は許す(2026-11-06 ユーザー判断)。Shift = ゲームの MSL と、編集モードの 5 倍の刻み(2026-12-03。編集中は撃たない)。
+const SHARED_ACROSS_SCENES := [[&"bldg_raise", &"home_floor_up"], [&"bldg_lower", &"home_floor_down"], [&"move_forward", &"stick_push"], [&"move_back", &"stick_pull"], [&"turn_left", &"stick_left"], [&"turn_right", &"stick_right"], [&"toggle_flight_mode", &"gear_toggle"], [&"home_yaw_right", &"ils_select"], [&"home_yaw_left", &"autoland"]]   # G: 屋外のビークルの走行 ⇔ 飛行(旧 F。2026-11-28)= F-16 の脚(場面が別。2026-11-25)。F-16 の操縦桿 = 屋外の前進・旋回と同じ矢印キー(場面が別。2026-11-21)
 
 var _failed := 0
 

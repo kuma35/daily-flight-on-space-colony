@@ -32,6 +32,8 @@ const TRACER_EVERY := 5
 const BULLET_LIFE := 2.5
 const BULLET_MAX := 80
 
+## 満載の弾の数(機体ごと。F2 で決める。`set_ammo_max`。既定は AMMO_MAX = F-16)と、残り。
+var ammo_max := AMMO_MAX
 var ammo := AMMO_MAX
 ## 標的ごとの Dictionary: pos(Vector3)、vel(Vector3。動く標的(敵機)の速度。回転座標系。静止なら 0)、acc(Vector3。加速度。旋回する敵機の予測に使う。静止なら 0)、radius(m)、health(耐久。弾 1 発 = GUN_DAMAGE が引かれる)、alive(bool)。
 var targets: Array = []
@@ -59,13 +61,19 @@ var _since_trace := RETRACE_EVERY       # 軌跡を調べてからのステッ�
 var _cached_hit := -1       # 最後に調べた軌跡が当たった標的の番号
 
 
+## 満載の弾の数を決めて、満タンにする(機体の乗り換え・F2 で数を変えたとき)。
+func set_ammo_max(n: int) -> void:
+	ammo_max = maxi(n, 0)
+	ammo = ammo_max
+
+
 ## 弾薬だけ満タンにする(空港で停止したときの補給。標的・曳光弾は、そのまま)。
 func resupply() -> void:
-	ammo = AMMO_MAX
+	ammo = ammo_max
 
 
 func reset() -> void:
-	ammo = AMMO_MAX
+	ammo = ammo_max
 	bullet_pos.clear()
 	bullet_vel.clear()
 	bullet_age.clear()

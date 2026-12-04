@@ -44,10 +44,10 @@ func _physics_process(_delta: float) -> bool:
 			_report("  %4.1f 秒" % ((_frames - 650) / 60.0))
 		1251:
 			_release(KEY_UP)
-			print("\n-- Space で 2 秒上昇してから落とす --")
-			_press(KEY_SPACE)
+			print("\n-- A で 2 秒上昇してから落とす --")
+			_press(KEY_A)
 		1371:
-			_release(KEY_SPACE)
+			_release(KEY_A)
 		1380, 1440, 1560, 1700:
 			_report("  %4.1f 秒" % ((_frames - 1371) / 60.0))
 		1701:

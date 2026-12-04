@@ -179,7 +179,7 @@ func _make_preview_label() -> void:
 func _update_preview_label() -> void:
 	if _preview_label == null:
 		return
-	_preview_label.text = "ホームの試行: %s の %d 番(高さ %.0f m)  窓の向き %.0f°  床 %.0f m%s\nU/I 向き(15°)  N/M 階(3 m)  Enter で決定(保存)  Q で取消(選ぶ前の屋外へ戻る)" % [
+	_preview_label.text = "ホームの試行: %s の %d 番(高さ %.0f m)  窓の向き %.0f°  床 %.0f m%s\nU/I 向き(15°)  N/M 階(3 m)  K 直前に戻す  W で決定(保存して終了)  Q で取消(何もせず、選ぶ前の屋外へ戻る)" % [
 		home.terrain, home.index, home.height, home.yaw_offset_deg, home.floor_offset,
 		"" if home.fits else "  (部屋が建物からはみ出す)"]
 
@@ -208,9 +208,9 @@ func _preview_input(event: InputEvent) -> void:
 	elif event.is_action_pressed(&"home_cancel"):
 		_cancel_preview()
 		return
-	else:
+	elif not event.is_action_pressed(&"bldg_reset"):
 		return
-	home = SceneRouter.preview_adjust(dyaw, dfloor)
+	home = SceneRouter.preview_undo() if event.is_action_pressed(&"bldg_reset") else SceneRouter.preview_adjust(dyaw, dfloor)
 	var room: Node = $Room
 	var world: Node3D = room.get_node_or_null("World")
 	if world != null:

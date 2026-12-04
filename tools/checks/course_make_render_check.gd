@@ -55,8 +55,9 @@ func _run() -> void:
 	await _save("course_make_1.png")
 	maker.set_kind(maker.KIND_BALLOON)
 	await _save("course_make_2.png")
-	# 選択・編集: 2 番のリングを狙って選ぶ(黄 = 狙い、赤 = 選択、矢印 = くぐる向き)
-	maker.set_kind(maker.KIND_EDIT)
+	# 選ぶ: 2 番のリングを狙って選ぶ(黄 = 狙い、赤 = 選択、矢印 = くぐる向き)
+	maker.set_kind(maker.KIND_RING)
+	maker.set_edit(true)
 	var target: Vector3 = maker._refs[1]["pos"]
 	cam.global_transform = Transform3D(Basis.looking_at((target - pos).normalized(), up), pos)
 	maker._update_hit()

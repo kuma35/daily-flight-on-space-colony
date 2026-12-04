@@ -33,12 +33,12 @@ func _physics_process(_delta: float) -> bool:
 			_report("  %4.1f 秒" % ((_frames - 150) / 60.0))
 		901:
 			_press(KEY_UP, false)
-			print("\n  Ctrl で降下して着陸させる")
-			_press(KEY_CTRL, true)
+			print("\n  Z で降下して着陸させる")
+			_press(KEY_Z, true)
 		1500, 2100:
 			_report("  降下 %4.1f 秒" % ((_frames - 901) / 60.0))
 		2101:
-			_press(KEY_CTRL, false)
+			_press(KEY_Z, false)
 			_report("[3] 着陸後")
 			quit()
 	return false

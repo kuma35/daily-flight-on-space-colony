@@ -16,6 +16,9 @@ enum Mode { GROUND, DRONE }
 const GROUND_SPEED := 30.0
 ## 走行時の後退速度(m/s)。
 const GROUND_BACK_SPEED := 12.0
+## 前後のキーを押し続けたときの上限(m/s。`InputActions.forward_hold_gain` で、通常の値からここまで上がる。user 指示 2026-12-03)。
+const GROUND_SPEED_HOLD := 60.0
+const GROUND_BACK_SPEED_HOLD := 24.0
 ## 走行時の加速・減速(m/s^2)。
 const GROUND_ACCEL := 14.0
 ## 走行時の旋回の速さ(度/秒)。
@@ -23,10 +26,10 @@ const GROUND_TURN_DEG := 70.0
 
 ## 飛行時の推力(m/s^2)。抗力とのつり合いで最高速度が決まる。
 const DRONE_THRUST := 20.0
-## ブースト時の推力(m/s^2)。
+## 前後のキーを押し続けたときの推力(m/s^2。`InputActions.forward_hold_gain` で、通常の推力からここまで上がる。前は Shift のブースト)。
 const DRONE_BOOST_THRUST := 37.5
 ## 飛行時の抗力係数(1/s)。最高速度 = 推力 / 抗力係数。
-## JP: 20/0.25 = 80 m/s、ブーストで 37.5/0.25 = 150 m/s になる。
+## JP: 20/0.25 = 80 m/s、押し続けると 37.5/0.25 = 150 m/s になる。
 const DRONE_DRAG := 0.25
 ## 上昇・下降の加速度(m/s^2)。
 const DRONE_LIFT_ACCEL := 12.0
@@ -247,10 +250,11 @@ func _process_ground(delta: float, up: Vector3) -> void:
 
 	# JP: 車輪なので横滑りはしない。速度は常に正面方向へ揃える。
 	var target := 0.0
+	var gain := InputActions.forward_hold_gain()                 # 押し続けると加速
 	if input > 0.0:
-		target = GROUND_SPEED * input                  # JP: ジョイスティックは倒した量に比例(キーは ±1)
+		target = lerpf(GROUND_SPEED, GROUND_SPEED_HOLD, gain) * input                  # JP: ジョイスティックは倒した量に比例(キーは ±1)
 	elif input < 0.0:
-		target = GROUND_BACK_SPEED * input
+		target = lerpf(GROUND_BACK_SPEED, GROUND_BACK_SPEED_HOLD, gain) * input
 	along = move_toward(along, target, GROUND_ACCEL * delta)
 
 	velocity = forward * along + up * vertical
@@ -272,7 +276,7 @@ func _process_drone(delta: float, up: Vector3) -> void:
 	)
 	velocity += residual * delta
 
-	var thrust := DRONE_BOOST_THRUST if InputActions.boost_pressed() else DRONE_THRUST
+	var thrust := lerpf(DRONE_THRUST, DRONE_BOOST_THRUST, InputActions.forward_hold_gain())     # 押し続けると加速
 	var input := _forward_input()
 	if input != 0.0:
 		velocity += -global_transform.basis.z * input * thrust * delta

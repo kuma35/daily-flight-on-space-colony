@@ -9,11 +9,6 @@ extends Node3D
 
 const Flight = preload("res://scripts/f16_flight.gd")
 const FCS = preload("res://scripts/f16_fcs.gd")
-const Race = preload("res://scripts/air_race.gd")
-const Weapons = preload("res://scripts/f16_weapons.gd")
-const Missile = preload("res://scripts/f16_missile.gd")
-const Radar = preload("res://scripts/f16_radar.gd")
-const Enemy = preload("res://scripts/enemy_f16.gd")
 const Visual = preload("res://scripts/aircraft_visual.gd")
 const AircraftSpec = preload("res://scripts/aircraft_spec.gd")
 const AirportScript = preload("res://scripts/airport.gd")
@@ -146,44 +141,18 @@ const SPAWN_LOOKAHEAD_STEP := 50.0
 ## 端の壁の手前この距離(m)以内で、壁のほうを向くなら、向きを反対にする(150 m/s で約 20 秒ぶん)。
 const SPAWN_END_MARGIN := 3000.0
 const FEET := 0.3048
-## エアレースのリングの色(次に通るリングは明るく、そのほかは暗く)と、輪の太さ(m)。
-const RING_COLOR_NEXT := Color(1.0, 0.85, 0.1)
-const RING_COLOR_OTHER := Color(0.2, 0.8, 1.0)
+## 進入パスのリングの輪の太さ(m。エアレースのリングと同じ。`game_range.gd`)。
 const RING_TUBE := 1.5
 ## 進入パスのリング(練習用。メニューで出す)の色: 選んでいる進入(明るい)・ほかの進入(薄い)。
 const APPROACH_RING_COLOR_SEL := Color(0.3, 1.0, 0.4, 0.9)
 const APPROACH_RING_COLOR_OTHER := Color(0.3, 1.0, 0.4, 0.25)
-## 射撃練習のバルーン: 数、出発点からの最初の距離(m)と間隔(m)、半径(m)、耐久(弾の数。ガン 1 発 = 1)。
-const BALLOON_COUNT := 12
-const BALLOON_FIRST := 700.0
-const BALLOON_SPACING := 350.0
-const BALLOON_BURST := 0.75          # バルーン撃破の爆発の大きさ(バルーンの半径 × explosion_scale × これ。敵機の爆発より小さい)
-const BALLOON_RADIUS := 12.0          # 2026-11-06 に 6 m から 2 倍(ユーザー指示)
-const BALLOON_HEALTH := 20.0
-## バルーンを置く、地面(地形)からの最低の高さ(m)。
-const BALLOON_CLEARANCE := 40.0
 ## 被弾の演出: 赤いフラッシュの濃さと消える速さ(1/s)、暗転の秒数。
 const FLASH_ALPHA := 0.45
 const FLASH_FADE := 1.5
 const BLACKOUT_TIME := 0.4
-## 曳光弾の描画: 色、尾の長さ(弾の速度 × この秒数 = 約 35 m)。
-const TRACER_COLOR := Color(1.0, 0.85, 0.35)
-const TRACER_TAIL := 0.03
 ## ガンの砲口の位置(機体の座標。機体の中心から。x = 右、y = 上、z = 後ろ。m)。F-16 の M61A1 は、左側の主翼の付け根の前(機首から約 5 m)。
 ## 三人称視点のときだけ、曳光弾がここから出る(一人称では、カメラ = 機体の中心から)。外観モデルの大きさ(全長 15.06 m)に対する近似で、モデルごとには合わせない。
 const GUN_MUZZLE_BODY := Vector3(-0.7, 0.0, -2.5)
-## ミサイルの描画: 軌跡(煙)の色。
-const MISSILE_TRAIL_COLOR := Color(0.92, 0.92, 0.92)
-## ミサイルの絵(見た目だけ。当たり判定は変えない): 実物の寸法(m)。倍率は GameSettings の missile_scale(既定 8)。
-const MISSILE_BODY := Vector3(0.25, 0.25, 3.0)
-## 煙は、発射した位置からこの距離(m)より先の分だけ描く(自機の目の前を覆わず、軌跡を目で追いやすいように)。
-const SMOKE_START_DIST := 200.0
-## 爆発(敵機の撃墜)の基準の半径(m)。倍率は GameSettings の explosion_scale。
-const EXPLOSION_RADIUS := 30.0
-## 煙の幅(m)の、先頭と末尾の値(に、GameSettings の smoke_scale を掛ける)。末尾は薄く消える。
-const SMOKE_WIDTH_HEAD := 0.5
-const SMOKE_WIDTH_TAIL := 1.6
-## 敵機の当たり判定の半径(m。機体の全長の約半分)。被弾のフラッシュの強さ(1 回のダメージに比例。小さい連続の被弾でも赤くなる)。
 ## 追尾視点(三人称)のカメラの位置(機体の後方・上。m)。見回し(E X S D)は、機体のまわりを回る。
 const CHASE_BACK := 26.0
 const CHASE_UP := 5.0
@@ -204,12 +173,32 @@ const ZOOM_STEP := 0.9
 const ZOOM_MARGIN := 1.15
 const ZOOM_FOLLOW := 0.15
 const ZOOM_DEFAULT_RADIUS := 8.5
-const ENEMY_RADIUS := 8.0
+## 被弾のフラッシュの強さ(1 回のダメージに比例。小さい連続の被弾でも赤くなる)。
 const ENEMY_FLASH_MIN := 0.15
-## 敵機の物理は、このステップ数に 1 回(dt はその倍)進める。敵機 1 機が 1 ステップで約 1.5 ms かかり(計測)、60 Hz で 3 機を回すと重いため。
-## 30 Hz(2)にした(20 Hz でも結果は変わらなかったが、動きのなめらかさと、F16Flight.step の「1/60 s 以下」の約束に近づけるため)。
-## 機ごとに回す番をずらして、負荷を均す。外観は、描画のたびに、位置・姿勢を外挿する(_update_enemy_visuals)。
-const ENEMY_STEP_EVERY := 2
+## 遊び場(ゲームモードの標的・ゲームの GUN・MSL。`game_range.gd`。2026-12-03 に切り出した)。
+## 下の weapons・missile・race などは、遊び場のものを指す(検査と、ほかのスクリプトが読むため)。
+const GameRange = preload("res://scripts/game_range.gd")
+var game_range: GameRange
+var weapons:
+	get: return game_range.weapons
+var missile:
+	get: return game_range.missile
+var race:
+	get: return game_range.race
+var _race_nodes:
+	get: return game_range._race_nodes
+var _balloon_nodes:
+	get: return game_range._balloon_nodes
+var _enemies:
+	get: return game_range._enemies
+var _tracers:
+	get: return game_range._tracers
+var _missile_trail:
+	get: return game_range._missile_trail
+var _missile_body:
+	get: return game_range._missile_body
+var enemy_model_loaded:
+	get: return game_range.enemy_model_loaded
 
 @onready var camera: Camera3D = $Camera
 @onready var hud = $HudLayer/HudF16
@@ -234,9 +223,6 @@ var chase_zoom := 1.0                # 追尾視点のカメラ距離の倍率(1
 var _zoom_target := 1.0
 var _look_keys := false               # キー・HAT で見回している最中か(`_update_look` が更新)
 var _crash_time := 0.0
-var race                              # AirRace(エアレースのモードのとき)。通常飛行では null
-var _race_nodes: Array[MeshInstance3D] = []
-var _rings_root: Node3D
 var _applied_mode := 0
 var _applied_start := 0               # 適用した「出発」(UiState.start_mode)。変わったら、最初からやり直す
 ## ILS 風の進入(空港 段階 3。HUD の中の模擬)。全空港の進入の一覧(`TerrainSet.ils_approaches`)・選んでいる進入の番号(-1 = なし)・手動で選んだか(I キー。false = 自動)。
@@ -258,17 +244,8 @@ var _al_lever0 := 0.0
 var _al_msg := ""
 var _al_msg_time := 0.0
 var _al_parked := false               # 自動着陸が完了して停止したあと、操縦入力があるまで、全ブレーキ・スロットル 0 で保つ
-var weapons                           # F16Weapons(ガンと標的)
 var damage := 0.0                     # 被弾のダメージ(%)。挙動は変えない。100 % 以上で暗転して初期位置へ戻る
-var _balloon_nodes: Array[MeshInstance3D] = []
-var _balloons_root: Node3D
 var _flash: ColorRect
-var _tracers: MeshInstance3D
-var missile                           # F16Missile(シーカー・発射・飛行)
-var _missile_held := false            # 発射のボタンを押し続けているか(押した瞬間だけ発射する)
-var _missile_trail: MeshInstance3D
-var _smoke_texture: ImageTexture
-var _missile_body: MeshInstance3D
 var third_person := false             # 追尾視点(三人称)か。保存しない(起動のたびに一人称)
 var _own_visual: Node3D               # 自機の外観(追尾視点のときだけ見える)
 var _own_rig                          # AircraftRig(舵面を動かす。モデルに rig.json が無ければ null)
@@ -289,14 +266,6 @@ var _own_gear: Array = []             # 脚を出したときだけ見えるノ�
 var aircraft_type := "f16"
 var _own_visual_name := "\u0001"      # いま作ってある外観のフォルダ名(UiState.aircraft_visual と比べて、変わったら作り直す。最初は必ず作る)
 var enemy_model_path := Visual.DEFAULT_MODEL      # 敵機の外観のファイル(無ければ自作のジェット機)。差し替えるときは、ここか user://models/enemy.glb(AircraftVisual)
-var _enemies: Array = []                           # EnemyF16(対戦モードのとき)
-var _enemies_root: Node3D
-var _enemy_tick := 0
-var _enemy_template: Node3D                        # 読み込んだ外観(複製して使う)
-var enemy_model_loaded := false                    # ファイルのモデルを読めたか(false = 自作のジェット機)
-var _aim_body := Vector3.ZERO         # 着弾予想点を調べたときの、機体の座標での向き(x = 右、y = 上、z = 後ろ)
-var _aim_serial_seen := -1
-var _balloon_sel_shown := -2         # 色を付けた(選択中の)バルーンの番号。変わったら塗り直す
 var _black: ColorRect
 var _blackout := 0                    # 0 なし、1 暗くしている、2 明るく戻している
 # キー操作のランプ(押している間だけ目標へ動き、離すと中立へ戻る)。ジョイスティックの値と足し合わせて、操縦桿・ペダルにする
@@ -318,9 +287,6 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
-	if _enemy_template != null:
-		_enemy_template.free()
-		_enemy_template = null
 	GravityState.set_source(GravityState.Source.FIXED)
 
 
@@ -332,7 +298,16 @@ func _ready() -> void:
 	_applied_start = UiState.start_mode
 	UiState.changed.connect(_on_ui_changed)
 	_build_overlay()
-	_build_tracers()
+	game_range = GameRange.new()
+	game_range.name = "GameRange"
+	game_range.hud = hud
+	game_range.camera = camera
+	game_range.terrain = shell.terrain if shell != null else null
+	game_range.colliders = props.colliders
+	game_range.enemy_model_path = enemy_model_path
+	game_range.enemy_fcs_provider = _enemy_fcs_for_range
+	game_range.on_player_hit = take_damage
+	add_child(game_range)
 	reset_to_start()
 	lighting.follow(camera)
 
@@ -441,6 +416,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		flight.alt_flaps = not flight.alt_flaps            # フラップの手動の切り替え(実機の ALT FLAPS)
 	elif event.is_action_pressed(&"target_next"):
 		weapons.select_next(flight.pos)
+	elif event.is_action_pressed(&"msl_select"):
+		game_range.toggle_msl_kind()
 	elif event.is_action_pressed(&"debug_hit_gun") and OS.is_debug_build():
 		take_damage(_visual_scale("enemy_gun_damage"))
 	elif event.is_action_pressed(&"debug_hit_missile") and OS.is_debug_build():
@@ -715,8 +692,9 @@ func reset_to_start() -> void:
 	_autoland = null
 	_al_parked = false
 	_al_msg_time = 0.0
-	_setup_race()
+	game_range.setup_race(_start_sector())
 	aircraft_type = SceneRouter.aircraft_type
+	game_range.set_weapons_load(UiState.weapons_load_of(aircraft_type))     # ゲームの MSL・GUN の満載の数(機体ごと。F2)
 	var type_spec := AircraftSpec.load_spec(aircraft_type)
 	flight = Flight.new(ColonyPhysics, type_spec)
 	hud.aoa_band_low = float(type_spec.get("aoa_band_low", 11.0))        # AOA 指示器の進入の帯(機種ごと。既定は F-16)
@@ -732,12 +710,7 @@ func reset_to_start() -> void:
 	_blackout = 0                         # 途中の暗転・フラッシュは解く(暗転の終わりの reset は、直後に _blackout = 2 へ進める)
 	_black.color.a = 0.0
 	_flash.color.a = 0.0
-	if weapons == null:
-		weapons = Weapons.new()
-	if missile == null:
-		missile = Missile.new()
-	_missile_held = false
-	_setup_range(_range_start(start))
+	game_range.setup_range(_range_start(start))
 	var pos: Vector3 = ColonyPhysics.surface_position(start["angle"], start["axial"], start["altitude"])
 	var up: Vector3 = ColonyPhysics.up_at(pos)
 	_autoland = null
@@ -823,17 +796,15 @@ func _physics_process(delta: float) -> void:
 	if TimeState.hold:
 		# JP: P でその場に静止: 機体は動かさない(速度・重力・操作を無視。速度は保持)。弾・ミサイルは進める。
 		# 敵機は止める(動けない自機が撃たれて、静止のまま被弾・再スタートしないように。止めておくと、狙う練習にもなる)
-		weapons.advance_bullets(delta, ColonyPhysics)
-		if missile.step(delta, weapons.targets, ColonyPhysics, flight.terrain, flight.colliders) > 0:
-			_refresh_balloons()
+		game_range.advance_bullets(delta)
+		game_range.step_missile(delta)
 		return
 	if flight.crashed:
 		_crash_time += delta
-		missile.drop_seeker()
+		game_range.drop_seeker()
 		if _autoland != null:
 			_cancel_autoland("AUTOLAND 終了(墜落)")
-		if missile.step(delta, weapons.targets, ColonyPhysics, flight.terrain, flight.colliders) > 0:     # 飛んでいるミサイルは、墜落中も進める(空中で止めない)
-			_refresh_balloons()
+		game_range.step_missile(delta)     # 飛んでいるミサイルは、墜落中も進める(空中で止めない)
 		if _crash_time >= RESTART_DELAY:
 			reset_to_start()
 		return
@@ -863,27 +834,16 @@ func _physics_process(delta: float) -> void:
 	var p_before: Vector3 = flight.pos
 	flight.step(delta)
 	_update_resupply()
-	if race != null and not flight.crashed:
-		if race.update(p_before, flight.pos) > 0:
-			_refresh_rings()
 	if not flight.crashed:
+		game_range.race_update(p_before, flight.pos)
 		var nose: Vector3 = flight.to_world(Vector3.RIGHT, flight.basis)
-		weapons.muzzle_world = flight.basis * GUN_MUZZLE_BODY if third_person else Vector3.ZERO      # 三人称のとき、曳光弾は砲口から(描画だけ)
-		var broke: int = weapons.step(delta, InputActions.pressed(&"fire_gun"), flight.pos, flight.vel, nose, ColonyPhysics, flight.terrain, flight.colliders)
-		if broke > 0:
-			_refresh_balloons()
-		# ミサイル: シーカーの捕捉と、発射(押した瞬間だけ。ロックしているときだけ撃てる)
-		missile.update_seeker(delta, flight.pos, nose, weapons.targets, weapons.selected)
-		var want_missile: bool = InputActions.pressed(&"fire_missile")
-		if want_missile and not _missile_held:
-			missile.fire(flight.pos, flight.vel, nose)
-		_missile_held = want_missile
+		game_range.step_fire(delta, flight.pos, flight.vel, nose, InputActions.pressed(&"fire_gun"), InputActions.pressed(&"fire_missile"),
+			flight.basis * GUN_MUZZLE_BODY if third_person else Vector3.ZERO)      # 三人称のとき、曳光弾は砲口から(描画だけ)
 	else:
-		missile.drop_seeker()
-	weapons.advance_bullets(delta, ColonyPhysics)
-	if missile.step(delta, weapons.targets, ColonyPhysics, flight.terrain, flight.colliders) > 0:
-		_refresh_balloons()
-	_step_enemies(delta)
+		game_range.drop_seeker()
+	game_range.advance_bullets(delta)
+	game_range.step_missile(delta)
+	game_range.step_enemies(delta, flight.pos, not flight.crashed)
 	if flight.crashed and flight.crash_reason == "ground":
 		_rest_on_ground()
 
@@ -904,7 +864,7 @@ func _auto_wheel_brake() -> float:
 func _update_resupply() -> void:
 	if flight.crashed or not flight.wow or flight.vel.length() >= RESUPPLY_SPEED:
 		return
-	if weapons.ammo >= weapons.AMMO_MAX and missile.count >= missile.COUNT_MAX:
+	if weapons.ammo >= weapons.ammo_max and missile.is_full():
 		return
 	if str(flight.Gear.surface_at(flight, flight.pos)["kind"]) == "ground":
 		return                                           # 空港の敷地の外
@@ -942,13 +902,11 @@ func _update_throttle(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_al_msg_time = maxf(_al_msg_time - delta, 0.0)
-	_update_enemy_visuals()
 	_update_look(delta)
 	_update_zoom(delta)
 	_update_view()
 	_update_overlay(delta)
-	_update_tracers()
-	_update_missile_visual()
+	game_range.update_visuals(not flight.crashed)
 
 
 ## 見回し。HAT(十字キーのボタン)とキー(E X S D)の入力を、視線の目標の角度にして、LOOK_RATE の速さで近づける。離すと正面に戻る。
@@ -1380,23 +1338,16 @@ func _update_view() -> void:
 	if flight.crashed:
 		hud.ils_on = false
 		hud.aoa_on = false
-	hud.race_text = "RING %d/%d" % [race.passed, race.total()] if race != null else ""
-	var lines := PackedStringArray(["GUN %d MSL %d DMG %d%%" % [weapons.ammo, missile.count, mini(floori(damage), 100)]])
-	if UiState.game_mode == UiState.GameMode.VERSUS:
-		lines.append("ENEMY %d/%d" % [weapons.targets.size() - weapons.alive_count(), weapons.targets.size()])    # 撃墜数/全数(BALLOON と同じ)
-	elif not weapons.targets.is_empty():
-		lines.append("BALLOON %d/%d" % [weapons.targets.size() - weapons.alive_count(), weapons.targets.size()])
-	if missile.flying:
-		lines.append("MSL FLY" if missile.guided else "MSL LOST")
-	elif missile.result != "":
-		lines.append("MSL " + missile.result)
+	hud.race_text = game_range.race_text()
+	var lines: PackedStringArray = game_range.hud_lines(game_range.weapons_text() + " DMG %d%%" % mini(floori(damage), 100))
 	if _al_msg_time > 0.0:
 		lines.append(_al_msg)
 	_update_touchdown_text()
 	if _td_time > 0.0:
 		lines.append(_td_text)
 	hud.extra_lines = lines
-	_update_sight_hud()
+	# 着弾予想点・標的の枠・シーカー・レーダー: HUD は機軸に固定。見回しの角度を足して、景色の中の標的に重ねる
+	game_range.update_hud(flight.pos, flight.vel, flight.to_world(Vector3.RIGHT, flight.basis), flight.basis, look_yaw, look_pitch, not flight.crashed)
 
 
 ## 失速速度 (m/s) の概算。表示用で、精度より計算の軽さを優先する(式 1 つ)。
@@ -1461,6 +1412,7 @@ func _throttle_for_thrust(thrust: float) -> float:
 func _on_ui_changed() -> void:
 	_refresh_own_visual()
 	_apply_practice_options()
+	game_range.apply_weapons_load(UiState.weapons_load_of(aircraft_type))
 	if UiState.game_mode != _applied_mode or UiState.start_mode != _applied_start:
 		_applied_mode = UiState.game_mode
 		_applied_start = UiState.start_mode
@@ -1540,43 +1492,6 @@ func _refresh_approach_colors() -> void:
 		(_approach_mats[i] as StandardMaterial3D).albedo_color = APPROACH_RING_COLOR_SEL if i == _ils_sel else APPROACH_RING_COLOR_OTHER
 
 
-## モードに合わせて、リングを作り直す(通常飛行なら消す)。reset_to_start の先頭で呼ぶ。
-func _setup_race() -> void:
-	for n in _race_nodes:
-		n.queue_free()
-	_race_nodes.clear()
-	race = null
-	if UiState.game_mode != UiState.GameMode.AIR_RACE:
-		return
-	race = Race.new()
-	race.load_default(ColonyPhysics, shell.terrain if shell != null else null, _start_sector())
-	if _rings_root == null:
-		_rings_root = Node3D.new()
-		_rings_root.name = "Rings"
-		add_child(_rings_root)
-	for ring in race.rings:
-		var mi := MeshInstance3D.new()
-		var torus := TorusMesh.new()
-		torus.inner_radius = race.radius                       # 輪の内側の穴 = 通過と判定する半径(輪に触れて見えるのに通過、を避ける)
-		torus.outer_radius = race.radius + 2.0 * RING_TUBE
-		torus.rings = 24
-		torus.ring_segments = 8
-		mi.mesh = torus
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mi.material_override = mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var y: Vector3 = ring["normal"]
-		var x := y.cross(Vector3.UP)
-		if x.length() < 0.01:
-			x = y.cross(Vector3.RIGHT)
-		x = x.normalized()
-		mi.transform = Transform3D(Basis(x, y, x.cross(y)), ring["pos"])
-		_rings_root.add_child(mi)
-		_race_nodes.append(mi)
-	_refresh_rings()
-
-
 ## 出発の希望のセクタ(屋外から乗った位置のセクタ。無ければ -1)。コースが複数あるとき、その都市のコースから出る。
 func _start_sector() -> int:
 	var o: Dictionary = SceneRouter.f16_start
@@ -1585,111 +1500,30 @@ func _start_sector() -> int:
 	return int(floor(wrapf(float(o["angle_deg"]) + 30.0, 0.0, 360.0) / 60.0)) % 6
 
 
-## 通過したリングを消し、次に通るリングを明るくする。
-func _refresh_rings() -> void:
-	var nxt: Array = race.next_indices()
-	for i in _race_nodes.size():
-		var alive: bool = race.rings[i]["alive"]
-		_race_nodes[i].visible = alive
-		var mat := _race_nodes[i].material_override as StandardMaterial3D
-		mat.albedo_color = RING_COLOR_NEXT if i in nxt else RING_COLOR_OTHER
-
-
 # --- ガン・標的・被弾 -------------------------------------------------------
 
-## 射撃練習のバルーンを作り直す(射撃練習でなければ消す)。出発点の前方に、少しずつずらして並べる。
-func _setup_range(start: Dictionary) -> void:
-	for n in _balloon_nodes:
-		n.queue_free()
-	_balloon_nodes.clear()
-	for e in _enemies:
-		if e.visual != null:
-			e.visual.queue_free()
-	_enemies.clear()
-	weapons.targets.clear()
-	weapons.reset()
-	missile.reset()                       # 標的を作り直すので、飛んでいるミサイルと捕捉も消す
-	if UiState.game_mode == UiState.GameMode.VERSUS:
-		_spawn_enemies()
-		return
-	if UiState.game_mode != UiState.GameMode.GUNNERY:
-		return
-	if _balloons_root == null:
-		_balloons_root = Node3D.new()
-		_balloons_root.name = "Balloons"
-		add_child(_balloons_root)
-	var spots: Array[Vector3] = _course_balloon_spots()
-	if spots.is_empty():
-		spots = _default_balloon_spots(start)
-	for pos in spots:
-		weapons.add_target(pos, BALLOON_RADIUS, BALLOON_HEALTH)
-		var mi := MeshInstance3D.new()
-		var sphere := SphereMesh.new()
-		sphere.radius = BALLOON_RADIUS
-		sphere.height = BALLOON_RADIUS * 2.0
-		sphere.radial_segments = 16
-		sphere.rings = 8
-		mi.mesh = sphere
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.albedo_color = RING_COLOR_OTHER           # エアレースのリングと同じ色
-		mi.material_override = mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.position = pos
-		_balloons_root.add_child(mi)
-		_balloon_nodes.append(mi)
+## 敵機(F-16)の FCS(遊び場が、対戦の敵機を作るときに呼ぶ)。自機が F-16 なら自機の FCS を共有し、ほかの機種なら F-16 用を別に作る
+## (自機の FCS は、その機種の空力・上限で作った迎角の表なので、共有しない)。
+func _enemy_fcs_for_range():
+	if aircraft_type == AircraftSpec.DEFAULT_NAME:
+		return fcs
+	if _enemy_fcs == null:
+		_enemy_fcs = FCS.new()
+		_enemy_fcs.prepare(Flight.new(ColonyPhysics))
+	return _enemy_fcs
 
 
-## 都市ごとの設定(course.json)のバルーンの位置(全都市ぶん)。無ければ空。高さは、地面の高さ + agl。
-func _course_balloon_spots() -> Array[Vector3]:
-	var out: Array[Vector3] = []
-	if shell == null or shell.terrain == null:
-		return out
-	for c in shell.terrain.courses():
-		for b in c["balloons"]:
-			var alt: float = clampf(shell.terrain.surface_altitude(float(b["angle"]), float(b["axial"])) + float(b["agl"]), BALLOON_CLEARANCE, ColonyPhysics.RADIUS - 100.0)
-			out.append(ColonyPhysics.surface_position(float(b["angle"]), float(b["axial"]), alt))
-	return out
-
-
-## 設定が無いときの既定の配置: 出発点の前方に、少しずつずらして並べる。
-func _default_balloon_spots(start: Dictionary) -> Array[Vector3]:
-	var out: Array[Vector3] = []
-	var heading: float = float(start["heading"])
-	for k in BALLOON_COUNT:
-		var d := BALLOON_FIRST + BALLOON_SPACING * float(k)
-		var axial := float(start["axial"]) + heading * d
-		if absf(axial) > 14500.0:
-			break                                                   # 端の壁の手前まで(重ならないよう、はみ出す分は置かない)
-		var da := 1.2 * sin(float(k) * 1.7)                         # 角度のずれ(度。1° ≒ 52 m)
-		var dz := 30.0 * sin(float(k) * 2.3 + 1.0)                  # 高度のずれ(m)
-		var angle := float(start["angle"]) + da
-		var alt := float(start["altitude"]) + dz
-		if shell != null and shell.terrain != null:
-			alt = maxf(alt, shell.terrain.surface_altitude(angle, axial) + BALLOON_CLEARANCE)     # 山の中に置かない
-		alt = maxf(alt, BALLOON_CLEARANCE)
-		out.append(ColonyPhysics.surface_position(angle, axial, alt))
-	return out
-
-
+## 検査が呼ぶ(遊び場へ委ねる)。
 func _refresh_balloons() -> void:
-	for i in _balloon_nodes.size():
-		var alive: bool = weapons.targets[i]["alive"]
-		if _balloon_nodes[i].visible and not alive:
-			_spawn_explosion(_balloon_nodes[i].global_position, _visual_scale("explosion_scale") * BALLOON_RADIUS * BALLOON_BURST)     # 撃破した瞬間(見えていたものが消える)だけ
-		_balloon_nodes[i].visible = alive
-	_balloon_sel_shown = -2
-	_color_balloons()
+	game_range.refresh_balloons()
 
 
-## 選んでいるバルーンを、「次に通るリング」と同じ黄色にする(ほかはリングの色)。選択が変わったときだけ塗り直す。
-func _color_balloons() -> void:
-	if weapons.selected == _balloon_sel_shown:
-		return
-	_balloon_sel_shown = weapons.selected
-	for i in _balloon_nodes.size():
-		var mat := _balloon_nodes[i].material_override as StandardMaterial3D
-		mat.albedo_color = RING_COLOR_NEXT if i == weapons.selected else RING_COLOR_OTHER
+func _update_enemy_visuals() -> void:
+	game_range.update_enemy_visuals()
+
+
+func _update_missile_visual() -> void:
+	game_range.update_missile_visual()
 
 
 ## 被弾。ダメージを足し、赤くフラッシュする。100 % 以上で暗転 → 初期位置へ戻す(挙動は変えない)。
@@ -1716,164 +1550,10 @@ func _build_overlay() -> void:
 		layer.add_child(r)
 
 
-func _build_tracers() -> void:
-	_tracers = _make_line_node(TRACER_COLOR)
-	_missile_trail = _make_line_node(MISSILE_TRAIL_COLOR)
-	(_missile_trail.material_override as StandardMaterial3D).vertex_color_use_as_albedo = true
-	(_missile_trail.material_override as StandardMaterial3D).transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	(_missile_trail.material_override as StandardMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED
-	(_missile_trail.material_override as StandardMaterial3D).albedo_texture = _make_smoke_texture()
-	_missile_body = _make_box_node(MISSILE_BODY, Color(0.95, 0.95, 0.95))
-
-
-## 煙の帯に貼る、まだらな半透明のテクスチャ(小さい。ノイズ × 帯の縁へ薄れる)。処理は起動時に 1 回だけ。
-func _make_smoke_texture() -> ImageTexture:
-	var noise := FastNoiseLite.new()
-	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	noise.frequency = 0.07
-	noise.seed = 7
-	var w := 32
-	var h := 64
-	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
-	for y in h:
-		for x in w:
-			var u := (float(x) + 0.5) / float(w) * 2.0 - 1.0          # 帯の幅方向 -1〜1
-			var edge := clampf(1.0 - absf(u), 0.0, 1.0)
-			var n := noise.get_noise_2d(float(x), float(y)) * 0.5 + 0.5
-			var a := clampf((n * 2.2 - 0.3) * sqrt(edge) * 1.5, 0.0, 1.0)
-			img.set_pixel(x, y, Color(1.0, 1.0, 1.0, a))
-	return ImageTexture.create_from_image(img)
-
-
-## 見た目だけの箱(陰影なし・影なし)。毎フレーム、位置・向き・大きさを置き直す。
-func _make_box_node(box_size: Vector3, color: Color) -> MeshInstance3D:
-	var node := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = box_size
-	node.mesh = box
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = color
-	node.material_override = mat
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.top_level = true
-	node.visible = false
-	add_child(node)
-	return node
-
-
 ## 設定値(GameSettings。無ければ既定)。見た目の倍率と、敵機のダメージに使う。
 func _visual_scale(key: String) -> float:
 	var gs := get_node_or_null("/root/GameSettings")
 	return float(gs.get_value(key)) if gs != null else float(GameSettings.ITEMS[key]["default"])
-
-
-## 線を毎フレーム描き直すためのノード(ImmediateMesh。影なし・陰影なし)。
-func _make_line_node(color: Color) -> MeshInstance3D:
-	var node := MeshInstance3D.new()
-	node.mesh = ImmediateMesh.new()
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.albedo_color = color
-	node.material_override = mat
-	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.top_level = true
-	node.extra_cull_margin = 16384.0              # 原点にある空のメッシュとして、視錐台の外に切られないように
-	add_child(node)
-	return node
-
-
-## 飛んでいるミサイルを描く(見た目だけ。2026-11-12 ユーザー: 小さくて見えない → 倍率つきの本体と、太い煙)。
-## 本体は箱(倍率 missile_scale。炎は描かない)、煙はカメラに向く半透明のまだら帯(幅が末尾へ太くなり、薄く消える。smoke_scale)。
-func _update_missile_visual() -> void:
-	var trail := _missile_trail.mesh as ImmediateMesh
-	trail.clear_surfaces()
-	_missile_body.visible = missile.flying
-	if not missile.flying:
-		return
-	var mvel: Vector3 = missile.vel
-	var mpos: Vector3 = missile.pos
-	var dir: Vector3 = mvel.normalized() if mvel.length() > 0.1 else Vector3.FORWARD
-	var up := Vector3.UP if absf(dir.dot(Vector3.UP)) < 0.95 else Vector3.RIGHT
-	var basis := Basis.looking_at(dir, up)
-	var k := _visual_scale("missile_scale")
-	_missile_body.global_transform = Transform3D(basis.scaled(Vector3.ONE * k), mpos)
-	var mtrail: PackedVector3Array = missile.trail
-	var n: int = mtrail.size()
-	if n < 1:
-		return
-	# 発射位置から SMOKE_START_DIST より先の点だけ使う(先頭 = ミサイル本体の位置まで)
-	var first := 0
-	while first < n and mtrail[first].distance_to(mtrail[0]) < SMOKE_START_DIST:
-		first += 1
-	var pts := PackedVector3Array()
-	for i in range(first, n):
-		pts.append(mtrail[i])
-	pts.append(mpos)
-	if first >= n or pts.size() < 2:
-		return
-	var w := _visual_scale("smoke_scale")
-	var cam := camera.global_position
-	trail.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
-	for i in pts.size():
-		var p: Vector3 = pts[i]
-		var q: Vector3 = pts[i + 1] if i + 1 < pts.size() else p + dir
-		var seg := (q - p).normalized() if (q - p).length() > 0.001 else dir
-		var side: Vector3 = seg.cross(cam - p)
-		side = side.normalized() if side.length() > 0.001 else basis.x
-		var f := float(i) / float(pts.size() - 1)     # 0 = 末尾(古い)、1 = 先頭
-		var half := lerpf(SMOKE_WIDTH_TAIL, SMOKE_WIDTH_HEAD, f) * w * 0.5
-		var col := Color(1.0, 1.0, 1.0, lerpf(0.0, 1.0, sqrt(f)))
-		var v := float(i) * 0.6
-		trail.surface_set_color(col)
-		trail.surface_set_uv(Vector2(0.0, v))
-		trail.surface_add_vertex(p + side * half)
-		trail.surface_set_color(col)
-		trail.surface_set_uv(Vector2(1.0, v))
-		trail.surface_add_vertex(p - side * half)
-	trail.surface_end()
-
-
-## 爆発(見た目だけ。敵機の撃墜・バルーンの撃破): 火の玉が膨らんで消え、煙の玉が少し遅れて大きく広がる。大きさ size(m)は、省略すると敵機用(explosion_scale。既定 2 倍)。
-func _spawn_explosion(at: Vector3, size := -1.0) -> void:
-	var k := size if size > 0.0 else _visual_scale("explosion_scale") * EXPLOSION_RADIUS
-	for spec in [[Color(1.0, 0.55, 0.15, 0.9), 1.0, 0.9], [Color(0.25, 0.25, 0.25, 0.6), 1.6, 2.2]]:
-		var node := MeshInstance3D.new()
-		var sphere := SphereMesh.new()
-		sphere.radius = 1.0
-		sphere.height = 2.0
-		sphere.radial_segments = 12
-		sphere.rings = 6
-		node.mesh = sphere
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.albedo_color = spec[0]
-		node.material_override = mat
-		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		node.top_level = true
-		add_child(node)
-		node.global_transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * k * 0.15), at)
-		var life: float = spec[2]
-		var tw := node.create_tween().set_parallel(true)
-		tw.tween_property(node, "scale", Vector3.ONE * k * float(spec[1]), life).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-		tw.tween_property(mat, "albedo_color:a", 0.0, life).set_ease(Tween.EASE_IN)
-		tw.chain().tween_callback(node.queue_free)
-
-
-## 飛んでいる曳光弾を、尾を引く短い線として描く(曳光弾以外は描かない)。
-func _update_tracers() -> void:
-	var im := _tracers.mesh as ImmediateMesh
-	im.clear_surfaces()
-	if weapons.bullet_pos.is_empty() or flight.crashed:
-		return
-	im.surface_begin(Mesh.PRIMITIVE_LINES)
-	for i in weapons.bullet_pos.size():
-		var p: Vector3 = weapons.bullet_pos[i]
-		# JP: 尾の長さは、飛んだ時間までに収める(撃った直後は、砲口から。機体の中を通らない)
-		im.surface_add_vertex(p - weapons.bullet_vel[i] * minf(TRACER_TAIL, weapons.bullet_age[i]))
-		im.surface_add_vertex(p)
-	im.surface_end()
 
 
 func _update_overlay(delta: float) -> void:
@@ -1894,172 +1574,4 @@ func _update_overlay(delta: float) -> void:
 			_blackout = 0
 
 
-## 着弾予想点(CCIP)と、選んでいる標的の TD ボックスを、HUD に渡す。どちらも機軸からの角度(FPM と同じ)に、見回しの角度を足す
-## (首を振ったとき、景色の中の標的・予想点に重なるように。FPM やピッチスケールは機軸に固定のまま)。
-## CCIP は、軌跡を調べ直したときの、機体の座標での向き(_aim_body)を、今の姿勢で描く(機首と一緒に動く)。
-func _update_sight_hud() -> void:
-	hud.ccip_on = false
-	hud.td_on = false
-	hud.marker_deg = PackedVector2Array()
-	hud.seeker_on = false
-	hud.seeker_state = 0
-	hud.radar_on = false
-	_color_balloons()
-	if flight.crashed:
-		return
-	var look := Vector2(look_yaw, -look_pitch)       # 視線が + 左・+ 上。機軸からの角度(+ 右・+ 上)での標的のずれは、視線の逆
-	_update_missile_hud(look)
-	if weapons.aim_serial != _aim_serial_seen:
-		_aim_serial_seen = weapons.aim_serial
-		_aim_body = flight.basis.inverse() * (weapons.aim_point - flight.pos)
-	if weapons.aim_valid and _aim_body.z < -1.0:
-		hud.ccip_on = true
-		hud.ccip_deg = Vector2(rad_to_deg(atan2(_aim_body.x, -_aim_body.z)), rad_to_deg(atan2(_aim_body.y, -_aim_body.z))) + look
-		hud.ccip_kind = weapons.aim_kind
-	if UiState.game_mode == UiState.GameMode.VERSUS:
-		var inv2: Basis = flight.basis.inverse()
-		var marks := PackedVector2Array()
-		for i in weapons.targets.size():
-			if i == weapons.selected or not weapons.targets[i]["alive"]:
-				continue
-			var m: Vector3 = inv2 * (weapons.targets[i]["pos"] - flight.pos)
-			if m.z < -1.0:
-				marks.append(Vector2(rad_to_deg(atan2(m.x, -m.z)), rad_to_deg(atan2(m.y, -m.z))) + look)
-			else:
-				var ms := Vector2(m.x, m.y)
-				marks.append((ms.normalized() if ms.length() > 0.001 else Vector2(0.0, -1.0)) * 89.0)
-		hud.marker_deg = marks
-	if weapons.selected >= 0 and weapons.selected < weapons.targets.size():
-		var to_target: Vector3 = weapons.targets[weapons.selected]["pos"] - flight.pos
-		var c: Vector3 = flight.basis.inverse() * to_target
-		var dist := to_target.length()
-		hud.td_on = true
-		hud.td_range_m = dist
-		hud.td_closure_ms = (flight.vel - weapons.targets[weapons.selected]["vel"]).dot(to_target / maxf(dist, 0.001))     # 接近速度(近づくとき正)。標的の速度を引く
-		if c.z < -1.0:
-			hud.td_deg = Vector2(rad_to_deg(atan2(c.x, -c.z)), rad_to_deg(atan2(c.y, -c.z))) + look
-		else:
-			var side := Vector2(c.x, c.y)
-			hud.td_deg = (side.normalized() if side.length() > 0.001 else Vector2(0.0, -1.0)) * 89.0       # 後ろ・真横: 枠の縁へ寄せる(真後ろは下)
-
-
-## ミサイルのシーカー(円と、追っている標的のひし形)と、レーダー画面を、HUD に渡す。標的があるモード(射撃練習・対戦)だけ出す。
-func _update_missile_hud(look: Vector2) -> void:
-	if weapons.targets.is_empty():
-		return
-	var nose: Vector3 = flight.to_world(Vector3.RIGHT, flight.basis)
-	hud.radar_on = true
-	hud.radar_range_m = Radar.SCOPE_RANGE
-	hud.radar_half_angle_deg = Radar.HALF_ANGLE
-	hud.radar_contacts = Radar.contacts(ColonyPhysics, flight.pos, nose, weapons.targets, weapons.selected, missile.seeker_target)
-	if missile.count <= 0:
-		return
-	hud.seeker_on = true
-	hud.seeker_center_deg = look                     # シーカーの円錐は機首の向き。首を振ったら、景色の中の機首の向きに重ねる
-	hud.seeker_radius_deg = Missile.SEEKER_HALF_ANGLE
-	hud.seeker_state = missile.seeker
-	hud.seeker_ready = missile.can_fire()
-	if missile.seeker_target >= 0 and missile.seeker_target < weapons.targets.size():
-		var c: Vector3 = flight.basis.inverse() * (weapons.targets[missile.seeker_target]["pos"] - flight.pos)
-		if c.z < -1.0:
-			hud.seeker_deg = Vector2(rad_to_deg(atan2(c.x, -c.z)), rad_to_deg(atan2(c.y, -c.z))) + look
-		else:
-			hud.seeker_state = 0
-
-
 # --- 敵機(対戦モード) ------------------------------------------------------
-
-## 陸のセクタごとに、敵機を 1 機置く(SPECS/weapons.md)。外観は AircraftVisual(既定は自作のジェット機)。
-func _spawn_enemies() -> void:
-	if _enemies_root == null:
-		_enemies_root = Node3D.new()
-		_enemies_root.name = "Enemies"
-		add_child(_enemies_root)
-	if _enemy_template == null:
-		var made: Dictionary = Visual.create(enemy_model_path)
-		_enemy_template = made["node"]
-		enemy_model_loaded = made["loaded"]
-	# JP: 敵機は F-16。自機が別の機種のときは、自機の FCS(その機種の空力・上限で作った迎角の表)を共有しない。F-16 用の FCS を別に作る
-	var enemy_fcs = fcs
-	if aircraft_type != AircraftSpec.DEFAULT_NAME:
-		if _enemy_fcs == null:
-			_enemy_fcs = FCS.new()
-			_enemy_fcs.prepare(Flight.new(ColonyPhysics))
-		enemy_fcs = _enemy_fcs
-	for sector in ColonyPhysics.LAND_SECTORS:
-		var angle := float(sector) * ColonyPhysics.SECTOR_DEGREES
-		var e = Enemy.new()
-		e.setup(ColonyPhysics, enemy_fcs, shell.terrain, props.colliders, angle, 0.0, _ground_max(angle))
-		var node := _enemy_template.duplicate() as Node3D
-		_enemies_root.add_child(node)
-		e.visual = node
-		node.transform = Transform3D(e.flight.basis, e.flight.pos)
-		_enemies.append(e)
-		weapons.add_target(e.flight.pos, ENEMY_RADIUS, Enemy.HEALTH)
-
-
-## オーバルの範囲の、地面の最高の高さ(床から。m)。巡回の高度は、これの上 2000 ft。地形が無ければ 0。
-func _ground_max(angle: float) -> float:
-	var terrain = shell.terrain
-	if terrain == null:
-		return 0.0
-	# 敵機は旋回でオーバルからはみ出す(軸方向に ±2500 m、角度に ±15° ほど)ので、広めに調べる
-	var top := 0.0
-	var a := -Enemy.OVAL_HALF_LENGTH - 2500.0
-	while a <= Enemy.OVAL_HALF_LENGTH + 2500.0:
-		for da in [-25.0, -12.0, 0.0, 12.0, 25.0]:
-			top = maxf(top, terrain.ground_at(ColonyPhysics.surface_position(angle + da, a, 0.0)))
-		a += 500.0
-	return top
-
-
-## 敵機を 1 物理ステップ進める。自機の弾で壊れた敵機は落とし、敵機の弾で自機がダメージを受ける。
-func _step_enemies(delta: float) -> void:
-	_enemy_tick += 1
-	# 対戦では、標的を選んでいなければ(最初、撃墜したあと)、一番近い敵機を自動で選ぶ(ボックスと目印で、敵機の場所が分かるように)
-	if UiState.game_mode == UiState.GameMode.VERSUS and weapons.selected < 0 and weapons.alive_count() > 0:
-		weapons.select_next(flight.pos)
-	for i in _enemies.size():
-		var e = _enemies[i]
-		var t: Dictionary = weapons.targets[i]
-		if e.alive and not t["alive"]:
-			e.destroy()                    # 自機の弾で、耐久が尽きた
-		if not e.alive:
-			t["alive"] = false
-			if e.visual != null:
-				if e.visual.visible:
-					_spawn_explosion(e.flight.pos)       # 撃墜・墜落した最初の 1 回
-				e.visual.visible = false
-			continue
-		if (_enemy_tick + i) % ENEMY_STEP_EVERY != 0:
-			continue                       # この機は、今回は回さない(次の回で、dt を倍にして進める)
-		var dmg: float = e.step(delta * float(ENEMY_STEP_EVERY), flight.pos)
-		if dmg > 0.0 and not flight.crashed:
-			take_damage(dmg / Weapons.GUN_DAMAGE * _visual_scale("enemy_gun_damage"))     # dmg / GUN_DAMAGE = このステップの命中数の期待値
-		e.last_step_frame = Engine.get_physics_frames()
-		var step_dt: float = delta * float(ENEMY_STEP_EVERY)
-		if t["vel"] != Vector3.ZERO:
-			t["acc"] = (e.flight.vel - t["vel"]) / step_dt          # 旋回する敵機の予測に使う加速度
-		t["pos"] = e.flight.pos
-		t["vel"] = e.flight.vel
-		if not e.alive:
-			t["alive"] = false             # 地面などに衝突して墜落
-
-
-## 敵機の外観を、描画のたびに、カメラと同じ時刻へ外挿する(物理は 30 Hz。そのままだと、近くで跳んで見える)。
-## カメラ(自機)は、直前と今の物理ステップの間を、Engine.get_physics_interpolation_fraction() で補って描く(1 ステップ弱遅れる)。
-## 敵機も同じ時刻 = (最新の物理フレーム − 1 + fraction) の位置へ、自分の状態の時刻(last_step_frame)から、位置 = 位置 + 速度 × 差、
-## 姿勢 = 姿勢 × (角速度 × 差の回転)で外挿する(差が負なら、少し戻す)。
-func _update_enemy_visuals() -> void:
-	var frames := Engine.get_physics_frames()
-	var frac := clampf(Engine.get_physics_interpolation_fraction(), 0.0, 1.0)
-	var step_sec := 1.0 / float(Engine.physics_ticks_per_second)
-	for e in _enemies:
-		if e.visual == null or not e.alive:
-			continue
-		var dt := clampf((float(frames - 1 - e.last_step_frame) + frac) * step_sec, -0.1, 0.25)
-		var basis: Basis = e.flight.basis
-		var w: Vector3 = e.flight.omega_to_local(e.flight.omega)
-		if w.length() > 1e-6:
-			basis = basis * Basis(w.normalized(), w.length() * dt)
-		e.visual.transform = Transform3D(basis, e.flight.pos + e.flight.vel * dt)

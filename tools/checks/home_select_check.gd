@@ -245,9 +245,13 @@ func _check_indoor_preview(router: Node, startup: Dictionary) -> void:
 	_expect("N/M を往復すると、部屋の高さが同じに戻る(何度呼んでも壊れない)", snappedf(h2, 0.001), snappedf(scene.home.room_height * 0.5, 0.001))
 	_expect("N: 床を下げると、部屋が高くなる(10 m で頭打ち。そのままでもよい)", h1 >= h0 - 0.001, true)
 	_expect("試行中、ファイルは変わらない", FileAccess.get_file_as_string(TMP_CFG), before)
+	var yaw_k: float = scene.home.yaw_offset_deg
+	scene._preview_input(_action(&"home_yaw_right"))
+	scene._preview_input(_action(&"bldg_reset"))
+	_expect("K: 直前の調節(向き +15°)を戻す", scene.home.yaw_offset_deg, yaw_k)
 	scene._preview_input(_action(&"home_confirm"))
-	_expect("Enter: 決定して、試行が終わる", router.previewing, false)
-	_expect("Enter: 向きがファイルに書かれる", HomeLocation.read_values().window_yaw_deg, wrapf(yaw0 + 15.0, -180.0, 180.0))
+	_expect("W: 決定して、試行が終わる", router.previewing, false)
+	_expect("W: 向きがファイルに書かれる", HomeLocation.read_values().window_yaw_deg, wrapf(yaw0 + 15.0, -180.0, 180.0))
 	scene.queue_free()
 	await process_frame
 	HomeLocation.save_values(startup)

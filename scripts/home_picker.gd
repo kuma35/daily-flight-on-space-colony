@@ -1,10 +1,12 @@
 extends Node
-## ホームの選択モード・建物の表示/非表示の選択モード(屋外)。画面中央の照準で建物を狙い、右クリック(または Enter)で選ぶ。
+## ホームの選択モード・建物の表示/非表示の選択モード・建物のめり込みの調節モード(屋外)。画面中央の照準で建物を狙い、右クリック(または Enter)で選ぶ。
 ##
-## JP(表示/非表示 = HIDE): 狙った建物を、右クリック(か Enter)で、非表示 ⇔ 表示に切り替える(`ColonyProps.toggle_hidden`。保存する)。連続して選べる(Q でやめる)。
+## JP(表示/非表示 = HIDE): 狙った建物を、右クリック(か Enter)で、非表示 ⇔ 表示に切り替える(`ColonyProps.toggle_hidden`。保存する)。連続して選べる(W = 保存して終了、Q = 取りやめ。下の「終わり方」)。
 ## モードの間は、非表示の建物の位置に青い半透明の箱が出る(再表示のため)。照準は、非表示にした建物も拾う(`pick_colliders` は原本)。
-## 底の高さの調節(丘・斜面の建物のめり込み・浮き): J = 基準の切り替え(中心 → フットプリントの最低・平均・最高 → 周囲の平均・最高)、
-## M / N = 1 m 上げる・下げる(Shift で 5 m。地形の高さの範囲の中だけ)、K = 元に戻す。非表示の建物は調節できない。
+## JP(めり込み = SINK。2026-12-03 に HIDE から独立。user 指示): 底の高さの調節(丘・斜面の建物のめり込み・浮き):
+## J = 基準の切り替え(中心 → フットプリントの最低・平均・最高 → 周囲の平均・最高)、
+## M / N = 1 m 上げる・下げる(押し続けると繰り返す。地形の高さの範囲の中だけ。前の Shift の 5 m 刻みは、連続して押せば足りるので廃止)、
+## K = 元に戻す。非表示の建物は狙えない(見えないので)。
 ##
 ## JP: メニューの「ホームを選ぶ」で入る(キーの割り当ては無い)。照準の線(カメラの中央から REACH m)に最初に当たる建物の箱
 ## (`ColonyProps.colliders`。`collider_rows` で、どの地形の何番かが分かる)を、枠で強調する。選ぶと、その建物の部屋へ、仮の設定で入る
@@ -19,11 +21,17 @@ const HomeLocation = preload("res://scripts/home_location.gd")
 const REACH := 3000.0
 
 ## モード。HOME = ホームを選ぶ(選ぶと屋内で試す)、HIDE = 建物の表示/非表示を切り替える、
-## COLLIDER = LOD2 の建物の衝突判定を、複数の箱に分ける(`ColonyProps.split_collider`。2026-11-21)。
-enum Mode { HOME, HIDE, COLLIDER }
+## COLLIDER = LOD2 の建物の衝突判定を、複数の箱に分ける(`ColonyProps.split_collider`。2026-11-21)、
+## SINK = 建物を地形にめり込ませる(底の高さを調節する。2026-12-03)。
+enum Mode { HOME, HIDE, COLLIDER, SINK }
 
 var active := false
 var mode := Mode.HOME
+## 終わり方(2026-12-03 user 指示。エディットの各機能で統一): W = 保存して終了(変更は、そのたびに保存済み)、
+## Q = 取りやめ(このモードに入ってから変えた建物を、入った時点の状態へ戻して終了)、K = 1 つずつ戻す(モードごと。下)。
+## 入った時点の状態は、建物ごとに、最初に変える直前に控える(`_remember`)。
+var _orig := {}                         # 建物の番号 -> 入った時点の状態(HIDE = 非表示か、SINK = [調節量, 基準]、COLLIDER = 分割の記録)
+var _hide_undo: Array[int] = []         # HIDE の K(直前の切り替えを戻す)の順
 
 var _props: Node
 var _guide: Node
@@ -103,16 +111,21 @@ func set_active(on: bool, m := Mode.HOME) -> void:
 	_layer.visible = on
 	_box.visible = false
 	_hit = -1
+	if on:
+		_orig.clear()
+		_hide_undo.clear()
 	set_process(on)
 	if on:
 		_show_hit()                              # 最初の数フレームも、文字が空にならないように
 	if _guide != null and on:
 		if m == Mode.COLLIDER:
-			_guide.show_line("LOD2 の衝突判定: 照準を LOD2 の建物に合わせて、右クリック(か Enter)で、複数の箱に分割(もう一度で元の 1 つの箱)。緑の箱 = 分割した建物。U / I = 方式(段で分割 → 内接長方形 → 輪郭の凸多角柱)、J = 細かさ、M / N = 外周の寄せ(0.5 m)、K = 元に戻す。Q でやめる。")
+			_guide.show_line("LOD2 の衝突判定: 照準を LOD2 の建物に合わせて、右クリック(か Enter)で、複数の箱に分割(もう一度で元の 1 つの箱)。緑の箱 = 分割した建物。U / I = 方式(段で分割 → 内接長方形 → 輪郭の凸多角柱)、J = 細かさ、M / N = 外周の寄せ(0.5 m)、K = 元に戻す。W = 保存して終了 / Q = 取りやめ(このモードで変えた分を戻して終了)。")
 		elif m == Mode.HIDE:
-			_guide.show_line("建物の表示・非表示: 照準を建物に合わせて、右クリック(か Enter)で切り替え。青い箱 = 非表示の建物。底の高さ: J = 基準の切り替え、M / N = 上げる・下げる(Shift で 5 m)、K = 戻す。Q でやめる。")
+			_guide.show_line("建物の表示・非表示: 照準を建物に合わせて、右クリック(か Enter)で切り替え。青い箱 = 非表示の建物。K = 直前の切り替えを戻す。W = 保存して終了 / Q = 取りやめ(このモードで変えた分を戻して終了)。")
+		elif m == Mode.SINK:
+			_guide.show_line("建物を地形にめり込ませる: 照準を建物に合わせて、M / N = 底を 1 m 上げる・下げる(押し続けると繰り返す)、J = 基準の切り替え、K = その建物を元に戻す。W = 保存して終了 / Q = 取りやめ(このモードで変えた分を戻して終了)。")
 		else:
-			_guide.show_line("ホームを選ぶ: 照準を建物に合わせて、右クリック(か Enter)。Q でやめる。")
+			_guide.show_line("ホームを選ぶ: 照準を建物に合わせて、右クリック(か Enter)。Q(か W)でやめる。")
 
 
 func _process(_delta: float) -> void:
@@ -142,15 +155,15 @@ func _boxes() -> PackedFloat32Array:
 ## 狙っている建物の、枠と文字。表示・非表示のモードでは、どの状態でも、最後に「終了は E」を出す(ユーザー指示 2026-11-17)。
 func _show_hit() -> void:
 	_set_hit_text()
-	if mode == Mode.HIDE or mode == Mode.COLLIDER:
-		_label.text += "\n【終了は O】(Q でも可)"
+	if mode != Mode.HOME:
+		_label.text += "\n【W = 保存して終了 / Q = 取りやめ(このモードで変えた分を戻して終了)】"
 
 
 func _set_hit_text() -> void:
 	if _hit < 0:
 		_box.visible = false
 		_set_extra_boxes([])
-		_label.text = "建物の表示・非表示(狙っている建物は無い)" if mode == Mode.HIDE else ("LOD2 の衝突判定(狙っている建物は無い)" if mode == Mode.COLLIDER else "ホームを選ぶ(狙っている建物は無い)")
+		_label.text = {Mode.HIDE: "建物の表示・非表示", Mode.COLLIDER: "LOD2 の衝突判定", Mode.SINK: "建物を地形にめり込ませる"}.get(mode, "ホームを選ぶ") + "(狙っている建物は無い)"
 		return
 	var c: PackedFloat32Array = _props.pick_colliders      # 枠は、原本で描く(分割した建物の元の箱は、いまの判定では遠くへ動かしてあることがある)
 	var o := _hit * Collision.STRIDE
@@ -180,10 +193,13 @@ func _set_hit_text() -> void:
 		_label.text = "%s の %d 番  約 %.0f x %.0f m、高さ約 %.0f m  [%s]\n右クリック(か Enter)で%s / Q でやめる  (非表示 %d 棟)" % [
 			row_info[0], int(row_info[1]), hw * 2.0, hd * 2.0, h,
 			"非表示中" if hid else "表示中", "表示に戻す" if hid else "非表示にする", _props.hidden_count()]
-		if not hid:
-			var span: Vector2 = _props.offset_range(_hit)
-			_label.text += "\n底 %+.1f m(基準: %s。範囲 %+.1f 〜 %+.1f m)  J = 基準 / M・N = 上下(Shift 5 m) / K = 戻す" % [
-				_props.offset_of(_hit), _props.REF_NAMES[_props.offset_ref(_hit)], span.x, span.y]
+		_label.text = _label.text.replace(" / Q でやめる", " / K = 直前に戻す")
+		return
+	if mode == Mode.SINK:
+		var span: Vector2 = _props.offset_range(_hit)
+		_label.text = "%s の %d 番  約 %.0f x %.0f m、高さ約 %.0f m\n底 %+.1f m(基準: %s。範囲 %+.1f 〜 %+.1f m)  J = 基準 / M・N = 上下 1 m / K = 戻す" % [
+			row_info[0], int(row_info[1]), hw * 2.0, hd * 2.0, h,
+			_props.offset_of(_hit), _props.REF_NAMES[_props.offset_ref(_hit)], span.x, span.y]
 		return
 	if h < HomeLocation.WINDOW_TOP + 0.5:
 		_label.text = "%s の %d 番  高さ約 %.0f m: 低すぎて選べない" % [row_info[0], int(row_info[1]), h]
@@ -203,7 +219,7 @@ func _set_collider_text(row_info: Array, w: float, d: float, h: float) -> void:
 	var info: Dictionary = _props.split_info(_hit)
 	if info.is_empty():
 		_set_extra_boxes([])
-		_label.text = "%s の %d 番  約 %.0f x %.0f m、高さ約 %.0f m  [衝突判定: 1 つの箱]\n右クリック(か Enter)で、複数の箱に分割 / Q でやめる  (分割した建物 %d 棟)" % [
+		_label.text = "%s の %d 番  約 %.0f x %.0f m、高さ約 %.0f m  [衝突判定: 1 つの箱]\n右クリック(か Enter)で、複数の箱に分割  (分割した建物 %d 棟)" % [
 			row_info[0], int(row_info[1]), w, d, h, _props.split_count()]
 		return
 	var xfs: Array = _props.split_box_transforms(_hit)
@@ -253,13 +269,25 @@ func _input(event: InputEvent) -> void:
 		return
 	if event is InputEventMouseButton and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		return                                   # マウスを放しているときの右クリックは、捕まえ直しに流す
-	if event.is_action_pressed(&"home_cancel"):       # Q でやめる
-		set_active(false)
+	if event.is_action_pressed(&"home_cancel"):       # Q = 取りやめ(このモードで変えた分を戻して終了)
 		get_viewport().set_input_as_handled()
+		var n := revert_all()
+		set_active(false)
+		if _guide != null and n != 0:
+			_guide.show_line("取りやめた(%d 棟を元に戻した)。" % n if n > 0 else "取りやめたが、元に戻せない建物があった(記録を書けない)。")
+	elif event.is_action_pressed(&"home_confirm"):    # W = 保存して終了(変更は、そのたびに保存済み)
+		get_viewport().set_input_as_handled()
+		var changed := _orig.size()
+		set_active(false)
+		if _guide != null and changed > 0:
+			_guide.show_line("保存して終えた(%d 棟)。" % changed)
+	elif mode == Mode.HIDE and event.is_action_pressed(&"bldg_reset"):
+		get_viewport().set_input_as_handled()
+		_undo_hide()
 	elif event.is_action_pressed(&"home_pick"):
 		get_viewport().set_input_as_handled()
 		_pick()
-	elif mode == Mode.HIDE and (event.is_action_pressed(&"bldg_align") or event.is_action_pressed(&"bldg_reset")
+	elif mode == Mode.SINK and (event.is_action_pressed(&"bldg_align") or event.is_action_pressed(&"bldg_reset")
 			or event.is_action_pressed(&"bldg_raise", true) or event.is_action_pressed(&"bldg_lower", true)):
 		get_viewport().set_input_as_handled()
 		_adjust(event)
@@ -278,7 +306,8 @@ func _adjust(event: InputEvent) -> void:
 		if _guide != null:
 			_guide.show_line("非表示の建物の底は、調節できない(先に表示に戻す)。")
 		return
-	var step := 5.0 if Input.is_action_pressed(&"boost") else 1.0
+	var step := 1.0
+	_remember(_hit)
 	var ok := true
 	if event.is_action_pressed(&"bldg_align"):
 		ok = _props.cycle_reference(_hit)
@@ -300,6 +329,7 @@ func _adjust_collider(event: InputEvent) -> void:
 	var info: Dictionary = _props.split_info(_hit)
 	if info.is_empty():
 		return
+	_remember(_hit)
 	var ok := true
 	var method := int(info.get("method", 0))
 	if event.is_action_pressed(&"bldg_align"):
@@ -332,19 +362,26 @@ func _pick() -> void:
 	if mode == Mode.COLLIDER:
 		if not _props.can_split(_hit):
 			return
+		_remember(_hit)
 		var ok: bool = _props.reset_split(_hit) if _props.is_split(_hit) else _props.split_collider(_hit)
 		if not ok and _guide != null:
 			_guide.show_line("衝突判定を分けられなかった(屋根が取れない、または記録 lod2_colliders.cfg を書けない)。")
 		_show_hit()
 		return
+	if mode == Mode.SINK:
+		return                                   # めり込みの調節は、キー(J M N K)だけ。右クリックでは何もしない
 	if mode == Mode.HIDE:
 		if _props.is_zone_hidden(_hit):
 			if _guide != null:
 				_guide.show_line("端の山・空港の範囲の建物は、自動で隠している(山の範囲は、メニューで山を非表示にすると出る)。")
 			return
 		var before: bool = _props.is_hidden(_hit)
-		if _props.toggle_hidden(_hit) == before and _guide != null:
-			_guide.show_line("非表示の記録(hidden_buildings.cfg)を書けなかったので、切り替えなかった。")
+		_remember(_hit)
+		if _props.toggle_hidden(_hit) == before:
+			if _guide != null:
+				_guide.show_line("非表示の記録(hidden_buildings.cfg)を書けなかったので、切り替えなかった。")
+		else:
+			_hide_undo.append(_hit)
 		_show_hit()
 		return
 	if not SceneRouter.begin_preview(str(row_info[0]), int(row_info[1])):
@@ -354,3 +391,65 @@ func _pick() -> void:
 	SceneRouter.home_select_return = get_parent().capture_pose()      # 屋内で取消したら、この位置へ戻る(近くの別の建物を選び直せる)
 	set_active(false)
 	SceneRouter.go_indoor()
+
+
+# --- 終わり方(W = 保存して終了・Q = 取りやめ・K = 1 つずつ戻す) -----------------------------------------
+
+## 建物 ci の、入った時点の状態を控える(最初に変える直前だけ)。
+func _remember(ci: int) -> void:
+	if ci < 0 or _props == null:
+		return
+	if mode == Mode.COLLIDER:
+		ci = _props.primary_of(ci)
+	if _orig.has(ci):
+		return
+	match mode:
+		Mode.HIDE:
+			_orig[ci] = _props.is_hidden(ci)
+		Mode.SINK:
+			_orig[ci] = [_props.offset_of(ci), _props.offset_ref(ci)]
+		Mode.COLLIDER:
+			_orig[ci] = (_props.split_info(ci) as Dictionary).duplicate(true)
+
+
+## このモードで変えた建物を、入った時点の状態へ戻す(Q)。戻り値 = 戻した棟数(戻せない建物があれば −1)。
+func revert_all() -> int:
+	var n := 0
+	var failed := false
+	for ci in _orig.keys():
+		var o = _orig[ci]
+		var ok := true
+		var changed := false
+		match mode:
+			Mode.HIDE:
+				changed = _props.is_hidden(ci) != bool(o)
+				if changed:
+					ok = _props.toggle_hidden(ci) == bool(o)
+			Mode.SINK:
+				changed = _props.offset_of(ci) != float(o[0]) or _props.offset_ref(ci) != int(o[1])
+				if changed:
+					ok = _props.change_offset(ci, float(o[0]), int(o[1]))
+			Mode.COLLIDER:
+				changed = _props.split_info(ci) != o
+				if changed:
+					ok = _props.restore_split(ci, o)
+		if changed:
+			n += 1
+		failed = failed or not ok
+	_orig.clear()
+	_hide_undo.clear()
+	return -1 if failed else n
+
+
+## HIDE の K: 直前の切り替えを戻す。
+func _undo_hide() -> void:
+	if _hide_undo.is_empty():
+		if _guide != null:
+			_guide.show_line("戻す切り替えは無い。")
+		return
+	var ci: int = _hide_undo.pop_back()
+	var before: bool = _props.is_hidden(ci)
+	if _props.toggle_hidden(ci) == before and _guide != null:
+		_guide.show_line("非表示の記録(hidden_buildings.cfg)を書けなかったので、戻せなかった。")
+	_show_hit()
+

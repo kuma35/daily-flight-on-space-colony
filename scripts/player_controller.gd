@@ -35,6 +35,10 @@ const MAX_JUMP_SPEED := 6.0
 const FLY_ACCEL := 6.0
 ## 無重力時の速度上限(m/s)。
 const MAX_FLY_SPEED := 5.0
+## 前後のキーを押し続けたときの上限(m/s。`InputActions.forward_hold_gain` で、通常の値からここまで上がる。user 指示 2026-12-03)。
+const WALK_SPEED_HOLD := 10.0
+const BACK_SPEED_HOLD := 5.5
+const MAX_FLY_SPEED_HOLD := 12.0
 
 @onready var camera_rig: Node3D = $CameraRig
 @onready var pitch_pivot: Node3D = $CameraRig/PitchPivot
@@ -235,7 +239,7 @@ func _process_zero_gravity_movement(delta: float, up: Vector3) -> void:
 	if accel_dir.length() == 0.0:
 		return
 	velocity += accel_dir.normalized() * FLY_ACCEL * delta
-	velocity = velocity.limit_length(MAX_FLY_SPEED)
+	velocity = velocity.limit_length(lerpf(MAX_FLY_SPEED, MAX_FLY_SPEED_HOLD, InputActions.forward_hold_gain()))
 
 
 ## 無重力時、漂って何かに接触したら速度をゼロにする。
@@ -252,7 +256,8 @@ func _get_forward_velocity() -> Vector3:
 	var input := _get_forward_input()
 	if input == 0.0:
 		return Vector3.ZERO
-	var speed := WALK_SPEED if input > 0.0 else BACK_SPEED
+	var gain := InputActions.forward_hold_gain()                 # 押し続けると加速
+	var speed := lerpf(WALK_SPEED, WALK_SPEED_HOLD, gain) if input > 0.0 else lerpf(BACK_SPEED, BACK_SPEED_HOLD, gain)
 	return -global_transform.basis.z * input * speed
 
 
