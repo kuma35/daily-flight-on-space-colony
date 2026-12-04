@@ -27,7 +27,7 @@ G.K.オニールの島3号型のスペース・コロニー内で飛行機を飛
 | GPU | Vulkan に対応した GPU(Forward+ を使います)。**Vulkan が使えない・古い GPU は、互換レンダラー(OpenGL)で起動できます**: `run.sh --compat` / `run.bat --compat`(動作は、上の機種で起動と描画を確認。古い GPU での確認は、下の「動作確認」) |
 | 最低(実測) | Intel Core i5-7400 / **Intel HD Graphics 630**(内蔵) / RAM 約 15 GB の Linux で、1280×720、約 27 fps(目標 24 fps の内) |
 | メモリ(実測) | 上の機種で、F-16 の場面を 40 秒動かしたとき、プロセスの最大は **地形つき(full)で約 1.1 GB、地形なし(lite)で約 0.4 GB**(既定の Vulkan。`--compat` では約 0.9 GB / 0.4 GB)。内蔵 GPU は、このほかに主メモリを使います。**メモリ 4 GB の PC(i7-3517U)では、full は重く、複雑な地形・建物でフリーズ・落ちることがありました**(下の「動作確認」)。まず lite から |
-| ディスク | 遊ぶだけの zip は、ダウンロード 22〜161 MB(下の表)、展開後は約 1.3〜1.7 倍。clone する場合は、リポジトリ 数十 MB + 配布データ 約 90 MB |
+| ディスク | 遊ぶだけの zip は、ダウンロード 23〜162 MB(下の表)、展開後は約 1.3〜1.7 倍。clone する場合は、リポジトリ 数十 MB + 配布データ 約 90 MB |
 | 入力 | キーボードだけで遊べます。ジョイスティックは任意(Saitek Cyborg V.1 (スティックXY+ひねり,スロットルレバー)で確認) |
 
 ### B. 自分で地形を追加・編集する
@@ -52,12 +52,12 @@ A に加えて、次が必要です。
 | zip | 中身 | 大きさ(約) | こんな人に |
 |---|---|---|---|
 | `play-full-linux-x86_64.zip` | ゲーム + 地形・富士山・機体モデル + Godot 4.7.1 | 153 MB | Linux で、そのまま遊ぶ |
-| `play-full-windows-x86_64.zip` | 同上(Windows 版の Godot) | 161 MB | Windows で、そのまま遊ぶ |
-| `play-lite-linux-x86_64.zip`<br>`play-lite-windows-x86_64.zip` | ゲーム + 機体モデル + 空港だけ(**地形なし = 平らなコロニー**)+ Godot | 99 MB<br>107 MB | メモリが少ない・回線が細い |
+| `play-full-windows-x86_64.zip` | 同上(Windows 版の Godot) | 162 MB | Windows で、そのまま遊ぶ |
+| `play-lite-linux-x86_64.zip`<br>`play-lite-windows-x86_64.zip` | ゲーム + 機体モデル + 空港だけ(**地形なし = 平らなコロニー**)+ Godot | 99 MB<br>108 MB | メモリが少ない・回線が細い |
 | `play-full-nogodot.zip` | 地形つき。**Godot なし**(Linux・Windows 共通) | 77 MB | Godot 4.7 を入れ済み |
 | `play-lite-nogodot.zip` | 地形なし。Godot なし | 23 MB | いちばん小さい |
 
-1. zip を取る。例(`gh`): `gh release download preview-20261202 -R kuma35/daily-flight-on-space-colony -p 'play-full-linux-x86_64.zip' -p SHA256SUMS`
+1. zip を取る。例(`gh`): `gh release download preview-20261205 -R kuma35/daily-flight-on-space-colony -p 'play-full-linux-x86_64.zip' -p SHA256SUMS`
 2. (任意)壊れていないか確かめる。Linux: `sha256sum -c --ignore-missing SHA256SUMS`。
    Windows: `certutil -hashfile play-full-windows-x86_64.zip SHA256` の値を `SHA256SUMS` と見比べる。
 3. 展開する(full は `daily-flight-play-full/`、lite は `daily-flight-play-lite/` ができます)。Windows は、展開先のパスに日本語を避けるのが無難です。
