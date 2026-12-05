@@ -104,6 +104,16 @@ func _test_view() -> void:
 	# 水平飛行のとき、FPM はボアサイトの下(機首上げの迎角ぶん。y < 0)にある
 	_expect("HUD の FPM がボアサイトの少し下(迎角ぶん)", hud.fpm_offset_deg.y < 0.0 and hud.fpm_offset_deg.y > -6.0, true)
 	_expect("HUD の G が約 1G(0.5〜1.5)", hud.g_load > 0.5 and hud.g_load < 1.5, true)
+	# 進む向き(G の後ろの SW / ASW。2026-12-05)。軸方向へ進むときは表示しない
+	_expect("軸方向へ進む: SW / ASW は出さない", _scene.spin_dir() == "" and hud.spin_dir == "", true)
+	var v0: Vector3 = f.vel
+	var spinward: Vector3 = (physics.spinward_at(f.pos) as Vector3).normalized()             # 実装(heading の 090)と独立に、コロニーの回転の向きから作る
+	f.vel = spinward * 100.0
+	var sw: String = _scene.spin_dir()
+	f.vel = -spinward * 100.0
+	var asw: String = _scene.spin_dir()
+	f.vel = v0
+	_expect("スピンワード(方位 090)へ進む = SW、逆 = ASW", sw == "SW" and asw == "ASW", true)
 
 
 func _test_keys() -> void:

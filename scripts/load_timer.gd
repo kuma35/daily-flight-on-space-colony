@@ -10,6 +10,11 @@ static var _first := 0
 static var _on := OS.get_environment("LOAD_TIMING") != "" or OS.has_feature("android")
 
 
+## 計測の表示をするか(`LOAD_TIMING` があるとき・Android)。読み込みの診断の print を、これで絞る(2026-12-05 user 指示: 通常は端末に出さない)。
+static func enabled() -> bool:
+	return _on
+
+
 ## 計測を始める(これまでの経過を 0 に戻す)。
 static func start(label := "") -> void:
 	_first = Time.get_ticks_msec()

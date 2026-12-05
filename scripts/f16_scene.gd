@@ -1326,6 +1326,7 @@ func _update_view() -> void:
 	hud.fpm_offset_deg = _fpm_offset()
 	hud.g_load = g
 	hud.max_g = max_g
+	hud.spin_dir = spin_dir()
 	hud.mach = d["mach"]
 	hud.throttle = throttle
 	hud.airbrake = flight.airbrake
@@ -1397,6 +1398,23 @@ func heading_deg() -> float:
 	var right := axial.cross(up).normalized()
 	var fwd: Vector3 = flight.to_world(Vector3.RIGHT, flight.basis)
 	return fposmod(rad_to_deg(atan2(fwd.dot(right), fwd.dot(axial))), 360.0)
+
+
+## `spin_dir()` で、向きを出す最小の円周方向の速さ(m/s)。
+const SPIN_DIR_MIN := 1.0
+
+
+## 進む向き(HUD の G の後ろ): コロニーに対する速度の円周方向の成分が、スピンワード向き(HUD の方位 090 の向き)なら "SW"、
+## 逆なら "ASW"。その成分が SPIN_DIR_MIN(m/s)未満(止まっている・ほぼ軸方向に進む)か、中心軸の上(向きが決まらない)なら ""(表示しない)。
+## JP: 2026-12-05 user 指示。スピンワードへ進むと体感重力が増え、アンチスピンワードでは減る(コリオリ)ので、G の読みの手がかりにする。
+func spin_dir() -> String:
+	var spinward: Vector3 = ColonyPhysics.spinward_at(flight.pos)         # heading_deg() の 090 の向き。中心軸の上では ZERO
+	if spinward.length_squared() < 0.5:
+		return ""
+	var v: float = flight.vel.dot(spinward.normalized())
+	if absf(v) < SPIN_DIR_MIN:
+		return ""
+	return "SW" if v > 0.0 else "ASW"
 
 
 ## 速度ベクトルの、機首(ボアサイト)からのずれ(度。x = 右、y = 上)。HUD の FPM の位置になる。

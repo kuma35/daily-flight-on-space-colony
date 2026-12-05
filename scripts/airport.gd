@@ -66,6 +66,20 @@ const LIFT_GRASS := 0.15
 const LIFT_PAVED := 0.25
 const LIFT_RUNWAY := 0.27
 const LIFT_MARK := 0.35
+## 滑走路の番号の標示(2026-12-05 user 指示)。数字の高さ・幅・線の太さ・2 桁の間(m)と、しきいの縞の端から数字の下端までの距離。
+## JP: ICAO の 9 m は、このコロニーの視点(進入の高さ・HUD の視野)では小さく読みにくいので、FAA の 60 ft(約 18 m)に近い大きさにした。
+const DIGIT_H := 18.0
+const DIGIT_W := 6.0
+const DIGIT_STROKE := 1.5
+const DIGIT_GAP := 3.0
+const DIGIT_FROM_STRIPES := 12.0
+## しきいの縞の、端からの奥行き(m。縞は端から 6〜36 m)。番号・中心線の位置の基準。
+const STRIPES_END := 36.0
+## 7 セグメントの数字(a = 上、b = 右上、c = 右下、d = 下、e = 左下、f = 左上、g = 中)。1 は中央の縦棒(`_digit_rects`)。
+const DIGIT_SEGMENTS := {
+	"0": "abcdef", "1": "", "2": "abged", "3": "abgcd", "4": "fgbc",
+	"5": "afgcd", "6": "afgedc", "7": "abc", "8": "abcdefg", "9": "abcdfg",
+}
 
 const COLOR_GRASS := Color(0.24, 0.42, 0.22)
 const COLOR_RUNWAY := Color(0.22, 0.22, 0.24)
@@ -373,8 +387,9 @@ func rects() -> Array:
 	_taxi_system(out, false, 0.0, half_axial, ty, 1.0, true, [[CROSS_S - hw, CROSS_S + hw]])                                   # 軸方向の滑走路の誘導路網(平行・端の連絡路・転回パッド・中央の連絡路)
 	_taxi_system(out, true, CROSS_S, RUNWAY_LENGTH_CIRC * 0.5, CIRC_TAXIWAY_OFFSET, 1.0, false, [[-hw, hw]])  # 円周方向の滑走路の誘導路網(+s 側。中央の連絡路は、軸方向の滑走路の上になるので無し)
 	out.append(_r(-500.0, 500.0, ty + tw, ty + tw + APRON_DEPTH, LIFT_PAVED, COLOR_APRON))     # エプロン
-	_runway(out, false, 0.0, RUNWAY_LENGTH_AXIAL * 0.5, CROSS_S - hw, CROSS_S + hw)            # 軸方向の滑走路(t = 0 の線。円周方向の滑走路との交差部の標示は省く)
-	_runway(out, true, CROSS_S, RUNWAY_LENGTH_CIRC * 0.5, -hw, hw)                              # 円周方向の滑走路(s = CROSS_S の線。同)
+	var names := runway_names()
+	_runway(out, false, 0.0, RUNWAY_LENGTH_AXIAL * 0.5, CROSS_S - hw, CROSS_S + hw, names["axial"])  # 軸方向の滑走路(t = 0 の線。円周方向の滑走路との交差部の標示は省く)
+	_runway(out, true, CROSS_S, RUNWAY_LENGTH_CIRC * 0.5, -hw, hw, names["circ"])                   # 円周方向の滑走路(s = CROSS_S の線。同)
 	return out
 
 
@@ -443,24 +458,62 @@ func _build_paths(out: Array, along_t: bool, center: float, half_len: float, off
 
 ## 滑走路 1 本(舗装 + 白の標示)を out に足す。along_t = true なら t の向きに延びる(円周方向。s = center が中心線)、false なら s の向き(軸方向。t = center が中心線)。half_len = 長さの半分。
 ## skip0〜skip1 = 別の滑走路との交差部(滑走路に沿う座標)。この範囲にかかる標示は描かない(舗装は描く)。
-func _runway(out: Array, along_t: bool, center: float, half_len: float, skip0: float, skip1: float) -> void:
+## names = [a が負の向きへ進む番号(a = +half_len の端から進入), 正の向きへ進む番号](`runway_names()` と同じ並び)。
+func _runway(out: Array, along_t: bool, center: float, half_len: float, skip0: float, skip1: float, names: Array) -> void:
 	var hw := RUNWAY_WIDTH * 0.5
 	out.append(_m(along_t, center, -half_len, half_len, -hw, hw, LIFT_RUNWAY, COLOR_RUNWAY))
 	for e in [-1.0, 1.0]:
 		for k in 4:                                                                           # しきいの縞(両側に 4 本ずつ)
 			for sg in [-1.0, 1.0]:
 				var tc: float = sg * (5.0 + 4.5 * float(k))
-				_mark(out, along_t, center, minf(e * (half_len - 6.0), e * (half_len - 36.0)), maxf(e * (half_len - 6.0), e * (half_len - 36.0)), tc - 1.0, tc + 1.0, skip0, skip1)
+				_mark(out, along_t, center, minf(e * (half_len - 6.0), e * (half_len - STRIPES_END)), maxf(e * (half_len - 6.0), e * (half_len - STRIPES_END)), tc - 1.0, tc + 1.0, skip0, skip1)
 		for dist in [300.0, 600.0]:                                                           # 接地帯の標示
 			for sg in [-1.0, 1.0]:
 				var sc2: float = e * (half_len - dist)
 				_mark(out, along_t, center, sc2 - 11.0, sc2 + 11.0, sg * 9.0 - 1.5, sg * 9.0 + 1.5, skip0, skip1)
-	var sc3 := -half_len + 60.0
-	while sc3 + 30.0 <= half_len - 60.0:                                                      # 中心線(破線)
+		_designator(out, along_t, center, half_len, e, str(names[0] if e > 0.0 else names[1]), skip0, skip1)
+	var c_end := STRIPES_END + DIGIT_FROM_STRIPES + DIGIT_H + 12.0                                   # 中心線は、番号の奥から(番号に重ねない。2026-12-05)
+	var sc3 := -half_len + c_end
+	while sc3 + 30.0 <= half_len - c_end:                                                     # 中心線(破線)
 		_mark(out, along_t, center, sc3, sc3 + 30.0, -0.45, 0.45, skip0, skip1)
 		sc3 += 50.0
 	for sg in [-1.0, 1.0]:                                                                    # 縁の線
 		_mark_edge(out, along_t, center, -half_len + 6.0, half_len - 6.0, sg * (hw - 1.0) - 0.25, sg * (hw - 1.0) + 0.25, skip0, skip1)
+
+
+## 滑走路の番号(2 桁)を、端 e(+1 = a が +half_len の端)に描く。その端から進入する機(a の −e 向きに進む)から、正しく読める向き。
+## JP: 数字の「上」は進む向き(滑走路の奥)。「右」は進む向きの右: 局所座標で、+s へ進むときの右は +t(HUD の方位は上から見て時計回りで、
+## 000 = +s、090 = +t)。よって a = s(軸方向)なら右 = c の −e 向き、a = t(円周方向)なら右 = c の +e 向き。reverse は 180° 回すだけ(左右は変わらない)。
+static func _designator(out: Array, along_t: bool, center: float, half_len: float, e: float, label: String, skip0: float, skip1: float) -> void:
+	var base := e * (half_len - STRIPES_END - DIGIT_FROM_STRIPES)                                    # 数字の下端(しきいの縞の奥の端から DIGIT_FROM_STRIPES)
+	var right := (e if along_t else -e)
+	var total := DIGIT_W * float(label.length()) + DIGIT_GAP * float(label.length() - 1)
+	for i in label.length():
+		var u0 := -total * 0.5 + float(i) * (DIGIT_W + DIGIT_GAP)                              # この桁の左端(読む人から見て。中心線が 0)
+		for r in _digit_rects(label[i]):
+			var a0 := base - e * float(r.y)
+			var a1 := base - e * float(r.w)
+			var c0 := right * (u0 + float(r.x))
+			var c1 := right * (u0 + float(r.z))
+			_mark(out, along_t, center, minf(a0, a1), maxf(a0, a1), minf(c0, c1), maxf(c0, c1), skip0, skip1)
+
+
+## 数字 1 つの、線の長方形: Vector4(u0, v0, u1, v1)。u = 右向き(0〜DIGIT_W)、v = 上向き(0〜DIGIT_H)。
+static func _digit_rects(ch: String) -> Array:
+	var w := DIGIT_W
+	var h := DIGIT_H
+	var k := DIGIT_STROKE
+	if ch == "1":
+		return [Vector4(w * 0.5 - k * 0.5, 0.0, w * 0.5 + k * 0.5, h)]
+	var seg := {
+		"a": Vector4(0.0, h - k, w, h), "d": Vector4(0.0, 0.0, w, k), "g": Vector4(0.0, h * 0.5 - k * 0.5, w, h * 0.5 + k * 0.5),
+		"f": Vector4(0.0, h * 0.5, k, h), "b": Vector4(w - k, h * 0.5, w, h),
+		"e": Vector4(0.0, 0.0, k, h * 0.5), "c": Vector4(w - k, 0.0, w, h * 0.5),
+	}
+	var out: Array = []
+	for name in str(DIGIT_SEGMENTS.get(ch, "")):
+		out.append(seg[name])
+	return out
 
 
 ## 白の標示 1 つ(滑走路に沿う範囲 a0〜a1)。交差部(skip0〜skip1)にかかるなら描かない。

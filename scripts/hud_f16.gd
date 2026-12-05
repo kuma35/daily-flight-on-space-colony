@@ -75,6 +75,8 @@ const MS_TO_KMH := 3.6
 @export var fpm_offset_deg := Vector2(0, -3)
 @export var g_load := 1.0
 @export var max_g := 1.0
+## 進む向き(コロニーに対する速度の円周方向): "SW"(スピンワード)・"ASW"(アンチスピンワード)・""(不明。表示しない)。G の後ろに出す(2026-12-05 user 指示)。
+@export var spin_dir := ""
 @export var mach := 0.35
 @export var mode_text := "NAV"
 ## エアレースの表示(例: "RING 3/20")。空なら表示しない。
@@ -562,7 +564,7 @@ func _draw_data_block() -> void:
 	if not heli:
 		_text(Vector2(left, y + step), "Mach %.2f" % mach, HORIZONTAL_ALIGNMENT_LEFT)
 	# G は現在値(開始から出た最大値)の形: 1.0G(4.6G)
-	_text(Vector2(left, y + step * 2.0), "%.1fG(%.1fG)" % [g_load, max_g], HORIZONTAL_ALIGNMENT_LEFT)
+	_text(Vector2(left, y + step * 2.0), "%.1fG(%.1fG)%s" % [g_load, max_g, (" " + spin_dir) if spin_dir != "" else ""], HORIZONTAL_ALIGNMENT_LEFT)
 	_text(Vector2(left, y + step * 3.0), ("COL %d%%" if heli else "THR %d%%") % roundi(throttle * 100.0), HORIZONTAL_ALIGNMENT_LEFT)
 	if airbrake:
 		_text(Vector2(left + _s * 0.16, y + step * 3.0), "BRK", HORIZONTAL_ALIGNMENT_LEFT)

@@ -167,7 +167,8 @@ func _load_end_mountains() -> void:
 			for f in terrain.fields:
 				var t0 := Time.get_ticks_msec()
 				var r: Dictionary = em.merge_into_field(f, em.end_x, em.inward)
-				print("端の山(%s): 陸(セクタ %d)の %d セルを山の下へ沈めた(%d ms)" % [side, f.sector, r["lowered"], Time.get_ticks_msec() - t0])
+				if LoadTimer.enabled():                                  # 診断(通常は出さない。LOAD_TIMING のとき・Android)
+					print("端の山(%s): 陸(セクタ %d)の %d セルを山の下へ沈めた(%d ms)" % [side, f.sector, r["lowered"], Time.get_ticks_msec() - t0])
 			terrain.add_end_mountain(em, em.end_x, em.inward)       # 衝突・歩行の地面にも、山を入れる(陸の地形が無いと入らない)
 	if terrain != null and not end_mountains.is_empty():
 		terrain.set_mountain_active(UiState.end_mountain)           # メニューの「端の山を表示」(OFF なら、陸は原本の高さ。メッシュはまだ作っていない)
@@ -238,7 +239,8 @@ func set_end_mountains_active(on: bool) -> void:
 	var props: Node = get_parent().get_node_or_null("ColonyProps") if get_parent() != null else null
 	if props != null and props.has_method("refresh_mountain_zone"):
 		props.refresh_mountain_zone()
-	print("端の山を%s(%d ms)" % ["表示" if on else "非表示にした", Time.get_ticks_msec() - t0])
+	if LoadTimer.enabled():
+		print("端の山を%s(%d ms)" % ["表示" if on else "非表示にした", Time.get_ticks_msec() - t0])
 
 
 ## x の位置の円盤。リングの高度と色(同じ高度のリングを 2 本重ねて、境目をはっきりさせる): 床(+1 m 余裕)・森林限界・岩肌の始まり・構造体の始まり・軸。
