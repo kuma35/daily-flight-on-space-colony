@@ -30,7 +30,7 @@ RELEASE_ROOT="${RELEASE_ROOT:-${HOME}/work/daily-flight-on-space-colony-releases
 GODOT_BIN="${GODOT_BIN:-${HOME}/bin/Godot_v4.7.1-stable_linux.x86_64}"
 PROJECT_NAME="Daily Flight on Space Colony"                  # project.godot の config/name。user:// のフォルダ名になる
 USER_DATA="${USER_DATA:-${HOME}/.local/share/godot/app_userdata/${PROJECT_NAME}}"
-TARGETS=(project.godot scenes scripts data CREDITS.md LICENSE)
+TARGETS=(project.godot scenes scripts data sounds CREDITS.md LICENSE)
 
 usage() { sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed '$d' | sed 's/^# \{0,1\}//'; }
 

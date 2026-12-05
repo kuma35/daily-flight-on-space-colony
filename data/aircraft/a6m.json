@@ -5,6 +5,7 @@
   "length_m": 9.06,
   "aero": "simple",
   "thrust": "prop",
+  "sound": {"engine": "radial_a6m", "afterburner": false, "stall_horn": false, "gun": "a6m"},
   "fcs": "direct",
   "_comment": "零戦(A6M2〜A6M3 相当)。諸元は公表値と FlightGear の A6M2(GPLv2+、JSBSim)の物理量(寸法・慣性・脚の位置・ばね)を参考にし、空力は式型の推定。根拠は弱い(AIRCRAFT.md)。2026-11-30。",
   "mass": 2500.0,

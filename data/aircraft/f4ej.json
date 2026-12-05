@@ -5,6 +5,7 @@
   "length_m": 19.2,
   "aero": "simple",
   "thrust": "jet",
+  "sound": {"engine": "jet_f4ej", "afterburner": true, "stall_horn": true, "gun": "m61"},
   "_comment": "F-4EJ(航空自衛隊)。**諸元は公表値、空力は公表の諸元・性能からの推定で、根拠が弱い**(NASA CR-2144 の F-4C の微係数は、スキャン画像で読めず未使用。AIRCRAFT.md)。2026-11-30。 脚の位置(軸距 8.0 m・輪距 5.5 m・重心の高さ 約 2.5 m)は、FlightGear の F-4(YASim。GPLv2)の寸法を参考にした(2026-11-30)。",
   "mass": 18000.0,
   "ixx": 34000.0,

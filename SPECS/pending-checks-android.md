@@ -10,6 +10,18 @@
 実機の起動: `tools/android/build_perf_apk.sh --terrain --flight --settings "render_scale=0.5;photo_scale=0.5"`
 (端末を USB デバッグで接続。F-16 の飛行へ直接入る。値は `adb logcat -s godot:I`)。
 
+## 2026-12-05 効果音(未コミット)
+
+`SPECS/sound.md`。PC の確認(`pending-checks.md`)のあと、まとめて。
+
+- [ ] 左上のスピーカーの絵(☰ ✈ の右)で、効果音の枠が開く。トグル
+  が押せる
+- [ ] 音が出る(`sounds/*.wav` が APK に入っている。`include_filter`
+  に `sounds/*.wav` を足した。入っていなければ、無音で警告)
+- [ ] 音の遅れ(ゲームの GUN のボタンを押してから鳴るまで)・発熱・
+  フレームの落ち込みが気にならない
+- メモ:
+
 ## 2026-12-05 日本語の字形のフォント・GUN の数(未コミット)
 
 - [ ] 「直」「骨」などの漢字が、日本語の字形で出る(Android の

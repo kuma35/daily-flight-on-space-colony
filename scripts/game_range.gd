@@ -16,6 +16,13 @@ const Missile = preload("res://scripts/f16_missile.gd")
 const Radar = preload("res://scripts/f16_radar.gd")
 const Enemy = preload("res://scripts/enemy_f16.gd")
 const Visual = preload("res://scripts/aircraft_visual.gd")
+const SoundProfiles = preload("res://scripts/sound_profiles.gd")
+## 爆発の大きさ(spawn_explosion の size。m)が、これ以上なら大きな爆発の音。
+const EXPLOSION_LARGE_SIZE := 20.0
+## シーカーの音のピッチ(レーダーは赤外線より低く)。
+const SEEKER_PITCH := {0: 1.0, 1: 0.8}
+## 撃ち始めの音(0.3 s)から、連射のループへ移るまでの秒数。
+const GUN_START_LEN := 0.25
 
 const RING_COLOR_NEXT := Color(1.0, 0.85, 0.1)
 const RING_COLOR_OTHER := Color(0.2, 0.8, 1.0)
@@ -72,6 +79,14 @@ var _msl_trails: Array[MeshInstance3D] = []     # 飛んでいる発の数だけ
 var _msl_bodies: Array[MeshInstance3D] = []
 var _smoke_tex: ImageTexture
 var _missile_held := false              # 発射のボタンを押し続けているか(押した瞬間だけ発射する)
+## ゲームの GUN・MSL・リング・爆発の音(2026-12-05。`SPECS/sound.md`)。GUN は 撃ち始め → 連射のループ → 撃ち終わり。
+var _gun := SoundProfiles.GUNS[SoundProfiles.DEFAULT_GUN]
+var _gun_loop: Node
+var _gun_start_player: AudioStreamPlayer      # 撃ち始めの音(早く離したら止める)
+var _gun_firing := false
+var _gun_time := 0.0                    # 撃ち始めてからの秒数(撃ち始めの音が終わるころ、ループへ)
+var _seek_track: Node
+var _seek_lock: Node
 var _enemies: Array = []                # EnemyF16(対戦のとき)
 var _enemies_root: Node3D
 var _enemy_tick := 0
@@ -88,6 +103,59 @@ func _init() -> void:
 
 func _ready() -> void:
 	_build_tracers()
+	_seek_track = SoundManager.make_loop("seeker_track", "msl", self)
+	_seek_lock = SoundManager.make_loop("seeker_lock", "msl", self)
+	if _gun_loop == null:
+		set_gun_sound(SoundProfiles.DEFAULT_GUN)
+
+
+## ゲームの GUN の音の種類(`SoundProfiles.GUNS` の名前。機体の諸元の "sound" の "gun")。
+func set_gun_sound(kind: String) -> void:
+	_gun = SoundProfiles.GUNS.get(kind, SoundProfiles.GUNS[SoundProfiles.DEFAULT_GUN])
+	if _gun_loop != null:
+		_gun_loop.queue_free()
+	_gun_loop = SoundManager.make_loop(str(_gun["loop"]), "gun", self)
+	_gun_loop.volume_db = float(_gun["db"])
+	_gun_firing = false
+
+
+## GUN の音を、撃っているか(firing)に合わせる。撃ち始め → ループ → 撃ち終わり。素早い連打でも、鳴りっぱなしにならない。
+func _update_gun_sound(delta: float, firing: bool) -> void:
+	if firing and not _gun_firing:
+		_gun_time = 0.0
+		_gun_start_player = SoundManager.play(str(_gun["start"]), "gun", float(_gun["db"]))
+	elif not firing and _gun_firing:
+		# JP: 撃ち始めの音の枠は共有なので、終わった後は別の音に使い回される。まだ撃ち始めの音を鳴らしている間だけ止める
+		if _gun_start_player != null and _gun_start_player.playing and _gun_time < GUN_START_LEN \
+				and _gun_start_player.stream == SoundManager.stream(str(_gun["start"])):
+			_gun_start_player.stop()
+		_gun_start_player = null
+		SoundManager.set_loop_active(_gun_loop, false)
+		SoundManager.play(str(_gun["end"]), "gun", float(_gun["db"]))
+	_gun_firing = firing
+	if firing:
+		_gun_time += delta
+		SoundManager.set_loop_active(_gun_loop, _gun_time >= GUN_START_LEN)
+
+
+## シーカーの音(探索中 = 低いうなり、ロック = 高い音)。MSL を選べないとき・撃てないときは止める。
+func _update_seeker_sound() -> void:
+	var s: int = missile.seeker if missile.sel_count() > 0 else Missile.Seeker.NONE
+	SoundManager.set_loop_active(_seek_track, s == Missile.Seeker.TRACK)
+	SoundManager.set_loop_active(_seek_lock, s == Missile.Seeker.LOCK)
+	var pitch: float = SEEKER_PITCH.get(int(missile.sel_kind), 1.0)
+	for p in [_seek_track, _seek_lock]:
+		if p != null:
+			p.pitch_scale = pitch
+			p.volume_db = -12.0
+
+
+## 音を全部止める(墜落中・場面を離れるとき)。
+func stop_sounds() -> void:
+	if _gun_firing:
+		_update_gun_sound(0.0, false)
+	SoundManager.set_loop_active(_seek_track, false)
+	SoundManager.set_loop_active(_seek_lock, false)
 
 
 func _exit_tree() -> void:
@@ -151,10 +219,12 @@ func refresh_rings() -> void:
 func race_update(p_before: Vector3, p_after: Vector3) -> void:
 	if race != null and race.update(p_before, p_after) > 0:
 		refresh_rings()
+		SoundManager.play("ring_pass", "ring", -4.0)
 
 
 ## 標的・敵機・リングを全部消す(屋外で OFF にしたとき)。弾・ミサイルは満タンに戻る。
 func clear() -> void:
+	stop_sounds()                         # OFF にした後は step_fire・drop_seeker が呼ばれないので、ここで止める(シーカー・GUN のループが残らない)
 	for n in _race_nodes:
 		n.queue_free()
 	_race_nodes.clear()
@@ -272,12 +342,17 @@ func step_fire(delta: float, pos: Vector3, vel: Vector3, aim: Vector3, gun: bool
 	weapons.muzzle_world = muzzle
 	if weapons.step(delta, gun, pos, vel, aim, ColonyPhysics, terrain, colliders) > 0:
 		refresh_balloons()
+	_update_gun_sound(delta, weapons.firing)
 	# ミサイル: シーカーの捕捉と、発射(押した瞬間だけ。ロックしているときだけ撃てる)
 	missile.update_seeker(delta, pos, aim, weapons.targets, weapons.selected)
 	missile.illuminate(pos, aim, weapons.targets)      # レーダーの発: 自機が標的を捉えている間だけ誘導
 	if msl and not _missile_held:
-		missile.fire(pos, vel, aim)
+		if missile.fire(pos, vel, aim):
+			SoundManager.play("missile_launch", "msl", -2.0)
+		else:
+			SoundManager.play("ui_deny", "ui", -6.0)          # 撃てない(ロックしていない・積んでいない・撃ち尽くした)
 	_missile_held = msl
+	_update_seeker_sound()
 
 
 ## 撃てないとき(墜落中など): シーカーを外す。
@@ -285,6 +360,7 @@ func drop_seeker() -> void:
 	missile.drop_seeker()
 	missile.illuminated = false                       # 撃てない(墜落中・編集中など)= 照射も切れる
 	_missile_held = false
+	stop_sounds()
 
 
 ## ゲームの MSL・GUN の満載の数(機体ごと。F2 で決める。UiState.weapons_load_of)を入れて、満タンにする。
@@ -376,6 +452,8 @@ func _spawn_enemies() -> void:
 		var node := _enemy_template.duplicate() as Node3D
 		_enemies_root.add_child(node)
 		e.visual = node
+		node.set_meta(&"snd_engine", SoundManager.make_loop("jet_f16", "enemy", node, true))      # 敵機の音(位置つき。外観の子なので、一緒に動き・消える)
+		node.set_meta(&"snd_gun", SoundManager.make_loop("gun_m61_loop", "enemy", node, true))
 		node.transform = Transform3D(e.flight.basis, e.flight.pos)
 		_enemies.append(e)
 		weapons.add_target(e.flight.pos, ENEMY_RADIUS, Enemy.HEALTH)
@@ -541,6 +619,10 @@ func _draw_missile(m, body: MeshInstance3D, trail: ImmediateMesh) -> void:
 ## 爆発(見た目だけ。敵機の撃墜・バルーンの撃破): 火の玉が膨らんで消え、煙の玉が少し遅れて大きく広がる。大きさ size(m)は、省略すると敵機用(explosion_scale。既定 2 倍)。
 func spawn_explosion(at: Vector3, size := -1.0) -> void:
 	var k := size if size > 0.0 else visual_scale("explosion_scale") * EXPLOSION_RADIUS
+	if k >= EXPLOSION_LARGE_SIZE:
+		SoundManager.play_at("explosion_large", "explosion", at, 6.0)
+	else:
+		SoundManager.play_at("explosion_small", "explosion", at, 3.0)
 	for spec in [[Color(1.0, 0.55, 0.15, 0.9), 1.0, 0.9], [Color(0.25, 0.25, 0.25, 0.6), 1.6, 2.2]]:
 		var node := MeshInstance3D.new()
 		var sphere := SphereMesh.new()
@@ -589,6 +671,7 @@ func update_enemy_visuals() -> void:
 	var frac := clampf(Engine.get_physics_interpolation_fraction(), 0.0, 1.0)
 	var step_sec := 1.0 / float(Engine.physics_ticks_per_second)
 	for e in _enemies:
+		_update_enemy_sound(e)
 		if e.visual == null or not e.alive:
 			continue
 		var dt := clampf((float(frames - 1 - e.last_step_frame) + frac) * step_sec, -0.1, 0.25)
@@ -597,6 +680,19 @@ func update_enemy_visuals() -> void:
 		if w.length() > 1e-6:
 			basis = basis * Basis(w.normalized(), w.length() * dt)
 		e.visual.transform = Transform3D(basis, e.flight.pos + e.flight.vel * dt)
+
+
+## 敵機の音: 生きている間はエンジン(スロットルでピッチ)、撃っている間は GUN。
+func _update_enemy_sound(e) -> void:
+	if e.visual == null:
+		return
+	var eng: Node = e.visual.get_meta(&"snd_engine", null)
+	var gun: Node = e.visual.get_meta(&"snd_gun", null)
+	SoundManager.set_loop_active(eng, e.alive)
+	SoundManager.set_loop_active(gun, e.alive and e.firing)
+	if eng != null:
+		eng.pitch_scale = lerpf(0.6, 1.3, clampf(float(e.flight.throttle), 0.0, 1.0))
+		eng.volume_db = 4.0
 
 
 # --- HUD -----------------------------------------------------------------

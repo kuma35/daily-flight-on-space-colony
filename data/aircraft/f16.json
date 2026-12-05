@@ -4,6 +4,7 @@
   "length_m": 15.06,
   "aero": "table",
   "thrust": "jet",
+  "sound": {"engine": "jet_f16", "afterburner": true, "stall_horn": true, "gun": "m61"},
   "mass": 9295.0,
   "ixx": 12875.0,
   "iyy": 75674.0,

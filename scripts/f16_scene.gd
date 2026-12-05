@@ -178,6 +178,9 @@ const ENEMY_FLASH_MIN := 0.15
 ## 遊び場(ゲームモードの標的・ゲームの GUN・MSL。`game_range.gd`。2026-12-03 に切り出した)。
 ## 下の weapons・missile・race などは、遊び場のものを指す(検査と、ほかのスクリプトが読むため)。
 const GameRange = preload("res://scripts/game_range.gd")
+## 自機の音(エンジン・風切り・失速警報・脚・接地・墜落。`aircraft_sound.gd`。2026-12-05)。
+const AircraftSound = preload("res://scripts/aircraft_sound.gd")
+var aircraft_sound                     # AircraftSound
 var game_range: GameRange
 var weapons:
 	get: return game_range.weapons
@@ -308,6 +311,9 @@ func _ready() -> void:
 	game_range.enemy_fcs_provider = _enemy_fcs_for_range
 	game_range.on_player_hit = take_damage
 	add_child(game_range)
+	aircraft_sound = AircraftSound.new()
+	aircraft_sound.name = "AircraftSound"
+	add_child(aircraft_sound)
 	reset_to_start()
 	lighting.follow(camera)
 
@@ -697,6 +703,8 @@ func reset_to_start() -> void:
 	game_range.set_weapons_load(UiState.weapons_load_of(aircraft_type))     # ゲームの MSL・GUN の満載の数(機体ごと。F2)
 	var type_spec := AircraftSpec.load_spec(aircraft_type)
 	flight = Flight.new(ColonyPhysics, type_spec)
+	aircraft_sound.setup(type_spec)                                      # 機体の音(諸元の "sound")。ループを止め、脚・接地の音を出さずに状態を取り直す
+	game_range.set_gun_sound(str(aircraft_sound.profile["gun"]))
 	hud.aoa_band_low = float(type_spec.get("aoa_band_low", 11.0))        # AOA 指示器の進入の帯(機種ごと。既定は F-16)
 	hud.aoa_band_high = float(type_spec.get("aoa_band_high", 15.0))
 	# JP: 迎角の表づくり(約 0.2 s)は最初の 1 回だけ。作り直すと、再開のたびに止まる
@@ -1098,25 +1106,25 @@ func _toggle_autoland() -> void:
 	if flight.crashed:
 		return
 	if aircraft_type != AircraftSpec.DEFAULT_NAME:
-		_say_autoland("AUTOLAND: この機種は手動で(自動着陸は F-16 だけ。ILS の針は使える)")
+		_say_autoland("AUTOLAND: この機種は手動で(自動着陸は F-16 だけ。ILS の針は使える)", true)
 		return
 	if not hud.ils_on or _ils_sel < 0 or _ils_sel >= _ils_all.size():
-		_say_autoland("AUTOLAND: ILS の進入が範囲に入っていない(脚を出して、進入路へ)")
+		_say_autoland("AUTOLAND: ILS の進入が範囲に入っていない(脚を出して、進入路へ)", true)
 		return
 	_al_approach = _ils_all[_ils_sel]
 	if _al_approach["kind"] == "circ":
-		_say_autoland("AUTOLAND: %s(円周方向)は手動で(自動着陸は対象外)" % _al_approach["name"])
+		_say_autoland("AUTOLAND: %s(円周方向)は手動で(自動着陸は対象外)" % _al_approach["name"], true)
 		return
 	var dev0: Dictionary = AirportScript.ils_deviation(_al_approach, ColonyPhysics.angle_deg_at(flight.pos), flight.pos.x, float(flight.flight_data()["altitude_abs"]))
 	if float(dev0["along"]) < AUTOLAND_MIN_ALONG or absf(float(dev0["gs_deg"])) > AUTOLAND_MAX_GS_DEV or absf(float(dev0["loc_deg"])) > AUTOLAND_MAX_LOC_DEV:
-		_say_autoland("AUTOLAND: 進入路に乗ってから(接地点の手前 %d m 以上・針がほぼ中央)" % int(AUTOLAND_MIN_ALONG))
+		_say_autoland("AUTOLAND: 進入路に乗ってから(接地点の手前 %d m 以上・針がほぼ中央)" % int(AUTOLAND_MIN_ALONG), true)
 		return
 	var speed_now: float = flight.vel.length()
 	if speed_now > AUTOLAND_MAX_SPEED:
-		_say_autoland("AUTOLAND: 速度を落としてから(%d kt 以下。いま %d kt)" % [int(AUTOLAND_MAX_SPEED * MS_TO_KT), int(speed_now * MS_TO_KT)])
+		_say_autoland("AUTOLAND: 速度を落としてから(%d kt 以下。いま %d kt)" % [int(AUTOLAND_MAX_SPEED * MS_TO_KT), int(speed_now * MS_TO_KT)], true)
 		return
 	if absf(wrapf(heading_deg() - float(_al_approach["heading"]), -180.0, 180.0)) > AUTOLAND_MAX_HEADING_DEV:
-		_say_autoland("AUTOLAND: 機首をコースに向けてから(%d° 以内)" % int(AUTOLAND_MAX_HEADING_DEV))
+		_say_autoland("AUTOLAND: 機首をコースに向けてから(%d° 以内)" % int(AUTOLAND_MAX_HEADING_DEV), true)
 		return
 	_al_parked = false
 	flight.gear_down = true
@@ -1151,9 +1159,12 @@ func autoland_active() -> bool:
 	return _autoland != null
 
 
-func _say_autoland(text: String) -> void:
+## refused = 断った(自動着陸を始めない)。断る音を鳴らす。
+func _say_autoland(text: String, refused := false) -> void:
 	_al_msg = text
 	_al_msg_time = 5.0
+	if refused:
+		SoundManager.play("ui_deny", "ui", -6.0)
 
 
 func _cancel_autoland(text: String) -> void:
@@ -1298,7 +1309,7 @@ func _update_view() -> void:
 	else:
 		camera.global_transform = Transform3D(Basis(q) * look, pos)
 	var d: Dictionary = flight.flight_data()
-	if not _own_rotors.is_empty():                                     # ヘリのロータの回転の割合は、視点(一人称・追尾)を問わず毎フレーム更新する
+	if flight.ROTOR_RADIUS > 0.0:                                      # ヘリのロータの回転の割合は、視点(一人称・追尾)・外観の有無を問わず毎フレーム更新する(音も使う)
 		var rotor_idle: bool = flight.wow and flight.throttle < 0.02 and flight.vel.length() < 1.0
 		_rotor_spin = move_toward(_rotor_spin, 0.0 if rotor_idle else 1.0, get_process_delta_time() / (ROTOR_SPINDOWN_S if rotor_idle else ROTOR_SPINUP_S))
 	if third_person:
@@ -1329,6 +1340,7 @@ func _update_view() -> void:
 		hud.airspeed = d["vx_body"]
 		hud.lateral_speed = d["vy_body"]
 	hud.stall_speed = 0.0 if hud.heli else _stall_speed(d, g)
+	_update_sound(d)
 	var ils_mode := _update_ils(d)
 	if _autoland != null:
 		ils_mode = "ILS %s A/L %s" % [_al_approach["name"], _autoland.phase]
@@ -1356,6 +1368,18 @@ func _update_view() -> void:
 ## 水平飛行で支えるべき揚力が、局所の体感重力に比例するため。軸付近(無重力)では 0 に近づく。
 ## 空気の密度 ρ は flight_data の値(コロニーの遠心力による気圧の変化は小さく、そのまま使う)。
 ## CL_MAX は迎角制限(25°)付近の概算の固定値(1.6)に、後縁フラップの揚力(FLAP_CL × 下げ角の割合)を足す。マッハの影響は無視する。
+
+## 自機の音へ、いまの状態を渡す(読むだけ。`aircraft_sound.gd`)。
+func _update_sound(d: Dictionary) -> void:
+	aircraft_sound.update(get_process_delta_time(), {
+		"throttle": flight.throttle, "mil_throttle": flight.MIL_THROTTLE, "speed": float(d["speed"]),
+		"sink": -flight.vel.dot(ColonyPhysics.up_at(flight.pos)), "wow": flight.wow,
+		"gear_down": flight.gear_down, "gear_fixed": flight.gear_fixed, "crashed": flight.crashed,
+		"stall_speed": hud.stall_speed, "airbrake": flight.airbrake_pos,
+		"flap": flight.flap_pos / maxf(flight.FLAP_MAX_DEG, 0.001), "rotor_spin": _rotor_spin if flight.ROTOR_RADIUS > 0.0 else 1.0,
+		"cockpit": not third_person,
+	})
+
 
 func _stall_speed(d: Dictionary, load_g: float) -> float:
 	var rho: float = d["rho"]

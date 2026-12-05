@@ -60,7 +60,7 @@ name="Android"
 platform="Android"
 runnable=true
 export_filter="all_resources"
-include_filter="CREDITS.md"
+include_filter="CREDITS.md,sounds/*.wav"
 exclude_filter="SPECS/*,tools/aero_extract/*,tools/plateau/*,tools/gsi/*,tools/models/*,tools/endcap/*"
 export_path=""
 

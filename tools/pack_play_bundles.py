@@ -50,7 +50,7 @@ GODOT_WIN_ZIP = "Godot_v%s_win64.exe.zip" % GODOT_VERSION
 GODOT_WIN_EXE = "Godot_v%s_win64.exe" % GODOT_VERSION
 GODOT_WIN_CONSOLE = "Godot_v%s_win64_console.exe" % GODOT_VERSION
 CACHE_DIR = os.path.expanduser("~/work/daily-flight-on-space-colony-releases/godot-cache")
-GAME_TARGETS = ("project.godot", "scenes/", "scripts/", "data/", "CREDITS.md", "LICENSE")
+GAME_TARGETS = ("project.godot", "scenes/", "scripts/", "data/", "sounds/", "CREDITS.md", "LICENSE")
 TOP_BASE = "daily-flight-play"                          # zip の中の、いちばん外のフォルダ(展開しても、散らからない)
 
 

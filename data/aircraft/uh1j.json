@@ -6,6 +6,7 @@
   "_comment": "UH-1J(陸上自衛隊の多用途ヘリ。UH-1H の国産改良)。諸元は公表値(UH-1H: 空虚 2,363 kg・最大離陸 4,309 kg・主ロータ 直径 14.63 m・2 翅・約 324 rpm・T53 系 約 1,100 馬力の変速機の制限)と、FlightGear の UH-1(GPLv2。YASim)の寸法の目安。ロータ・胴体は自作の簡略式(`F16Flight._evaluate_heli`)で、根拠は弱い(AIRCRAFT.md)。2026-12-02。 外観(manilov.ap の Uh1)の実測: 主ロータのハブは重心の 2.7 m 上、テールロータは 8.65 m 後ろ・2.1 m 上・左側。重心は、主ロータのマストの真下(x = 0)・スキッドの底の 1.45 m 上と仮定。",
   "aero": "simple",
   "thrust": "rotor",
+  "sound": {"engine": "turbine_uh1j", "afterburner": false, "stall_horn": false, "gun": "m61", "touch": "skid"},
   "fcs": "heli",
   "hud": "heli",
   "gear_fixed": true,

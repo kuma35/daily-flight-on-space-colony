@@ -25,11 +25,17 @@
    折り返さなくてよい(その前後で折り返す)。新しく書く・直す部分
    から守る(既存の行を一括で折り返し直さない)。
 
-## 最新の引き継ぎ(2026-12-03 夕)
+## 最新の引き継ぎ(2026-12-03 夕。2026-12-05 に状態を追記)
 
-**状態**: `flight-in-colony`。**未 push**(origin より 21 コミット先。
-最後は handoff 更新のコミット。その前は `9990a33`)。作業ツリーは
-きれい。
+**状態**(2026-12-05 追記): `flight-in-colony`。**push 済み**(最後は
+README のコミット。その前は `f1b13f4`=ゲームの MSL の IR/RDR・遊び場の
+屋外化)。効果音(`SPECS/sound.md`。自作の合成音・F4 の音のメニュー。
+**全体の既定は OFF**。user の試聴で UI のクリック・リング以外は NG、
+外部の素材は別途検討中)は、2026-12-05 にコミット(push は未)。
+`SPECS/sound-handoff.md` は経緯として同じコミットに含めた。
+Release `preview-20261205`(prerelease。`f1b13f4` から作った遊ぶ用
+6 種 + edit-tools + SHA256SUMS)を作り、古い `preview-20261202` は
+タグごと消した(user 指示。古い Release は載せない)。
 
 **この回にしたこと**(詳細は各ファイル):
 - Android の UI の整理(`1d8a8eb`。user の実機確認済み)。☰ メニュー
@@ -49,8 +55,12 @@
   の「空中の出発の速さ」。
 
 **次の作業**
-1. push(事前に個人情報を確認。CLAUDE.md の「push 前の個人情報の
-   確認」)。
+1. 別 PC・Windows で `preview-20261205` の動作確認(未確認)。
+1-1. 効果音: 外部の素材の検討(保留。user が別途)。決まれば
+   `user://sounds/` で試して差し替え。PC の残りの確認と Android は
+   `pending-checks.md`・`pending-checks-android.md` の「効果音」。
+   全体 OFF でもループはミュートで回り続ける(Android の負荷を測る
+   ときの注意。critic 2026-12-05)。
 2. 保留(user 決定。今は直さない): 直結の機体(零戦・SPAD XIII)の
    自動トリム(`f16_fcs.gd` の `_auto_trim`)が、低速で機首下げへ
    発散する。`SPECS/aircraft-types.md` の「空中の出発の速さ」。

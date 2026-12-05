@@ -5,6 +5,7 @@
   "length_m": 6.3,
   "aero": "simple",
   "thrust": "prop",
+  "sound": {"engine": "v8_spad13", "afterburner": false, "stall_horn": false, "gun": "ww1"},
   "fcs": "direct",
   "_comment": "SPAD S.XIII(第一次大戦の複葉戦闘機。日本の陸軍 丙式一型)。諸元は公表値(翼幅 8.1 m・全長 6.3 m・翼面積 約 20 m²・全備 約 845 kg(ゲームは、燃料を半分に減らした 820 kg)・ヒスパノ・スイザ 8B 約 220 PS・最高速度 約 220 km/h・失速 約 80 km/h)と、FlightGear の SPAD VII(GPLv2。YASim)の寸法の目安。空力は式型の推定で根拠は弱い(AIRCRAFT.md)。固定脚・尾橇。2026-12-01。",
   "mass": 820.0,

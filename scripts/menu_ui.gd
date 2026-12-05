@@ -13,6 +13,7 @@ const AircraftVisual = preload("res://scripts/aircraft_visual.gd")
 const PANEL_MAIN := 0
 const PANEL_AIRCRAFT := 1
 const PANEL_EDIT := 2
+const PANEL_SOUND := 3
 const VEHICLE_INDOOR := 0
 const VEHICLE_ROBOT := 1
 const VEHICLE_VEHICLE := 2
@@ -73,6 +74,35 @@ var _extra_enabled: Array[bool] = []          # 追加の機種ごとの、デ�
 @onready var quit_button: Button = $Panel/Margin/Items/QuitButton
 
 var credits     # クレジット画面 credits_ui.gd(最初に開くときに作る)
+## 効果音のメニュー(F4。2026-12-05 user 指示)。ボタン(スピーカーを横から見た絵)と枠は、コードで作る(`_build_sound_menu`)。
+var sound_button: Button
+var sound_panel: PanelContainer
+var _sound_all_check: CheckBox
+var _sound_kind_checks := {}        # 種類 → CheckBox
+
+
+## スピーカーを横から見た絵(箱 = 磁石、台形 = コーン)。字のフォントに頼らず、多角形で描く。全体が OFF のときは斜線を重ねる。
+class SpeakerIcon extends Control:
+	var off := false:
+		set(v):
+			off = v
+			queue_redraw()
+
+	func _draw() -> void:
+		var c := Color(0.92, 0.92, 0.92)
+		var s := size
+		var cy := s.y * 0.5
+		var h := s.y
+		# 磁石(左の小さな箱)
+		draw_rect(Rect2(Vector2(s.x * 0.22, cy - h * 0.13), Vector2(s.x * 0.16, h * 0.26)), c)
+		# コーン(右へ開く台形。縁を少し厚く)
+		var cone := PackedVector2Array([
+			Vector2(s.x * 0.38, cy - h * 0.10), Vector2(s.x * 0.70, cy - h * 0.34),
+			Vector2(s.x * 0.76, cy - h * 0.34), Vector2(s.x * 0.76, cy + h * 0.34),
+			Vector2(s.x * 0.70, cy + h * 0.34), Vector2(s.x * 0.38, cy + h * 0.10)])
+		draw_colored_polygon(cone, c)
+		if off:
+			draw_line(Vector2(s.x * 0.18, s.y * 0.82), Vector2(s.x * 0.84, s.y * 0.18), Color(1.0, 0.35, 0.3), 3.0)
 
 
 const HudF16 = preload("res://scripts/hud_f16.gd")
@@ -130,6 +160,7 @@ func _ready() -> void:
 	_build_heli_check()
 	_build_outdoor_weapons_check()
 	_build_msl_load_row()
+	_build_sound_menu()
 	if OS.has_feature("android"):
 		_android_check_buttons()
 		# JP: 機体の選択の「(Alt+1)」などは、キーボードの説明。Android ではキーで選べないので消す(user 指示 2026-12-03)
@@ -198,6 +229,9 @@ func _unhandled_input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 	elif event.is_action_pressed(&"menu_edit"):
 		_toggle_panel(PANEL_EDIT)
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed(&"menu_sound"):
+		_toggle_panel(PANEL_SOUND)
 		get_viewport().set_input_as_handled()
 	else:
 		var index := _select_action_index(event)
@@ -367,7 +401,7 @@ func _open_index() -> int:
 
 
 func _panels() -> Array[PanelContainer]:
-	return [panel, aircraft_panel, edit_panel]
+	return [panel, aircraft_panel, edit_panel, sound_panel]
 
 
 func _toggle() -> void:
@@ -389,6 +423,8 @@ func _set_open(open: bool) -> void:
 ## index の枠だけを開く(-1 で全部閉じる)。開いている間はマウスを出し、ゲーム側の操作を止める。
 func _show_panel(index: int) -> void:
 	var panels := _panels()
+	if index != _open_index():
+		SoundManager.play("ui_click", "ui", -8.0)                # 枠の開け閉め・切り替えのクリック
 	for i in panels.size():
 		panels[i].visible = (i == index)
 	if index == PANEL_AIRCRAFT:
@@ -618,8 +654,9 @@ func _apply() -> void:
 	if OS.has_feature("android"):
 		# JP: 左上のアイコン(☰ ✈ ✎)を、HUD の色に合わせる。白は、明るい空の上で見えない(user 指示 2026-12-03)。PC は変えない
 		var hud: Color = HudF16.PRESET_COLORS.get(UiState.hud_color_preset, HudF16.PRESET_COLORS[HudF16.ColorPreset.RED])
-		for b in [hamburger, aircraft_button, edit_button]:
+		for b in [hamburger, aircraft_button, edit_button, sound_button]:
 			b.modulate = Color(hud, 1.0)
+	_refresh_sound_panel()
 	var android := OS.has_feature("android")      # Android では、操作説明・メッセージを出さない(`_ready`)
 	for node in get_tree().get_nodes_in_group("help_ui"):
 		node.visible = UiState.help_visible and not android
@@ -737,3 +774,75 @@ func _on_credits() -> void:
 
 func _on_quit() -> void:
 	get_tree().quit()
+
+
+## 効果音のメニュー(F4)を作る: 左上のアイコン列の右のボタンと、全体・種類ごとの ON/OFF の枠。
+## JP: ボタンの位置は ✎ の右(Android は ✎ を出さないので、✎ の位置)。枠は、ほかの枠と同じ位置・形。
+func _build_sound_menu() -> void:
+	sound_button = Button.new()
+	sound_button.name = "SoundButton"
+	sound_button.focus_mode = Control.FOCUS_NONE
+	var x := 120.0 if OS.has_feature("android") else 170.0
+	sound_button.position = Vector2(x, 20.0)
+	sound_button.size = Vector2(44.0, 38.0)
+	sound_button.tooltip_text = "効果音(F4)"
+	var icon := SpeakerIcon.new()
+	icon.name = "Speaker"
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	icon.set_anchors_preset(Control.PRESET_FULL_RECT)
+	sound_button.add_child(icon)
+	add_child(sound_button)
+	sound_button.pressed.connect(func() -> void: _toggle_panel(PANEL_SOUND))
+
+	sound_panel = PanelContainer.new()
+	sound_panel.name = "SoundPanel"
+	sound_panel.visible = false
+	sound_panel.position = Vector2(20.0, 64.0)
+	var margin := MarginContainer.new()
+	for side in ["left", "right"]:
+		margin.add_theme_constant_override("margin_" + side, 12)
+	for side in ["top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 10)
+	sound_panel.add_child(margin)
+	var items := VBoxContainer.new()
+	items.add_theme_constant_override(&"separation", 6)
+	if OS.has_feature("android"):
+		# JP: Android は項目が大きく(高さ 40・間隔 12)、拡大(ANDROID_SCALE)もするので、12 項目が画面の高さに収まらない。
+		# 画面の高さに合わせた縦のスクロールに入れる
+		var scroll := ScrollContainer.new()
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		var vh: float = get_viewport().get_visible_rect().size.y / ANDROID_SCALE
+		scroll.custom_minimum_size = Vector2(0.0, maxf(vh - 64.0 - 40.0, 120.0))
+		margin.add_child(scroll)
+		scroll.add_child(items)
+	else:
+		margin.add_child(items)
+	_sound_all_check = CheckBox.new()
+	_sound_all_check.text = "効果音(全体)"
+	_sound_all_check.toggled.connect(func(on: bool) -> void:
+		UiState.set_sound_on(on)
+		SoundManager.play("ui_click", "ui", -8.0))
+	items.add_child(_sound_all_check)
+	items.add_child(HSeparator.new())
+	for kind in SoundManager.KINDS:
+		var cb := CheckBox.new()
+		cb.text = SoundManager.KIND_NAMES[kind]
+		cb.toggled.connect(func(on: bool) -> void:
+			UiState.set_sound_kind(kind, on)
+			SoundManager.play("ui_click", "ui", -8.0))
+		items.add_child(cb)
+		_sound_kind_checks[kind] = cb
+	add_child(sound_panel)
+	_refresh_sound_panel()
+
+
+## 効果音の枠とボタンの絵を、UiState に合わせる。全体が OFF のときは、種類ごとの項目を薄く(押せなく)する(値は保つ)。
+func _refresh_sound_panel() -> void:
+	if sound_panel == null:
+		return
+	_sound_all_check.set_pressed_no_signal(UiState.sound_on)
+	for kind in _sound_kind_checks:
+		var cb: CheckBox = _sound_kind_checks[kind]
+		cb.set_pressed_no_signal(UiState.sound_kind_on(kind))
+		cb.disabled = not UiState.sound_on
+	(sound_button.get_node("Speaker") as SpeakerIcon).off = not UiState.sound_on

@@ -77,6 +77,12 @@ var ils_range_circ := 0
 ## モデルはリポジトリに入れない。**フォルダが無ければ(新しく clone した環境など)、名前が残っていても自作のジェット機に戻る**ので、既定を名前にしても安全。
 const DEFAULT_AIRCRAFT_VISUAL := "k_f16"
 var aircraft_visual := DEFAULT_AIRCRAFT_VISUAL
+## 効果音(F4 のメニュー。user://ui.cfg の [sound] に保存。2026-12-05 user 指示)。sound_on = 全体、sound_kinds = 種類(`SoundManager.KINDS`)ごと。
+## 種類の既定は ON(辞書に無い種類は ON)。全体を OFF にしても、種類ごとの値は保つ。
+## 全体の既定は OFF(2026-12-05 user 指示。自作の音の多くが NG で、素材を別途検討中のため。ui.cfg に保存した値があれば、そちら)。
+const SOUND_ON_DEFAULT := false
+var sound_on := SOUND_ON_DEFAULT
+var sound_kinds := {}
 ## 保存先。検査で差し替えられるよう変数にしてある。
 var cfg_path := "user://ui.cfg"
 
@@ -146,10 +152,32 @@ func _ready() -> void:
 				var v: Variant = file.get_value("weapons_load", id)
 				if typeof(v) == TYPE_VECTOR3I:
 					weapons_load[id] = _clamp_load(v)
+		sound_on = bool(file.get_value("sound", "on", SOUND_ON_DEFAULT))
+		sound_kinds.clear()
+		if file.has_section("sound_kinds"):
+			for kind in file.get_section_keys("sound_kinds"):
+				sound_kinds[kind] = bool(file.get_value("sound_kinds", kind, true))
 		var av := str(file.get_value("ui", "aircraft_visual", DEFAULT_AIRCRAFT_VISUAL))
 		aircraft_visual = av if AircraftVisual.is_valid_name(av) else ""
 	InputActions.set_airbrake_button(airbrake_button)
 	InputActions.set_target_button(target_button)
+
+
+func set_sound_on(value: bool) -> void:
+	sound_on = value
+	_save()
+	changed.emit()
+
+
+## 種類 kind の効果音が ON か(全体の ON/OFF は見ない)。
+func sound_kind_on(kind: String) -> bool:
+	return bool(sound_kinds.get(kind, true))
+
+
+func set_sound_kind(kind: String, value: bool) -> void:
+	sound_kinds[kind] = value
+	_save()
+	changed.emit()
 
 
 func set_start_mode(value: int) -> void:
@@ -316,6 +344,9 @@ func _save() -> void:
 	file.set_value("ui", "ils_range_circ", ils_range_circ)
 	for id in weapons_load:
 		file.set_value("weapons_load", id, weapons_load[id])
+	file.set_value("sound", "on", sound_on)
+	for kind in sound_kinds:
+		file.set_value("sound_kinds", kind, sound_kinds[kind])
 	var err := file.save(cfg_path)
 	if err != OK:
 		push_warning("UI 設定を保存できない: %s (%d)" % [cfg_path, err])
