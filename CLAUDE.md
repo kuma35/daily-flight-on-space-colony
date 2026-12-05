@@ -102,6 +102,8 @@ tools/snapshot.sh hud-f16 "F-16 風 HUD を追加"    # 第2引数の一行説�
 
 リポジトリは 2026-11-29 から公開(PUBLIC)。**push の前に毎回**、これから公開される内容(`git diff origin/flight-in-colony..HEAD` の差分とコミットメッセージ・作者)に、個人情報が無いかを確認する: ホームディレクトリの絶対パス・実名・個人のメール(noreply 以外)・PC の呼び名・トークン/鍵の形・`user://` の個人データ(`ui.cfg` など)。見つかれば push せず、user に知らせる。Release の zip に入れるファイルも同様(`pack_*` の出力を展開して grep)。
 
+**push の手順は 2 つのスキル**(2026-12-05 user 指示): 「pushのみ」→ `.claude/skills/push-only/SKILL.md`、「release付きpush」(遊ぶ用の zip の Preview Release も作る)→ `.claude/skills/release-push/SKILL.md`。スキルは git に載せない(`.git/info/exclude`。この PC だけ。GitHub に上げない。user 指示)。push・Release の手順を変えたら、このスキルを直す。
+
 ### 開発環境
 
 - Godot 4.7.1 を `~/bin/Godot_v4.7.1-stable_linux.x86_64` にインストール済み、`~/bin/godot4` からシンボリックリンクで起動可能(PATH登録済み)。
