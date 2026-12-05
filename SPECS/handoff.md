@@ -27,15 +27,24 @@
 
 ## 最新の引き継ぎ(2026-12-03 夕。2026-12-05 に状態を追記)
 
-**状態**(2026-12-05 追記): `flight-in-colony`。**push 済み**(最後は
-README のコミット。その前は `f1b13f4`=ゲームの MSL の IR/RDR・遊び場の
-屋外化)。効果音(`SPECS/sound.md`。自作の合成音・F4 の音のメニュー。
-**全体の既定は OFF**。user の試聴で UI のクリック・リング以外は NG、
-外部の素材は別途検討中)は、2026-12-05 にコミット(push は未)。
-`SPECS/sound-handoff.md` は経緯として同じコミットに含めた。
-Release `preview-20261205`(prerelease。`f1b13f4` から作った遊ぶ用
-6 種 + edit-tools + SHA256SUMS)を作り、古い `preview-20261202` は
-タグごと消した(user 指示。古い Release は載せない)。
+**状態**(2026-12-05 追記): `flight-in-colony`。**push 済み
+(`d909dd9` まで)**。作業ツリーはきれい。2026-12-05 に push した分:
+- `07aaa2b` 効果音(`SPECS/sound.md`。自作の合成音・F4 の音の
+  メニュー。**全体の既定は OFF**。user の試聴で UI のクリック・
+  リング以外は NG、外部の素材は別途検討中)。
+  `SPECS/sound-handoff.md` は経緯として同じコミットに含めた。
+- `98e18cb` EU の PLD の検討の記録(`SPECS/release.md`。何もしない)。
+- `b85a421` 滑走路の番号(36/18・09/27)・HUD の G の後ろの SW/ASW・
+  端の山の診断メッセージを通常は出さない。user の確認待ちは
+  `SPECS/pending-checks.md`。
+- `d909dd9` push の手順を、プロジェクトのスキル
+  (`.claude/skills/push-only`・`release-push`)に書いた。スキルは
+  git に載せない(`.git/info/exclude`。この PC だけ)。
+
+Release は `preview-20261205` のまま(prerelease。`f1b13f4` から作った
+遊ぶ用 6 種 + edit-tools + SHA256SUMS。上の 4 コミットは入っていない)。
+古い `preview-20261202` はタグごと消した(user 指示。古い Release は
+載せない)。
 
 **この回にしたこと**(詳細は各ファイル):
 - Android の UI の整理(`1d8a8eb`。user の実機確認済み)。☰ メニュー
