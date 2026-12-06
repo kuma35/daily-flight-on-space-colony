@@ -15,6 +15,9 @@ const Recorder = preload("res://scripts/replay_recorder.gd")
 const RFile = preload("res://scripts/replay_file.gd")
 const ReplayPlayerRef = preload("res://scripts/replay_player.gd")
 const DT := 1.0 / 60.0
+const AUTO_A := "user://replays/replay-scenecheck-a.dfrp"
+const AUTO_B := "user://replays/replay-scenecheck-b.dfrp"
+const AUTO_C := "user://replays/replay-scenecheck-c.dfrp"
 
 var _failed := 0
 var _scene: Node3D
@@ -33,12 +36,10 @@ func _process(_delta: float) -> bool:
 	_scene.al_log_path = "user://autoland_log_check.txt"
 	_scene.use_dev_cfg = false
 	_scene.get_node("ColonyShell").terrain_dir = "user://terrain/__none__"
+	root.get_node("UiState").replay_enabled = true          # 利用者の設定(メニューで OFF)に左右されないように
+	_scene.autosave_path_override = AUTO_A                # 利用者の本物のファイルを消さないよう、検査用の名前へ(上限の掃除もしない)
 	root.add_child(_scene)
 	var before := _list()
-	# 5. 空
-	_scene.recorder.clear()
-	_scene.save_replay()
-	_ok(_list() == before, "記録が空のときは保存しない")
 	# 1, 2
 	for i in 120:
 		_scene._physics_process(DT)
@@ -66,24 +67,52 @@ func _process(_delta: float) -> bool:
 		if (int(f2[i * Recorder.STRIDE + Recorder.F_FLAGS]) & Recorder.FLAG_CUT) != 0:
 			cut_found = true
 	_ok(cut_found, "再スタート直後のフレームに不連続の印")
-	# 4 F5
-	var ev := InputEventAction.new()
-	ev.action = &"replay_save"
-	ev.pressed = true
-	_scene._unhandled_input(ev)
+	# 4 自動保存: 10 秒の塊ごとに追記される。F6 の前などに、書き残しも出る
+	_scene._autosave_flush()
 	var after := _list()
-	_ok(after.size() == before.size() + 1, "F5 でファイルが 1 つできる")
-	for fn in after:
-		if not (fn in before):
-			var r: Dictionary = RFile.load_file(RFile.DIR.path_join(fn))
-			_ok(bool(r["ok"]), "読み戻せる: %s" % str(r["error"]))
-			_ok(str(r["header"]["aircraft"]) == "f16", "ヘッダの機体")
-			_ok(float(r["header"]["duration"]) > 1.0, "長さ")
-			DirAccess.remove_absolute(ProjectSettings.globalize_path(RFile.DIR.path_join(fn)))
+	_ok(after.size() == before.size() + 1 and FileAccess.file_exists(AUTO_A), "飛ぶと、ファイルが自動でできる")
+	var r: Dictionary = RFile.load_file(AUTO_A)
+	_ok(bool(r["ok"]), "読み戻せる: %s" % str(r["error"]))
+	_ok(str(r["header"]["aircraft"]) == "f16", "ヘッダの機体")
+	_ok(float(r["header"]["duration"]) > 0.5, "長さ")
+	_ok(not _scene._auto_failed and _scene._auto_path == AUTO_A, "自動保存は失敗していない")
+	var n_before: int = r["frames"].size() / Recorder.STRIDE
+	for i in 700:                                    # 11 秒以上 → 10 秒の塊が自動で追記される(flush を呼ばなくても)
+		_scene._physics_process(DT)
+	var r2: Dictionary = RFile.load_file(AUTO_A)
+	_ok(r2["frames"].size() / Recorder.STRIDE >= n_before + 300, "10 秒ごとに自動で追記(%d → %d フレーム)" % [n_before, r2["frames"].size() / Recorder.STRIDE])
+	# 設定 OFF: 記録も書き込みもしない。ON に戻すと、新しいファイル
+	var ui = root.get_node("UiState")
+	ui.replay_enabled = false
+	var cnt_off: int = _scene.recorder.frame_count()
+	for i in 120:
+		_scene._physics_process(DT)
+	_ok(_scene.recorder.frame_count() == cnt_off and _scene._auto_path == "", "OFF の間は、記録もファイルも動かない")
+	ui.replay_enabled = true
+	_scene.autosave_path_override = AUTO_B
+	for i in 60:
+		_scene._physics_process(DT)
+	_ok(_scene._auto_path == AUTO_B and _scene.recorder.frame_count() > cnt_off, "ON に戻すと、新しいファイルへ記録")
 	_test_playback()
+	_test_camera()
 	print("リプレイ場面のチェック: %s" % ("OK" if _failed == 0 else "NG %d 件" % _failed))
 	quit(0 if _failed == 0 else 1)
 	return true
+
+
+## 記録を捨て、新しいファイルに書き始める(再生の時刻が 0 から並ぶように)
+func _fresh_file(sc, path: String) -> void:
+	sc._autosave_flush()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	sc.autosave_path_override = path
+	sc._auto_path = ""
+	sc.recorder.clear()
+
+
+## リプレイ p の付属ファイル(カメラ・トラック・コメント・一時ファイル)を消す
+func _cleanup_tracks(p: String) -> void:
+	for q in RFile.companions(p) + [p + ".cam.tmp"]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(q))
 
 
 func _list() -> PackedStringArray:
@@ -104,7 +133,7 @@ func _key(action: StringName) -> void:
 func _test_playback() -> void:
 	var sc = _scene
 	sc.reset_to_start()
-	sc.recorder.clear()
+	_fresh_file(sc, AUTO_C)
 	for i in 240:                                  # 4 秒。ピッチを引いて、状態を変える
 		sc.stick_pitch = 0.0
 		sc._physics_process(DT)
@@ -198,7 +227,7 @@ func _test_playback() -> void:
 		sc._physics_process(DT)
 	_ok(sc.flight.pos.distance_to(p0) > 1.0, "抜けた後は、物理が進む")
 	# 記録が空なら入らない
-	sc.recorder.clear()
+	_fresh_file(sc, AUTO_C)                              # 新しいファイル(まだ何も書いていない)+ 空のメモリ
 	_key(&"replay_toggle")
 	_ok(not sc.replay_mode, "記録が空なら、再生に入らない")
 	# 再生中の再スタートは、再生を抜ける
@@ -208,3 +237,164 @@ func _test_playback() -> void:
 	_ok(sc.replay_mode, "(再入)")
 	sc.reset_to_start()
 	_ok(not sc.replay_mode, "再スタートで再生を抜ける")
+
+
+## カメラワーク(R3): 編集停止中(F11)の手動のカメラ・種類ごとのズーム・見回し / 編集中は操作がトラックに記録される(最初の編集で新しい .cam ができる。いじらなければ作らない)・自動生成・開き直し(最新のトラックのコピー)・Delete(後ろだけ消す)・演出の速さ・抜けると視点が戻る
+func _test_camera() -> void:
+	var sc = _scene
+	var Cam = load("res://scripts/replay_camera.gd")
+	sc.reset_to_start()
+	_fresh_file(sc, AUTO_C)
+	_cleanup_tracks(AUTO_C)
+	for i in 600:                                   # 10 秒
+		sc._physics_process(DT)
+	sc._cam_track.clear()
+	var fov0: float = sc.camera.fov
+	var tp0: bool = sc.third_person
+	_key(&"replay_toggle")
+	_ok(sc.replay_mode and sc._cam_eff_kind == Cam.COCKPIT and sc._cam_track.is_empty() and not sc._cam_edit_paused, "入った直後は、トラックが空・編集中・一人称(Cockpit)")
+	sc._cam_track_path = ""
+	_ok(RFile.track_files(AUTO_C).is_empty(), "いじらなければ、トラックのファイルは作らない")
+	# --- 編集停止中(F11): 手動。記録しない ---
+	_key(&"replay_cam_pause")
+	_ok(sc._cam_edit_paused, "F11 で編集停止中")
+	sc._update_replay_ui()
+	_ok(sc._rec_badge.visible and sc._rec_badge.text.contains("編集停止中"), "編集停止中は左上に表示(%s)" % sc._rec_badge.text)
+	_key(&"replay_cam_next")
+	_ok(sc._cam_kind == Cam.CHASE and sc.third_person, "F8 で Chase(外観視点)")
+	_key(&"replay_cam_5")
+	_ok(sc._cam_kind == Cam.OVAL and sc.third_person, "数字キー 5 で Oval を直接選ぶ")
+	_key(&"replay_cam_1")
+	_ok(sc._cam_kind == Cam.COCKPIT and not sc.third_person, "数字キー 1 で Cockpit")
+	_key(&"replay_cam_3")
+	sc._physics_process(DT)
+	sc._process(0.016)
+	_ok(sc._cam_kind == Cam.BROAD and sc.third_person, "数字キー 3 で Broad")
+	_ok(sc._cam_track.is_empty() and RFile.track_files(AUTO_C).is_empty(), "編集停止中の操作は、トラックにも記録されず、ファイルも作らない")
+	# Broad のカメラは、機体の真横
+	var ac: Vector3 = sc.flight.pos
+	var off: Vector3 = sc.camera.global_transform.origin - ac
+	_ok(off.length() > 10.0 and off.length() < 80.0, "Broad のカメラは、機体の近く(%.1f m)" % off.length())
+	var fwd: Vector3 = -sc.flight.basis.z
+	_ok(absf(off.normalized().dot(fwd)) < 0.35, "Broad のカメラは、機体の真横(前後成分 %.2f)" % off.normalized().dot(fwd))
+	# 種類ごとのズーム: Broad を寄る → Broad の距離が縮む。Chase の chase_zoom は変わらない
+	var chase_before: float = sc.chase_zoom
+	var d_before: float = off.length()
+	sc._zoom_input(3.0)
+	sc._physics_process(DT)
+	sc._process(0.016)
+	var d_after: float = (sc.camera.global_transform.origin - sc.flight.pos).length()
+	_ok(d_after < d_before * 0.85, "ホイールで Broad の距離が縮む(%.1f → %.1f)" % [d_before, d_after])
+	_ok(sc.chase_zoom == chase_before and sc._cam_zoom_of(Cam.BROAD) < 1.0 and sc._cam_zoom_of(Cam.OVAL) == 1.0, "ズームは種類ごと(Chase・Oval は変わらない)")
+	# 一人称と Fly-by は、画角でズーム
+	sc._cam_kind = Cam.COCKPIT
+	sc._cam_sync_third(false)
+	sc._zoom_input(5.0)
+	sc._physics_process(DT)
+	sc._process(0.016)
+	_ok(sc._cam_zoom_of(Cam.COCKPIT) < 1.0 and sc.camera.fov < sc._cam_base_fov - 1.0, "Cockpit のホイールは画角(%.1f → %.1f)" % [sc._cam_base_fov, sc.camera.fov])
+	# 見回し(手動の Broad)
+	sc._cam_kind = Cam.BROAD
+	sc._cam_sync_third(true)
+	sc._cam_zoom[Cam.BROAD] = 1.0
+	sc.look_yaw = 0.0
+	sc._physics_process(DT)
+	sc._process(0.016)
+	var look_a: Vector3 = -sc.camera.global_transform.basis.z
+	sc.look_yaw = 40.0
+	sc._process(0.016)
+	var look_b: Vector3 = -sc.camera.global_transform.basis.z
+	_ok(look_a.angle_to(look_b) > 0.5, "手動のカメラは、見回しで向きが変わる(%.2f rad)" % look_a.angle_to(look_b))
+	sc.look_yaw = 0.0
+	_key(&"replay_cam_auto")
+	_key(&"replay_cam_clear")
+	_key(&"replay_fx_slower")
+	_ok(sc._cam_track.is_empty() and RFile.track_files(AUTO_C).is_empty(), "編集停止中は、O・Delete・演出の速さも断られる")
+	_key(&"replay_cam_pause")
+	_ok(not sc._cam_edit_paused, "もう一度 F11 で編集を再開")
+	sc._update_replay_ui()
+	_ok(not sc._rec_badge.visible, "再開すると、表示が消える")
+	# --- 編集中: 操作がトラックになる ---
+	_key(&"replay_cam_auto")
+	_ok(not sc._cam_track.is_empty(), "O で自動のトラック(%d キー)" % sc._cam_track.keys.size())
+	var made: Array = RFile.track_files(AUTO_C)
+	_ok(made.size() == 1 and sc._cam_track_path == made[0] and str(made[0]).begins_with(AUTO_C + ".") and str(made[0]).ends_with(".cam"), "最初の編集で、新しいトラックのファイル(<名前>.dfrp.<日時>.cam)ができる")
+	sc._physics_process(DT)
+	sc._process(0.016)
+	var ev: Dictionary = sc._cam_track.evaluate(sc._replay_render_time())
+	_ok(sc._cam_eff_kind == int(ev["kind"]), "トラックに従って、種類が決まる(%s)" % Cam.name_of(sc._cam_eff_kind))
+	var n_keys: int = sc._cam_track.keys.size()
+	sc._replay.seek(4.0)
+	sc._replay_physics(0.0)
+	var k_before: int = sc._cam_shown_kind()
+	var z_before: float = sc._cam_shown_zoom()
+	sc._zoom_input(3.0)
+	_ok(sc._cam_shown_zoom() < z_before and sc._cam_track.keys.size() >= n_keys, "トラックに従っている間のホイールは、そのカメラの距離(画角)を、トラックに書く(%.2f → %.2f)" % [z_before, sc._cam_shown_zoom()])
+	_key(&"replay_cam_next")
+	var kn: int = (k_before + 1) % Cam.COUNT
+	_ok(sc._cam_shown_kind() == kn and sc._replay.time == 4.0, "F8 が、その時刻のキーになり、すぐ映像が替わる")
+	sc._replay.seek(1.0)
+	sc._replay_physics(0.0)
+	var k1: int = sc._cam_shown_kind()
+	sc._replay.seek(4.5)
+	sc._replay_physics(0.0)
+	_ok(sc._cam_shown_kind() == kn and k1 != -1, "4 秒のキーは、その後も効く")
+	# 保存した最新のトラックのコピーで、開き直す。いじらなければ、新しいファイルは作らない
+	var saved_keys: int = sc._cam_track.keys.size()
+	_ok(sc.replay_open_file(sc._replay_path), "ファイルを開き直せる")
+	_ok(sc._cam_track.keys.size() == saved_keys and sc._cam_track_path == "", "開き直すと、最新のトラックのコピーが作業用になる(%d キー。まだファイルは作らない)" % sc._cam_track.keys.size())
+	_ok(RFile.track_files(AUTO_C).size() == 1, "いじらずに終われば、新しいトラックは作られない")
+	# いじると、新しいファイルになる。元のトラックは変わらない
+	var orig: String = RFile.track_files(AUTO_C)[0]
+	var orig_text := FileAccess.get_file_as_string(orig)
+	sc._replay.seek(2.0)
+	sc._replay_physics(0.0)
+	_key(&"replay_cam_6")
+	var all: Array = RFile.track_files(AUTO_C)
+	_ok(all.size() == 2 and sc._cam_track_path != orig and FileAccess.get_file_as_string(orig) == orig_text, "いじると、新しいトラックのファイルができる(元のトラックは、そのまま)")
+	_ok(RFile.list_tracks(AUTO_C).size() == 2 and str(RFile.list_tracks(AUTO_C)[0]["path"]) == sc._cam_track_path, "一覧は、新しい順(いちばん上が、いま作ったもの)")
+	# Delete: いまの時刻より後のキーを消す
+	sc._replay.seek(2.0)
+	sc._replay_physics(0.0)
+	var before_del: int = sc._cam_track.keys.size()
+	_key(&"replay_cam_clear")
+	var after_ok := true
+	for k in sc._cam_track.keys:
+		if float(k["t"]) > 2.0:
+			after_ok = false
+	_ok(after_ok and sc._cam_track.keys.size() < before_del, "Delete で、いまの時刻より後のキーが消える(%d → %d)" % [before_del, sc._cam_track.keys.size()])
+	_ok(RFile.track_files(AUTO_C).size() == 2, "Delete は、新しいファイルを足さない(いまのトラックへ保存)")
+	# 演出の速さ: 編集中は、トラックのキーに記録され、時間の進みに効く(編集用の速さとは別)
+	var edit_sp: float = sc._replay.speed()
+	sc._replay.seek(1.0)
+	sc._replay_physics(0.0)
+	_key(&"replay_fx_slower")
+	_ok(absf(float(sc._cam_track.evaluate(1.6)["speed"]) - 0.5) < 1e-6 and sc._replay.speed() == edit_sp, "PageDown で演出が 0.5 倍(編集用の速さは変わらない)")
+	sc._replay.seek(1.6)
+	sc._replay_physics(0.0)
+	var t1: float = sc._replay.time
+	sc._replay.playing = true
+	sc._replay_physics(1.0)
+	_ok(absf(sc._replay.time - t1 - 0.5 * edit_sp) < 0.12, "時間は演出の速さで進む(%.2f)" % (sc._replay.time - t1))
+	sc._replay.playing = false
+	# コメント(トラック)
+	sc._cam_track.comment = "離陸から着陸まで"
+	sc._cam_touched()
+	_ok(RFile.track_info(sc._cam_track_path)["comment"] == "離陸から着陸まで" and RFile.list_tracks(AUTO_C)[0]["comment"] == "離陸から着陸まで", "トラックのコメントが、.cam に保存される")
+	# 抜けると、視点・画角が戻る
+	_key(&"replay_toggle")
+	_ok(not sc.replay_mode and sc.third_person == tp0 and absf(sc.camera.fov - fov0) < 1e-3, "抜けると、視点の種類・画角が、入る前に戻る")
+	# ファイルの再生のあとの、メモリの再生は、前のカット割りを持ち越さない
+	_ok(not sc._cam_track.is_empty(), "(前提)ファイルの再生のトラックが、作業用に残っている")
+	sc._auto_failed = true
+	_key(&"replay_toggle")
+	_ok(sc.replay_mode and sc._replay_path == "" and sc._cam_track.is_empty() and sc._cam_track_path == "", "メモリの再生は、空のトラックで始まる")
+	_key(&"replay_cam_6")
+	_ok(RFile.track_files(AUTO_C).size() == 2, "メモリの再生では、トラックのファイルを作らない")
+	_key(&"replay_toggle")
+	sc._auto_failed = false
+	# 後始末
+	for p in [AUTO_A, AUTO_B, AUTO_C]:
+		_cleanup_tracks(p)
+		for q in [p, p + ".tmp"]:
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(q))

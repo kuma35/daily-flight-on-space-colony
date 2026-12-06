@@ -7,7 +7,7 @@ extends SceneTree
 ## アクションとして反応すること、メニューを開いている間は pressed() が false になることを見る。
 ## 同じ物理キーを2つのアクションへ割り当てていないかも見る(意図せぬ衝突を防ぐ)。
 ## ただし、場面・モードが別で同時に使わない組は許す(2026-11-06 ユーザー判断)。Shift = ゲームの MSL と、編集モードの 5 倍の刻み(2026-12-03。編集中は撃たない)。
-const SHARED_ACROSS_SCENES := [[&"bldg_raise", &"home_floor_up"], [&"bldg_lower", &"home_floor_down"], [&"move_forward", &"stick_push"], [&"move_back", &"stick_pull"], [&"turn_left", &"stick_left"], [&"turn_right", &"stick_right"], [&"toggle_flight_mode", &"gear_toggle"], [&"home_yaw_right", &"ils_select"], [&"home_yaw_left", &"autoland"], [&"fire_gun", &"replay_play"], [&"stick_left", &"replay_back"], [&"stick_right", &"replay_fwd"], [&"stick_push", &"replay_faster"], [&"stick_pull", &"replay_slower"]]   # G: 屋外のビークルの走行 ⇔ 飛行(旧 F。2026-11-28)= F-16 の脚(場面が別。2026-11-25)。F-16 の操縦桿 = 屋外の前進・旋回と同じ矢印キー(場面が別。2026-11-21)。リプレイの再生中(R2)は、操縦桿・ゲームの GUN と同じキー(再生中は操縦しない。モードが別。2026-12-06)
+const SHARED_ACROSS_SCENES := [[&"bldg_raise", &"home_floor_up"], [&"bldg_lower", &"home_floor_down"], [&"move_forward", &"stick_push"], [&"move_back", &"stick_pull"], [&"turn_left", &"stick_left"], [&"turn_right", &"stick_right"], [&"toggle_flight_mode", &"gear_toggle"], [&"home_yaw_right", &"ils_select"], [&"home_yaw_left", &"autoland"], [&"fire_gun", &"replay_play"], [&"stick_left", &"replay_back"], [&"stick_right", &"replay_fwd"], [&"stick_push", &"replay_faster"], [&"stick_pull", &"replay_slower"], [&"course_pitch_up", &"replay_fx_faster"], [&"course_pitch_down", &"replay_fx_slower"]]   # G: 屋外のビークルの走行 ⇔ 飛行(旧 F。2026-11-28)= F-16 の脚(場面が別。2026-11-25)。F-16 の操縦桿 = 屋外の前進・旋回と同じ矢印キー(場面が別。2026-11-21)。リプレイの再生中(R2)は、操縦桿・ゲームの GUN と同じキー(再生中は操縦しない。モードが別。2026-12-06)
 
 var _failed := 0
 

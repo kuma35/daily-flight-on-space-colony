@@ -1,0 +1,229 @@
+extends RefCounted
+## Replay camera track: keyframes (time, rig kind, distance, blend) + auto generation + JSON.
+##
+## JP: カメラ・トラック(SPECS/replay.md R3)。リプレイの時刻ごとの「どのカメラワークか」の記録。
+## キー = {t(先頭からの秒), kind(replay_camera.gd の種類), dist(距離の倍率), blend(前のキーから、なめらかに移る秒。0 = カット)}。
+## 飛行の記録とは別のデータ(`<リプレイ>.dfrp.cam` の JSON)。1 つの飛行に、いくつでも作れる。
+
+const Cam = preload("res://scripts/replay_camera.gd")
+const Recorder = preload("res://scripts/replay_recorder.gd")
+
+const FORMAT := 1
+const DEFAULT_BLEND := 1.0
+## 演出の速さ(スロー・早送り。キーに持たせ、書き出しにも効く)。編集用の速さ(replay_player の speed。保存しない)とは別。
+const FX_SPEEDS := [0.25, 0.5, 1.0, 2.0, 4.0]
+const FX_MIN := 0.1
+const FX_MAX := 4.0
+const COALESCE_S := 0.25         # これより近いキーは、置き換える
+const MIN_SHOT_S := 3.0          # 自動: 1 カットの最短
+const MAX_SHOT_S := 9.0          # 自動: 事件が無いときの、1 カットの最長(次の種類へ)
+const STEP_S := 0.5              # 自動: 記録を調べる間隔
+const ROLL_RATE := 2.0           # 自動: この角速度(rad/s)以上のロールで Orbit
+const CYCLE := [Cam.CHASE, Cam.OVAL, Cam.BROAD, Cam.LEAD, Cam.FLYBY]
+
+var keys: Array = []             # [{t, kind, dist, blend}] を t の昇順
+var comment := ""                # 1 行のコメント(どういう場面のトラックか。user 指示 2026-12-07)
+
+
+func is_empty() -> bool:
+	return keys.is_empty()
+
+
+func clear() -> void:
+	keys.clear()
+	comment = ""
+
+
+## t にキーを置く。近いキー(COALESCE_S 以内)は、置き換える。
+func set_key(t: float, kind: int, dist: float, blend := DEFAULT_BLEND, speed := 1.0) -> void:
+	keys = keys.filter(func(k): return absf(float(k["t"]) - t) >= COALESCE_S)
+	keys.append({"t": t, "kind": kind, "dist": dist, "blend": blend, "speed": speed})
+	keys.sort_custom(func(a, b): return float(a["t"]) < float(b["t"]))
+
+
+## ズームの変更。近く(COALESCE_S 以内)に、同じ種類のキーがあれば、その dist だけ変える(ブレンドは保つ)。無ければ、短いブレンドのキーを置く。
+func set_zoom(t: float, kind: int, dist: float) -> void:
+	for k in keys:
+		if absf(float(k["t"]) - t) < COALESCE_S and int(k["kind"]) == kind:
+			k["dist"] = dist
+			return
+	set_key(t, kind, dist, 0.4, float(evaluate(t)["speed"]))
+
+
+## 演出の速さの変更。近くにキーがあればその speed だけ変える。無ければ、いまの種類・距離のまま、速さだけ違うキーを置く(速さは 0.4 秒かけて移る)。
+func set_speed(t: float, kind: int, dist: float, speed: float) -> void:
+	speed = clampf(speed, FX_MIN, FX_MAX)
+	for k in keys:
+		if absf(float(k["t"]) - t) < COALESCE_S:
+			k["speed"] = speed
+			return
+	set_key(t, kind, dist, 0.4, speed)
+
+
+## t より後のキーを取り除いて返す(Delete。後ろのカット割りを消す)。
+func take_after(t: float) -> Array:
+	var after := keys.filter(func(k): return float(k["t"]) > t)
+	keys = keys.filter(func(k): return float(k["t"]) <= t)
+	return after
+
+
+## 時刻 t のカメラ: {kind, dist, from_kind, from_dist, mix}。mix < 1 の間は、from から kind へ移っている最中。
+func evaluate(t: float) -> Dictionary:
+	if keys.is_empty():
+		return {"kind": Cam.CHASE, "dist": 1.0, "from_kind": Cam.CHASE, "from_dist": 1.0, "mix": 1.0, "speed": 1.0}
+	var i := 0
+	for n in keys.size():
+		if float(keys[n]["t"]) <= t:
+			i = n
+	var cur: Dictionary = keys[i]
+	var out := {"kind": int(cur["kind"]), "dist": float(cur["dist"]), "from_kind": int(cur["kind"]), "from_dist": float(cur["dist"]), "mix": 1.0, "speed": float(cur.get("speed", 1.0))}
+	var blend := float(cur["blend"])
+	if i > 0 and blend > 0.0 and t - float(cur["t"]) < blend:
+		var prev: Dictionary = keys[i - 1]
+		out["from_kind"] = int(prev["kind"])
+		out["from_dist"] = float(prev["dist"])
+		out["mix"] = clampf((t - float(cur["t"])) / blend, 0.0, 1.0)
+		out["speed"] = lerpf(float(prev.get("speed", 1.0)), float(cur.get("speed", 1.0)), float(out["mix"]))
+	return out
+
+
+# --- 自動生成 -------------------------------------------------------------------
+
+## 記録(player)から、カメラ・トラックのキーを作る。規則:
+##   墜落の 3 秒前から後 3 秒 = Fly-by / 接地(着陸)の 2 秒前から 3 秒間 = Fly-by / 離陸 = Broad(4 秒)/ 強いロール(ROLL_RATE 以上)の間 = Orbit。
+##   それ以外は、CYCLE の順に、MAX_SHOT_S ごとに替える。どのカットも、MIN_SHOT_S 以上(事件は、最短の間は待つ)。
+## 戻り値 = キーの配列(set_key 済みの形)。
+static func generate(player) -> Array:
+	var out: Array = []
+	if player == null or player.duration <= 0.0:
+		return out
+	var windows := _event_windows(player)
+	var cur := Cam.CHASE
+	var shot_t := 0.0
+	var cycle_i := 0
+	out.append({"t": 0.0, "kind": cur, "dist": 1.0, "blend": 0.0})
+	var t := STEP_S
+	while t < player.duration:
+		var want := _desired(windows, t)
+		var held := t - shot_t
+		if want >= 0 and want != cur and held >= MIN_SHOT_S:
+			cur = want
+			shot_t = t
+			out.append({"t": t, "kind": cur, "dist": 1.0, "blend": 0.0 if cur == Cam.FLYBY else DEFAULT_BLEND})
+		elif want < 0 and held >= MAX_SHOT_S:
+			cycle_i = (cycle_i + 1) % CYCLE.size()
+			if CYCLE[cycle_i] == cur:
+				cycle_i = (cycle_i + 1) % CYCLE.size()
+			cur = CYCLE[cycle_i]
+			shot_t = t
+			out.append({"t": t, "kind": cur, "dist": 1.0, "blend": 0.0 if cur == Cam.FLYBY else DEFAULT_BLEND})
+		t += STEP_S
+	return out
+
+
+## 記録から、事件の窓 [{a, b, kind, prio}] を作る。
+static func _event_windows(player) -> Array:
+	var w: Array = []
+	var S := Recorder.STRIDE
+	var n: int = player.count
+	var prev_flags := 0
+	var roll_start := -1.0
+	for i in n:
+		var t: float = player.frames[i * S + Recorder.F_T] - player.frames[Recorder.F_T]
+		var flags := int(player.frames[i * S + Recorder.F_FLAGS])
+		var cut := (flags & Recorder.FLAG_CUT) != 0
+		if i > 0 and not cut:
+			if (flags & Recorder.FLAG_CRASHED) != 0 and (prev_flags & Recorder.FLAG_CRASHED) == 0:
+				w.append({"a": maxf(t - 3.0, 0.0), "b": t + 3.0, "kind": Cam.FLYBY, "prio": 3})
+			if (flags & Recorder.FLAG_WOW) != 0 and (prev_flags & Recorder.FLAG_WOW) == 0 and (flags & Recorder.FLAG_CRASHED) == 0:
+				w.append({"a": maxf(t - 2.0, 0.0), "b": t + 3.0, "kind": Cam.FLYBY, "prio": 2})
+			if (flags & Recorder.FLAG_WOW) == 0 and (prev_flags & Recorder.FLAG_WOW) != 0:
+				w.append({"a": t, "b": t + 4.0, "kind": Cam.BROAD, "prio": 1})
+		var p := absf(player.frames[i * S + Recorder.F_OMEGA])         # ロール角速度(機体軸の p)
+		if p >= ROLL_RATE and (flags & Recorder.FLAG_CRASHED) == 0:
+			if roll_start < 0.0:
+				roll_start = t
+		elif roll_start >= 0.0:
+			if t - roll_start >= 0.4:
+				w.append({"a": roll_start, "b": t, "kind": Cam.ORBIT, "prio": 0})
+			roll_start = -1.0
+		prev_flags = flags
+	if roll_start >= 0.0:
+		w.append({"a": roll_start, "b": player.duration, "kind": Cam.ORBIT, "prio": 0})
+	return w
+
+
+## t にかかる窓のうち、優先度が最も高いものの種類(無ければ -1)。
+static func _desired(windows: Array, t: float) -> int:
+	var best := -1
+	var best_prio := -1
+	for x in windows:
+		if t >= float(x["a"]) and t <= float(x["b"]) and int(x["prio"]) > best_prio:
+			best = int(x["kind"])
+			best_prio = int(x["prio"])
+	return best
+
+
+# --- 保存・読み込み -------------------------------------------------------------
+
+func to_json() -> String:
+	var d := {"format": FORMAT, "keys": keys}
+	if comment != "":
+		d["comment"] = comment
+	return JSON.stringify(d)
+
+
+## JSON の文字から、キーを読む。形が壊れたキーは捨てる(落ちない)。戻り値 = 読めたキー数(-1 = JSON として読めない)。
+func from_json(text: String) -> int:
+	var parser := JSON.new()
+	if parser.parse(text) != OK:                  # 壊れた文字でも、エンジンのエラーを出さない
+		return -1
+	var data = parser.data
+	if not (data is Dictionary) or int(data.get("format", 0)) != FORMAT or not (data.get("keys") is Array):
+		return -1
+	var c = data.get("comment", "")
+	comment = _one_line(str(c)) if c is String else ""
+	var ok: Array = []
+	for k in data["keys"]:
+		if not (k is Dictionary) or not (k.has("t") and k.has("kind")):
+			continue
+		var t = k["t"]
+		var kind = k["kind"]
+		if not (t is float or t is int) or not (kind is float or kind is int):
+			continue
+		var ti := float(t)
+		var ki := int(kind)
+		if is_nan(ti) or is_inf(ti) or ti < 0.0 or ki < 0 or ki >= Cam.COUNT:
+			continue
+		var d = k.get("dist", 1.0)
+		var b = k.get("blend", DEFAULT_BLEND)
+		var sp = k.get("speed", 1.0)
+		ok.append({"t": ti, "kind": ki, "dist": clampf(float(d) if (d is float or d is int) else 1.0, 0.2, 6.0),
+			"blend": clampf(float(b) if (b is float or b is int) else DEFAULT_BLEND, 0.0, 10.0),
+			"speed": clampf(float(sp) if (sp is float or sp is int) else 1.0, FX_MIN, FX_MAX)})
+	ok.sort_custom(func(a, b): return float(a["t"]) < float(b["t"]))
+	keys = ok
+	return ok.size()
+
+
+## 1 行のコメントにする(改行は空白に。前後の空白は除く)。
+static func _one_line(text: String) -> String:
+	return text.replace("\r", " ").replace("\n", " ").strip_edges()
+
+
+## ファイルへ(一時ファイル → 改名)。成功なら OK。
+func save(path: String) -> int:
+	var tmp := path + ".tmp"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return FileAccess.get_open_error()
+	f.store_string(to_json())
+	f.close()
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), ProjectSettings.globalize_path(path))
+
+
+## ファイルから。無い・壊れているときは、空のまま false。
+func load_file(path: String) -> bool:
+	if not FileAccess.file_exists(path):
+		return false
+	return from_json(FileAccess.get_file_as_string(path)) >= 0

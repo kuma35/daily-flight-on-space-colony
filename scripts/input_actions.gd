@@ -96,9 +96,8 @@ const BINDINGS := {
 	&"course_pitch_down": [KEY_PAGEDOWN],
 	# スクリーンショット(scripts/screenshot.gd): F12 = そのまま、Alt+F12 = 画面の表示を消して(物理キーのアクションは修飾キーを無視するので、Alt は押されたイベントで見る)
 	&"screenshot": [KEY_F12],
-	# リプレイ(SPECS/replay.md): F5 = 直近の飛行の記録をファイルへ保存(F-16 の場面。scripts/replay_recorder.gd・replay_file.gd)
-	&"replay_save": [KEY_F5],
-	# リプレイの再生(R2。F-16 の場面): F6 = いまの記録(メモリ)を再生 / 再生をやめて操縦へ戻る、F7 = 保存した最新のファイルを再生。
+	# リプレイ(SPECS/replay.md): 飛行は自動で記録・保存される(scripts/replay_recorder.gd・replay_file.gd)。F5 は空き(保存キーは不要になった。2026-12-06 user 指示)
+	# リプレイの再生(R2。F-16 の場面): F6 = いまの記録(メモリ)を再生 / 再生をやめて操縦へ戻る、F7 = リプレイの選択画面(記録・カメラ・トラックを選んで再生。コメント・キーの一覧)。
 	# 再生中だけ: Space = 再生 / 停止、← → = 5 秒 戻る / 進む、↑ ↓ = 速く / 遅く(負の速さ = 巻き戻し)、Home / End = 先頭 / 末尾。矢印・Space は操縦桿・ゲームの GUN と同じキー(再生中は操縦しないので、場面のモードが別)
 	&"replay_toggle": [KEY_F6],
 	&"replay_load": [KEY_F7],
@@ -109,6 +108,23 @@ const BINDINGS := {
 	&"replay_slower": [KEY_DOWN],
 	&"replay_home": [KEY_HOME],
 	&"replay_end": [KEY_END],
+	# リプレイのカメラワーク(R3): F8 = 次のカメラ(手動)、O = 自動でカメラ・トラックを作る、F11 = 編集停止中(カメラ操作を記録しない)⇔ 編集中(既定。操作はトラックに記録される)、
+	# Delete = いまより後のキーを消す。ホイール = ズーム(カメラごと)、マウス・E X S D = 見回し(トラックが空か、編集停止中のとき)
+	# PageUp/PageDown = 演出の速さ(スロー・早送り。編集中だけ。トラックのキーになり、書き出しにも効く)。↑↓ は編集用の速さ(保存しない)
+	&"replay_fx_slower": [KEY_PAGEDOWN],
+	&"replay_fx_faster": [KEY_PAGEUP],
+	# 1〜7 = カメラを直接選ぶ(Cockpit・Chase・Broad・Lead・Oval・Orbit・Fly-by。再生中だけ。Alt + 数字は機体選択なので、Alt つきは無視する)
+	&"replay_cam_1": [KEY_1],
+	&"replay_cam_2": [KEY_2],
+	&"replay_cam_3": [KEY_3],
+	&"replay_cam_4": [KEY_4],
+	&"replay_cam_5": [KEY_5],
+	&"replay_cam_6": [KEY_6],
+	&"replay_cam_7": [KEY_7],
+	&"replay_cam_next": [KEY_F8],
+	&"replay_cam_pause": [KEY_F11],
+	&"replay_cam_auto": [KEY_O],
+	&"replay_cam_clear": [KEY_DELETE],
 	# F-16 の追尾視点のズーム(寄る / 引く)。マウスのホイール(MOUSE_BINDINGS)だけ。キーは無い
 	&"zoom_in": [],
 	&"zoom_out": [],

@@ -14,6 +14,9 @@ const AircraftSpec = preload("res://scripts/aircraft_spec.gd")
 const ReplayRecorder = preload("res://scripts/replay_recorder.gd")
 const ReplayFile = preload("res://scripts/replay_file.gd")
 const ReplayPlayer = preload("res://scripts/replay_player.gd")
+const ReplayCamera = preload("res://scripts/replay_camera.gd")
+const ReplayCameraTrack = preload("res://scripts/replay_camera_track.gd")
+const ReplayBrowser = preload("res://scripts/replay_browser.gd")
 const AirportScript = preload("res://scripts/airport.gd")
 const Autoland = preload("res://scripts/f16_autoland.gd")
 const TouchControlsScript = preload("res://scripts/android/touch_controls.gd")
@@ -229,8 +232,13 @@ var chase_zoom := 1.0                # 追尾視点のカメラ距離の倍率(1
 var _zoom_target := 1.0
 var _look_keys := false               # キー・HAT で見回している最中か(`_update_look` が更新)
 var _crash_time := 0.0
-## リプレイの記録(SPECS/replay.md R1)。物理ステップごとに capture し、F5 で保存。状態は読むだけ
+## リプレイの記録(SPECS/replay.md R1)。物理ステップごとに capture し、10 秒ごとにファイルへ自動で追記(自動保存)。状態は読むだけ
 var recorder = ReplayRecorder.new()
+## 自動保存(SPECS/replay.md)。_auto_path = いま書いているファイル("" = まだ・使わない)。autosave_path_override = 検査・計測用(/dev/null でもよい。空なら既定の名前)
+var autosave_path_override := ""
+var _auto_path := ""
+var _auto_failed := false
+var _replay_path := ""                  # いま再生しているファイル("" = メモリ)
 ## リプレイの再生(R2)。再生中は、操縦・物理・武器を止め、記録した状態を機体に当てる(`_replay_physics`)。抜けると、入る前の状態から続ける
 var replay_mode := false
 var _replay: ReplayPlayer = null
@@ -241,6 +249,24 @@ var _replay_label: Label = null
 var _replay_bar: ProgressBar = null
 var _replay_text_cache := ""
 var _hud_hidden_by_replay := false       # 再生中の外観視点(三人称)で、HUD を隠しているか(user 指示 2026-12-06)
+## リプレイのカメラワーク(R3)。_cam_kind = 手動の種類(replay_camera.gd)、_cam_zoom = 種類ごとのズーム(追尾は chase_zoom)、
+## _cam_track = 作業用のカメラ・トラック(開いたとき、最新のトラックをコピーしたもの。最初に編集したとき、新しいファイルとして保存する)、
+## _cam_track_path = その保存先("" = まだ作っていない = いじっていない)、_cam_edit_paused = 編集停止中(F11。トラックに従わず、操作を記録しない)
+var _cam_kind := 1
+var _cam_eff_kind := 1                    # いま画面に出している種類(トラックに従っているときは、トラックの種類)
+var _cam_zoom := {}
+var _cam_track = ReplayCameraTrack.new()
+var _cam_track_path := ""
+var _cam_save_failed := false             # トラックの保存に失敗した通知を、1 度だけ出す
+var _cam_edit_paused := false
+var _cam_last_rec_zoom := -1.0            # 手動の見かけのズームが、これと違えば、キーにする(トラックが空の間)
+var _browser = null                       # F7 の選択画面(replay_browser.gd)。開いている間だけ
+var _browser_mouse_mode := Input.MOUSE_MODE_CAPTURED
+var _cam_base_fov := 75.0
+var _cam_len_scale := 1.0                 # 機体の全長 / 基準(ReplayCamera.BASE_LEN)
+var _replay_last_step := 0.0              # 直近の物理ステップで進んだ再生の時間(s。補間の時刻に使う)
+var _replay_cam_label: Label = null
+var _rec_badge: Label = null              # 編集停止中の表示(左上。メニューのボタンの右)
 var _hud_before_replay := true           # 隠す前の HUD の表示(戻すときに使う。隠している間に Y を押すと反転する)
 ## 再生中に上書きする F16Flight の変数(入る前に控え、抜けるときに戻す)
 const REPLAY_FLIGHT_VARS := ["pos", "vel", "basis", "omega", "thrust", "throttle", "pitch", "roll", "yaw", "pitch_trim_dh", "flap_pos", "airbrake_pos",
@@ -309,6 +335,7 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
+	_autosave_flush()
 	GravityState.set_source(GravityState.Source.FIXED)
 
 
@@ -415,20 +442,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	if not UiState.accepts_input():
 		return
-	if third_person and event.is_action_pressed(&"zoom_in"):
-		apply_zoom(_wheel_notches(event))
+	if (third_person or replay_mode) and event.is_action_pressed(&"zoom_in"):
+		_zoom_input(_wheel_notches(event))
 		return
-	if third_person and event.is_action_pressed(&"zoom_out"):
-		apply_zoom(-_wheel_notches(event))
-		return
-	if event.is_action_pressed(&"replay_save"):
-		save_replay()
+	if (third_person or replay_mode) and event.is_action_pressed(&"zoom_out"):
+		_zoom_input(-_wheel_notches(event))
 		return
 	if event.is_action_pressed(&"replay_toggle"):
 		replay_toggle()
 		return
 	if event.is_action_pressed(&"replay_load"):
-		replay_start_latest_file()
+		replay_browser_toggle()
 		return
 	if replay_mode:
 		# JP: 再生中は、操縦・脚・武器などの操作を受けない。再生の操作と、視点(V・C・Y・ホイール・マウス)だけ
@@ -439,6 +463,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			return
 	if event.is_action_pressed(&"toggle_view"):
 		toggle_third_person()
+		if replay_mode and _replay != null and not _cam_following():
+			_cam_kind = ReplayCamera.CHASE if third_person else ReplayCamera.COCKPIT      # 手動の種類を、V の結果に合わせる(トラックが空か編集停止中)
 	elif event.is_action_pressed(&"center_view"):
 		# JP: 見回し(マウス・タッチ)を正面へ戻す(C。Android の CENTER ボタン。user 指示 2026-12-03)。_update_look が LOOK_RATE で戻す
 		_mouse_yaw = 0.0
@@ -859,6 +885,7 @@ func _physics_process(delta: float) -> void:
 			_cancel_autoland("AUTOLAND 終了(墜落)")
 		game_range.step_missile(delta)     # 飛んでいるミサイルは、墜落中も進める(空中で止めない)
 		recorder.capture(delta, flight, TimeState.time_sec)     # 墜落の様子も残す
+		_autosave_tick()
 		if _crash_time >= RESTART_DELAY:
 			reset_to_start()
 		return
@@ -901,6 +928,7 @@ func _physics_process(delta: float) -> void:
 	if flight.crashed and flight.crash_reason == "ground":
 		_rest_on_ground()
 	recorder.capture(delta, flight, TimeState.time_sec)
+	_autosave_tick()
 
 
 ## Android のみ: 接地中にスロットル 0% なら、ホイールブレーキを掛ける(ブレーキのボタンを置かないため。user 指示 2026-12-03)。戻り値はブレーキの量(0〜1)。
@@ -914,44 +942,12 @@ func _auto_wheel_brake() -> float:
 	return clampf((Autoland.BRAKE_ZERO_ABOVE - speed) / (Autoland.BRAKE_ZERO_ABOVE - Autoland.BRAKE_FULL_BELOW), 0.0, 1.0)
 
 
-# --- リプレイの再生(R2。SPECS/replay.md) ---------------------------------------
-
-## F6: 再生中なら抜けて操縦へ戻る。そうでなければ、いまの記録(メモリ)を再生する。
-func replay_toggle() -> void:
-	if replay_mode:
-		replay_stop()
-		return
-	var frames: PackedFloat64Array = recorder.frames()
-	replay_start(frames, {"aircraft": aircraft_type}, "メモリ")
-
-
-## F7: 保存した最新のファイルを再生する(ファイルの選択は R7)。
-func replay_start_latest_file() -> void:
-	var path: String = ReplayFile.latest_path()
-	if path == "":
-		_replay_notice("REPLAY: 保存したファイルが無い(F5 で保存)", true)
-		return
-	var r: Dictionary = ReplayFile.load_file(path)
-	if not bool(r["ok"]):
-		_replay_notice("REPLAY: 読めない(%s)" % str(r["error"]), true)
-		return
-	var header: Dictionary = r["header"]
-	if str(header.get("aircraft", "")) != aircraft_type:
-		_replay_notice("REPLAY: 機体が違う(記録 %s、いま %s)。F2 で機体を合わせてから" % [str(header.get("aircraft", "?")), aircraft_type], true)
-		return
-	var terrain = shell.terrain if shell != null else null
-	var warn: PackedStringArray = ReplayFile.compare(header, terrain)
-	if not warn.is_empty():
-		_replay_notice("REPLAY: 注意 %s%s(表示が崩れる恐れ)" % [warn[0], "" if warn.size() == 1 else " ほか %d 件" % (warn.size() - 1)])
-	replay_start(r["frames"], header, path.get_file())
-
-
 ## frames を再生する。2 フレーム未満なら断る。再生中でなければ、いまの状態を控える。
-func replay_start(frames: PackedFloat64Array, header: Dictionary, source: String) -> void:
+func replay_start(frames: PackedFloat64Array, header: Dictionary, source: String) -> bool:
 	var player := ReplayPlayer.new()
 	if not player.load_frames(frames, header):
 		_replay_notice("REPLAY: 記録がまだ無い", true)
-		return
+		return false
 	if not replay_mode:
 		if _autoland != null:
 			_cancel_autoland("AUTOLAND 解除(リプレイ)")
@@ -960,6 +956,17 @@ func replay_start(frames: PackedFloat64Array, header: Dictionary, source: String
 		for v in REPLAY_FLIGHT_VARS:
 			_replay_saved[v] = flight.get(v)
 		game_range.drop_seeker()
+		_replay_saved["third_person"] = third_person
+		_replay_saved["chase_zoom"] = chase_zoom
+		_replay_saved["zoom_target"] = _zoom_target
+		_replay_saved["fov"] = camera.fov
+		_cam_base_fov = camera.fov
+		ReplayCamera.physics = ColonyPhysics
+		_cam_len_scale = clampf(float(AircraftSpec.load_spec(aircraft_type).get("length_m", ReplayCamera.BASE_LEN)) / ReplayCamera.BASE_LEN, 0.3, 3.0)
+		_cam_kind = ReplayCamera.CHASE if third_person else ReplayCamera.COCKPIT
+		_cam_eff_kind = _cam_kind
+		_cam_zoom = {}
+	_cam_edit_paused = false
 	_replay = player
 	_replay_source = source
 	replay_mode = true
@@ -969,13 +976,20 @@ func replay_start(frames: PackedFloat64Array, header: Dictionary, source: String
 	_replay_text_cache = ""
 	_replay_physics(0.0)
 	_replay_notice("REPLAY: 再生 %s(%s)。Space 再生/停止  ←→ 5 秒  ↑↓ 速さ  F6 で戻る" % [source, ReplayPlayer.clock_text(player.duration)])
+	return true
 
 
 ## 再生をやめる。restore = true なら、入る前の状態へ戻して操縦を続ける(false = 再スタートなど、戻さない)。
 func replay_stop(restore := true) -> void:
 	if not replay_mode:
 		return
+	_close_browser()
 	replay_mode = false
+	camera.fov = _replay_saved.get("fov", camera.fov)
+	chase_zoom = _replay_saved.get("chase_zoom", chase_zoom)
+	_zoom_target = _replay_saved.get("zoom_target", _zoom_target)
+	if _replay_saved.has("third_person") and third_person != _replay_saved["third_person"]:
+		toggle_third_person()
 	if restore:
 		for v in REPLAY_FLIGHT_VARS:
 			flight.set(v, _replay_saved[v])
@@ -1002,7 +1016,9 @@ func replay_stop(restore := true) -> void:
 func _replay_physics(delta: float) -> void:
 	if _replay == null:
 		return
-	var jumped: bool = _replay.advance(delta)
+	var before: float = _replay.time
+	var jumped: bool = _replay.advance(delta * _fx_speed_now())     # 編集用の速さは advance の中、演出の速さはここで掛ける
+	_replay_last_step = 0.0 if jumped else _replay.time - before
 	_replay_apply(_replay.sample())
 	if jumped:
 		aircraft_sound.reprime()                   # シーク・不連続: 脚・墜落の状態が飛ぶので、その音を鳴らさない
@@ -1041,6 +1057,225 @@ func _replay_apply(fr: PackedFloat64Array) -> void:
 	flight.yaw = -fr[R.F_DR] / (flight.DR_MAX * (flight.RUDDER_GROUND_GAIN if flight.wow else 1.0))
 
 
+# --- リプレイのカメラワーク(R3) ---------------------------------------------------
+
+## 再生中のホイール。トラックに従っている間は、いまのカメラの距離(画角)を変え、その時刻のキーに入れる。トラックが空の間は、手動のズーム(追尾は従来のズーム)を変え、キーにする。編集停止中は、手動のズームを変えるだけ(記録しない)。
+func _zoom_input(notches: float) -> void:
+	if not replay_mode:
+		apply_zoom(notches)
+		return
+	if _cam_following():
+		var kind := _cam_shown_kind()
+		var lim: Vector2 = Vector2(_zoom_min(), 1.0) if kind == ReplayCamera.CHASE else ReplayCamera.zoom_limits(kind)     # Chase は従来のズームの範囲(F11 で手動へ移っても飛ばない)
+		var cur := float(_cam_track.evaluate(_replay.time)["dist"])
+		_cam_track.set_zoom(_replay.time, kind, clampf(cur * pow(ZOOM_STEP, notches), lim.x, lim.y))
+		_cam_touched()
+		return
+	if _cam_kind == ReplayCamera.CHASE:
+		apply_zoom(notches)
+	else:
+		var lim2: Vector2 = ReplayCamera.zoom_limits(_cam_kind)
+		_cam_zoom[_cam_kind] = clampf(_cam_zoom_of(_cam_kind) * pow(ZOOM_STEP, notches), lim2.x, lim2.y)
+	if not _cam_edit_paused:
+		_cam_seed_track()
+		var z := _zoom_target if _cam_kind == ReplayCamera.CHASE else _cam_zoom_of(_cam_kind)
+		_cam_track.set_zoom(_replay.time, _cam_kind, z)
+		_cam_touched()
+
+
+func _cam_zoom_of(kind: int) -> float:
+	return chase_zoom if kind == ReplayCamera.CHASE else float(_cam_zoom.get(kind, 1.0))
+
+
+func _cam_sync_third(want: bool) -> void:
+	if want != third_person:
+		toggle_third_person()
+
+
+## 再生の時刻(描画の補間に合わせる: 物理の 1 ステップ前と今の間)
+func _replay_render_time() -> float:
+	var f := clampf(Engine.get_physics_interpolation_fraction(), 0.0, 1.0)
+	return maxf(_replay.time - (1.0 - f) * _replay_last_step, 0.0)
+
+
+func _cam_fov(zoom: float) -> float:
+	return rad_to_deg(2.0 * atan(tan(deg_to_rad(_cam_base_fov) * 0.5) * zoom))
+
+
+## ズームのうち、画角に掛かる分(距離でズームする種類は 1.0)。
+func _cam_fov_zoom(kind: int, zoom: float) -> float:
+	return zoom if ReplayCamera.zooms_by_fov(kind) else 1.0
+
+
+## 種類 kind のカメラの位置・向き。zoom = その種類のズーム。with_look = 見回し(手動のとき)を重ねる。
+func _rig_transform(kind: int, zoom: float, pos: Vector3, q: Quaternion, t: float, with_look: bool) -> Transform3D:
+	var scale := zoom if kind == ReplayCamera.CHASE else (1.0 if ReplayCamera.zooms_by_fov(kind) else zoom) * _cam_len_scale
+	var xf: Transform3D = ReplayCamera.compute(kind, pos, Basis(q), t, scale, _replay, CHASE_UP, CHASE_BACK)
+	if kind != ReplayCamera.COCKPIT:
+		var h: float = flight.Gear.height_above_surface_at(flight, xf.origin)
+		if h < CHASE_GROUND_MARGIN:
+			xf.origin += ColonyPhysics.up_at(xf.origin) * (CHASE_GROUND_MARGIN - h)
+	if with_look and kind > ReplayCamera.CHASE:
+		xf.basis = xf.basis * Basis(Vector3.UP, deg_to_rad(look_yaw)) * Basis(Vector3.RIGHT, deg_to_rad(look_pitch))
+	return xf
+
+
+## 再生中のカメラ(`_update_view` から)。トラックに従う: トラックの種類(切り替えの間は、前の種類となめらかに混ぜる)。手動: 選んだ種類(追尾・一人称は従来の視点)。
+func _apply_replay_camera(pos: Vector3, q: Quaternion) -> void:
+	if _replay == null:
+		return
+	var t := _replay_render_time()
+	if _cam_following():
+		var ev: Dictionary = _cam_track.evaluate(t)
+		var kind := int(ev["kind"])
+		_cam_eff_kind = kind
+		_cam_sync_third(kind != ReplayCamera.COCKPIT)
+		var xf := _rig_transform(kind, float(ev["dist"]), pos, q, t, false)
+		var fz := _cam_fov_zoom(kind, float(ev["dist"]))
+		var mix := float(ev["mix"])
+		if mix < 1.0:
+			var fk := int(ev["from_kind"])
+			xf = ReplayCamera.blend(_rig_transform(fk, float(ev["from_dist"]), pos, q, t, false), xf, mix)
+			fz = lerpf(_cam_fov_zoom(fk, float(ev["from_dist"])), fz, mix)
+		camera.global_transform = xf
+		camera.fov = _cam_fov(fz)
+		return
+	_cam_eff_kind = _cam_kind
+	var z := _cam_zoom_of(_cam_kind)
+	camera.fov = _cam_fov(_cam_fov_zoom(_cam_kind, z))
+	if _cam_kind > ReplayCamera.CHASE:
+		camera.global_transform = _rig_transform(_cam_kind, z, pos, q, t, true)
+
+
+## トラックに従って映しているか(編集停止中でなく、トラックにキーがある)。
+func _cam_following() -> bool:
+	return not _cam_edit_paused and not _cam_track.is_empty()
+
+
+## 画面に出している種類(トラックに従っているときは、トラックの種類。それ以外は、手動で選んだ種類)。
+func _cam_shown_kind() -> int:
+	return int(_cam_track.evaluate(_replay.time)["kind"]) if _cam_following() else _cam_kind
+
+
+## 画面に出している距離(画角)の倍率。
+func _cam_shown_zoom() -> float:
+	if _cam_following():
+		return float(_cam_track.evaluate(_replay.time)["dist"])
+	return _cam_zoom_of(_cam_kind)
+
+
+## 演出の速さ: トラックに従っている間はトラックの値、それ以外は 1(演出は付かない)。
+func _fx_speed_now() -> float:
+	if _cam_following():
+		return float(_cam_track.evaluate(_replay.time)["speed"])
+	return 1.0
+
+
+## トラックが空なら、いまの映像のカメラを先頭(0 秒)のキーにする(これまでの見え方を、編集のあとも保つ)。
+func _cam_seed_track() -> void:
+	if _cam_track.is_empty():
+		var k := _cam_shown_kind()
+		_cam_track.set_key(0.0, k, _cam_shown_zoom(), 0.0, 1.0)
+
+
+## 作業用トラックを編集した: 初めてなら新しいファイルにして、保存する(いじらなければ、ファイルは作らない)。
+func _cam_touched() -> void:
+	_cam_track_persist()
+
+
+## PageUp / PageDown キー: 演出の速さを 1 段変え、その時刻のキーに記録する(編集停止中は変えられない)。
+func _cam_fx_step(dir: int) -> void:
+	if _cam_edit_paused:
+		_replay_notice("REPLAY: 編集停止中(F11 で解除)。演出の速さは変えられない", true)
+		return
+	_cam_seed_track()
+	var cur := float(_cam_track.evaluate(_replay.time)["speed"])
+	var steps: Array = ReplayCameraTrack.FX_SPEEDS
+	var i := 0
+	for n in steps.size():
+		if absf(float(steps[n]) - cur) < absf(float(steps[i]) - cur):
+			i = n
+	var fx := float(steps[clampi(i + dir, 0, steps.size() - 1)])
+	_cam_track.set_speed(_replay.time, _cam_shown_kind(), _cam_shown_zoom(), fx)
+	_cam_touched()
+
+
+## 数字キー 1〜7 でカメラを直接選ぶ。Alt つき(機体選択)は無視。選んだら true。
+func _replay_cam_direct(event: InputEvent) -> bool:
+	if event is InputEventKey and (event as InputEventKey).alt_pressed:
+		return false
+	for i in ReplayCamera.COUNT:
+		if event.is_action_pressed(StringName("replay_cam_%d" % (i + 1))):
+			_cam_select(i)
+			return true
+	return false
+
+
+## カメラを選ぶ。編集中は、その時刻のキーになる(以後のトラックが変わる)。編集停止中は、見るだけ。
+func _cam_select(kind: int) -> void:
+	var prev := _cam_shown_kind()
+	var prev_zoom := _cam_shown_zoom()
+	_cam_kind = kind                                      # 手動の表示(トラックが空か、編集停止中のときに使う)の種類
+	if kind == prev and not _cam_edit_paused and not _cam_track.is_empty():
+		return                                            # 同じカメラ: キーを足さない
+	_cam_sync_third(kind != ReplayCamera.COCKPIT)
+	if _cam_edit_paused:
+		return
+	if _cam_track.is_empty():
+		_cam_track.set_key(0.0, prev, prev_zoom, 0.0, 1.0)
+	_cam_track.set_key(_replay.time, kind, _cam_zoom_of(kind), ReplayCameraTrack.DEFAULT_BLEND, float(_cam_track.evaluate(_replay.time)["speed"]))
+	_cam_touched()
+
+
+func _cam_next() -> void:
+	_cam_select((_cam_shown_kind() + 1) % ReplayCamera.COUNT)
+
+
+## F11: 編集停止中(カメラ操作を見るだけにして、記録しない)⇔ 編集中。
+func _cam_pause_toggle() -> void:
+	if _cam_edit_paused:
+		_cam_edit_paused = false
+		_replay_notice("REPLAY: 編集を再開(カメラ操作はトラックに記録される)")
+		return
+	if _cam_following():                                  # 停止した瞬間の映像から、手動で続ける
+		_cam_kind = _cam_shown_kind()
+		var z := _cam_shown_zoom()
+		if _cam_kind == ReplayCamera.CHASE:
+			_zoom_target = clampf(z, _zoom_min(), 1.0)
+			chase_zoom = _zoom_target
+		else:
+			_cam_zoom[_cam_kind] = z
+	_cam_edit_paused = true
+	_replay_notice("REPLAY: 編集停止中。カメラ操作はトラックに記録されない(F11 で解除)")
+
+
+## O: 自動のカット割りで、作業用トラックのキーを置き換える(元のトラックは、コピーなので変わらない)。
+func _cam_auto() -> void:
+	if _cam_edit_paused:
+		_replay_notice("REPLAY: 編集停止中(F11 で解除)", true)
+		return
+	var keys: Array = ReplayCameraTrack.generate(_replay)
+	if keys.is_empty():
+		_replay_notice("REPLAY: 自動のカメラを作れない(記録が短い)", true)
+		return
+	_cam_track.keys = keys
+	_cam_touched()
+	_replay_notice("REPLAY: 自動のカメラ %d カット" % keys.size())
+
+
+## Delete: いまの時刻より後のキーを消す(後ろのカット割りをやり直す)。
+func _cam_clear() -> void:
+	if _cam_edit_paused:
+		_replay_notice("REPLAY: 編集停止中(F11 で解除)", true)
+		return
+	var gone := _cam_track.take_after(_replay.time).size()
+	if gone == 0:
+		_replay_notice("REPLAY: これより後ろにキーは無い", true)
+		return
+	_cam_touched()
+	_replay_notice("REPLAY: これより後ろのキーを %d 個消した" % gone)
+
+
 ## 再生中の外観視点(三人称)では、HUD を消す(機体を見るため)。一人称・再生を抜けたときは、元の表示へ戻す。
 func _update_replay_hud() -> void:
 	var hide := replay_mode and third_person
@@ -1072,6 +1307,20 @@ func _replay_input(event: InputEvent) -> bool:
 		_replay.seek(0.0)
 	elif event.is_action_pressed(&"replay_end"):
 		_replay.seek(_replay.duration)
+	elif event.is_action_pressed(&"replay_fx_faster"):
+		_cam_fx_step(1)
+	elif event.is_action_pressed(&"replay_fx_slower"):
+		_cam_fx_step(-1)
+	elif _replay_cam_direct(event):
+		pass
+	elif event.is_action_pressed(&"replay_cam_next"):
+		_cam_next()
+	elif event.is_action_pressed(&"replay_cam_pause"):
+		_cam_pause_toggle()
+	elif event.is_action_pressed(&"replay_cam_auto"):
+		_cam_auto()
+	elif event.is_action_pressed(&"replay_cam_clear"):
+		_cam_clear()
 	else:
 		return false
 	_replay_physics(0.0)                          # 止まっていても、シーク・速さの変更を、すぐ画面に出す
@@ -1090,12 +1339,14 @@ func _ensure_replay_ui() -> void:
 	panel.offset_left = -330.0                     # 画面の上の中央(下の左側は HUD の文字、左上はメニューと通知で、重なる)
 	panel.offset_right = 330.0
 	panel.offset_top = 16.0
-	panel.offset_bottom = 92.0
+	panel.offset_bottom = 140.0
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var box := VBoxContainer.new()
 	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_replay_label = Label.new()
 	_replay_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_replay_cam_label = Label.new()
+	_replay_cam_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_replay_bar = ProgressBar.new()
 	_replay_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_replay_bar.show_percentage = false
@@ -1103,13 +1354,23 @@ func _ensure_replay_ui() -> void:
 	_replay_bar.max_value = 1.0
 	var help := Label.new()
 	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	help.text = "Space 再生/停止  ←→ 5 秒  ↑↓ 速さ  Home/End 先頭/末尾  V 視点  F6 終了"
+	help.text = "Space 再生/停止  ←→ 5 秒  ↑↓ 速さ  Home/End 先頭/末尾  F6 終了  F7 リプレイ選択\n1〜7 / F8 カメラ  ホイール ズーム  O 自動  Del いまより後を消す  F11 編集停止 ⇔ 再開\n操作はトラックに記録される(編集停止中は記録しない)  ↑↓ = 編集用の速さ(保存しない)  PgUp/PgDn = 演出の速さ(記録する)"
 	help.add_theme_font_size_override("font_size", 13)
 	box.add_child(_replay_label)
+	box.add_child(_replay_cam_label)
 	box.add_child(_replay_bar)
 	box.add_child(help)
 	panel.add_child(box)
 	_replay_ui.add_child(panel)
+	_rec_badge = Label.new()                             # 記録中は、左上に赤く出す(操作バーと同じ層。撮影では、操作バーといっしょに隠れる)
+	_rec_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_rec_badge.position = Vector2(250.0, 24.0)
+	_rec_badge.add_theme_color_override("font_color", Color(1.0, 0.25, 0.25))
+	_rec_badge.add_theme_font_size_override("font_size", 22)
+	_rec_badge.add_theme_color_override("font_outline_color", Color.BLACK)
+	_rec_badge.add_theme_constant_override("outline_size", 6)
+	_rec_badge.visible = false
+	_replay_ui.add_child(_rec_badge)
 	add_child(_replay_ui)
 
 
@@ -1121,6 +1382,16 @@ func _update_replay_ui() -> void:
 	if text != _replay_text_cache:
 		_replay_text_cache = text
 		_replay_label.text = text
+	var state := "PAUSED" if _cam_edit_paused else ("TRACK %d" % _cam_track.keys.size() if not _cam_track.is_empty() else "TRACK 0")
+	if _rec_badge != null:
+		_rec_badge.visible = _cam_edit_paused
+		if _cam_edit_paused:
+			_rec_badge.text = "■ 編集停止中  F11 で解除"
+	var fx := _fx_speed_now()
+	var fx_text := "" if absf(fx - 1.0) < 0.005 else "  演出 x%s" % ("%.2f" % fx).rstrip("0").rstrip(".")
+	var cam_text := "CAM %s  zoom %s  %s%s" % [ReplayCamera.name_of(_cam_eff_kind), ("%.2f" % _cam_shown_zoom()).rstrip("0").rstrip("."), state, fx_text]
+	if _replay_cam_label.text != cam_text:
+		_replay_cam_label.text = cam_text
 	_replay_bar.value = _replay.time / maxf(_replay.duration, 0.001)
 
 
@@ -1416,21 +1687,170 @@ func _android_view_setup() -> void:
 func autoland_active() -> bool:
 	return _autoland != null
 
+# --- 自動保存(飛行は常に記録し、CHUNK_FRAMES(10 秒)ごとにファイルへ追記する) ---------------------
 
-## リプレイの保存(F5): 直近の記録を `user://replays/` へ。結果は画面の短い文で知らせる。
-func save_replay() -> void:
-	var frames: PackedFloat64Array = recorder.frames()
-	if frames.size() < ReplayRecorder.STRIDE * 2:
-		_replay_notice("REPLAY: 記録がまだ無い", true)
+## 設定(UiState.replay_enabled)と記録の状態を合わせる。切ったら、書き残しを出して、ファイルを閉じる(次に ON にすると、新しいファイル)。
+func _autosave_sync() -> void:
+	var want: bool = UiState.replay_enabled
+	if recorder.enabled == want:
+		return
+	if not want:
+		_autosave_flush()
+		_auto_path = ""
+		recorder.keep_pending = false
+	recorder.enabled = want
+	_auto_failed = false
+	if want:
+		recorder.mark_cut()                      # OFF の間の位置の飛びを、補間しない(新しいファイルの先頭も不連続)
+
+
+func _autosave_tick() -> void:
+	_autosave_sync()
+	if not recorder.enabled or _auto_failed:
+		return
+	if _auto_path == "":
+		_autosave_start()
+		if _auto_path == "":
+			return
+	if recorder.pending_count() >= ReplayFile.CHUNK_FRAMES:
+		_autosave_flush()
+
+
+func _autosave_start() -> void:
+	if autosave_path_override == "" and (DisplayServer.get_name() == "headless" or UiState.cfg_path != "user://ui.cfg"):
+		_auto_failed = true                                  # 検査(headless・検査用の設定)では、利用者の本物の user://replays に書かない・掃除しない
+		recorder.keep_pending = false
 		return
 	var terrain = shell.terrain if shell != null else null
-	var header: Dictionary = ReplayFile.make_header(aircraft_type, terrain, frames)
-	var path: String = ReplayFile.default_path()
-	var err: int = ReplayFile.save(path, header, frames)
+	var header: Dictionary = ReplayFile.make_header(aircraft_type, terrain, PackedFloat64Array())
+	var path: String = autosave_path_override if autosave_path_override != "" else ReplayFile.default_path()
+	var err: int = ReplayFile.begin(path, header)
 	if err != OK:
-		_replay_notice("REPLAY: 保存に失敗(%s)" % error_string(err), true)
+		_auto_failed = true
+		_replay_notice("REPLAY: 自動保存を始められない(%s)。記録はメモリだけ(F6 で再生できる)" % error_string(err), true)
+		recorder.keep_pending = false
 		return
-	_replay_notice("REPLAY: 保存 %s(%.0f 秒)" % [path.get_file(), float(header["duration"])])
+	_auto_path = path
+	recorder.keep_pending = true
+	if autosave_path_override == "":
+		ReplayFile.prune(ReplayFile.LIMIT_BYTES, path)         # 合計が上限(100 MB)を超えていたら、古いものから消す
+
+
+## 溜まったフレームを、ファイルへ追記する。失敗しても飛行は続け、通知は 1 度だけ出す。
+func _autosave_flush() -> void:
+	if _auto_path == "" or recorder.pending_count() == 0:
+		return
+	var err: int = ReplayFile.append_chunk(_auto_path, recorder.take_pending())
+	if err != OK and not _auto_failed:
+		_auto_failed = true
+		recorder.keep_pending = false
+		_replay_notice("REPLAY: 保存に失敗(%s)。以後の記録はファイルに書かない" % error_string(err), true)
+
+
+## F6: いまの飛行の記録を再生する。ファイルへ書いてあれば、そのファイルを(カメラ・トラックもそこへ保存できる)。書けていなければ、メモリを。
+func replay_toggle() -> void:
+	if replay_mode:
+		replay_stop()
+		return
+	if not UiState.replay_enabled:
+		_replay_notice("REPLAY: リプレイ機能が OFF(F1 のメニューで ON にできる)", true)
+		return
+	_autosave_flush()
+	if not _auto_failed and _auto_path != "" and _auto_path != ReplayFile.NULL_SINK and FileAccess.file_exists(_auto_path):
+		if replay_open_file(_auto_path):
+			return
+	_replay_path = ""
+	_cam_track = ReplayCameraTrack.new()                      # 前のファイルのカット割りを持ち越さない(メモリ再生は、保存しない)
+	_cam_track_path = ""
+	replay_start(recorder.frames(), {"aircraft": aircraft_type}, "メモリ")
+
+
+## F7: リプレイの選択画面を開く(もう一度で閉じる)。開いている間は、飛行・再生を止め、マウスを出す。
+func replay_browser_toggle() -> void:
+	if _browser != null:
+		_browser.close()
+		return
+	if not UiState.replay_enabled:
+		_replay_notice("REPLAY: リプレイ機能が OFF(F1 のメニューで ON にできる)", true)
+		return
+	_autosave_flush()
+	_browser = ReplayBrowser.new()
+	_browser.current_path = _replay_path
+	_browser.play_requested.connect(_on_browser_play)
+	_browser.track_deleted.connect(_on_browser_track_deleted)
+	_browser.closed.connect(_on_browser_closed)
+	_browser_mouse_mode = Input.mouse_mode
+	add_child(_browser)
+	UiState.set_menu_open(true)
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+
+func _close_browser() -> void:
+	if _browser != null:
+		_browser.close()
+
+
+func _on_browser_closed() -> void:
+	_browser = null
+	UiState.set_menu_open(false)
+	Input.mouse_mode = _browser_mouse_mode
+	if _cam_track_path != "":                             # ブラウザで、いまのトラックのコメントを直したかもしれない
+		_cam_track.comment = str(ReplayFile.track_info(_cam_track_path)["comment"])
+
+
+func _on_browser_play(path: String, track_path: String) -> void:
+	_close_browser()
+	replay_open_file(path, "", track_path)
+
+
+func _on_browser_track_deleted(path: String) -> void:
+	if path == _cam_track_path:
+		_cam_track_path = ""                              # 消えたファイルへ、書き戻さない(次の編集で、新しく作る)
+
+
+## ファイルを開いて再生する。開けたら true。label = 通知の先頭に付ける(何番目か)。
+## track_path = 使うカメラ・トラック("" = そのファイルの最新)。その内容をコピーして作業用にする(最初に編集するまで、新しいファイルは作らない)。
+func replay_open_file(path: String, label := "", track_path := "") -> bool:
+	var r: Dictionary = ReplayFile.load_file(path)
+	if not bool(r["ok"]):
+		_replay_notice("REPLAY: 読めない(%s)" % str(r["error"]), true)
+		return false
+	var header: Dictionary = r["header"]
+	if str(header.get("aircraft", "")) != aircraft_type:
+		_replay_notice("REPLAY: 機体が違う(記録 %s、いま %s)。F2 で機体を合わせてから" % [str(header.get("aircraft", "?")), aircraft_type], true)
+		return false
+	var terrain = shell.terrain if shell != null else null
+	var warn: PackedStringArray = ReplayFile.compare(header, terrain)
+	if not warn.is_empty():
+		_replay_notice("REPLAY: 注意 %s%s(表示が崩れる恐れ)" % [warn[0], "" if warn.size() == 1 else " ほか %d 件" % (warn.size() - 1)])
+	var old_track = _cam_track
+	var old_track_path := _cam_track_path
+	var old_path := _replay_path
+	_cam_track = ReplayCameraTrack.new()
+	var tracks: Array = ReplayFile.track_files(path)
+	var use := track_path if track_path != "" else (str(tracks[0]) if not tracks.is_empty() else "")
+	if use != "":
+		_cam_track.load_file(use)                        # 最新(または選んだ)トラックのコピーが、作業用になる
+	_cam_track_path = ""
+	_replay_path = path
+	if not replay_start(r["frames"], header, label + path.get_file()):
+		_cam_track = old_track                           # 断られたら、いまの再生の状態を変えない
+		_cam_track_path = old_track_path
+		_replay_path = old_path
+		return false
+	return true
+
+
+## 作業用のカメラ・トラックを、再生中のファイルの横へ保存する。最初の保存で、新しいファイル(`<名前>.dfrp.<日時>.cam`)にする。メモリの再生では保存しない。
+func _cam_track_persist() -> void:
+	if _replay_path == "":
+		return
+	if _cam_track_path == "":
+		_cam_track_path = ReplayFile.new_track_path(_replay_path)
+	var err: int = _cam_track.save(_cam_track_path)
+	if err != OK and not _cam_save_failed:
+		_cam_save_failed = true
+		_replay_notice("REPLAY: カメラ・トラックを保存できない(%s)" % error_string(err), true)
 
 
 ## リプレイの通知は、左上の通知(Screenshot.notify)に出す。HUD の行は、地面の色に紛れ、他の行が増えると画面の外へ出るため(user の実機で見えなかった。2026-12-06)。
@@ -1589,6 +2009,8 @@ func _update_view() -> void:
 		_own_visual.transform = Transform3D(Basis(q), pos) * vis_local
 	else:
 		camera.global_transform = Transform3D(Basis(q) * look, pos)
+	if replay_mode:
+		_apply_replay_camera(pos, q)
 	var d: Dictionary = flight.flight_data()
 	if flight.ROTOR_RADIUS > 0.0:                                      # ヘリのロータの回転の割合は、視点(一人称・追尾)・外観の有無を問わず毎フレーム更新する(音も使う)
 		var rotor_idle: bool = flight.wow and flight.throttle < 0.02 and flight.vel.length() < 1.0

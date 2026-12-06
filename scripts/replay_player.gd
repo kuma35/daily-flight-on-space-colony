@@ -115,10 +115,24 @@ func index_at(t: float) -> int:
 	return lo
 
 
+## 時刻 t を含む「連続した区間」の始まりの時刻(それより前に、不連続の印のフレームがあれば、その時刻)。
+func segment_start(t: float) -> float:
+	var i := index_at(clampf(t, 0.0, duration))
+	while i > 0 and (int(frames[i * Recorder.STRIDE + Recorder.F_FLAGS]) & Recorder.FLAG_CUT) == 0:
+		i -= 1
+	return frames[i * Recorder.STRIDE + Recorder.F_T] - _t0
+
+
 ## いまの時刻のフレーム(STRIDE 個)。隣の 2 つの間を補間する。不連続の印の手前とは補間しない。
 func sample() -> PackedFloat64Array:
+	return sample_at(time)
+
+
+## 先頭からの秒数 t のフレーム(範囲に収める)。カメラが、先の位置(フライバイのアンカー)を調べるのにも使う。
+func sample_at(at: float) -> PackedFloat64Array:
 	var S := Recorder.STRIDE
-	var i := index_at(time)
+	at = clampf(at, 0.0, duration)
+	var i := index_at(at)
 	var out := frames.slice(i * S, (i + 1) * S)
 	if i >= count - 1:
 		return out
@@ -127,7 +141,7 @@ func sample() -> PackedFloat64Array:
 		return out
 	var ta := frames[i * S + Recorder.F_T]
 	var tb := frames[j * S + Recorder.F_T]
-	var a := clampf((_t0 + time - ta) / maxf(tb - ta, 1e-9), 0.0, 1.0)
+	var a := clampf((_t0 + at - ta) / maxf(tb - ta, 1e-9), 0.0, 1.0)
 	for k in [Recorder.F_POS, Recorder.F_POS + 1, Recorder.F_POS + 2, Recorder.F_VEL, Recorder.F_VEL + 1, Recorder.F_VEL + 2,
 			Recorder.F_OMEGA, Recorder.F_OMEGA + 1, Recorder.F_OMEGA + 2, Recorder.F_DH, Recorder.F_DA, Recorder.F_DR,
 			Recorder.F_LEF, Recorder.F_FLAP, Recorder.F_BRAKE, Recorder.F_THRUST, Recorder.F_THROTTLE, Recorder.F_CLOCK, Recorder.F_WHEEL]:

@@ -1,0 +1,365 @@
+extends CanvasLayer
+## Replay browser (F7): pick a replay and a camera track, read keys, edit one-line comments.
+##
+## JP: リプレイの選択画面(F7。SPECS/replay.md R7 の最小版。2026-12-07 user 指示)。
+##   左: リプレイの一覧(新しい順)と、そのコメント(1 行)。
+##   中: 選んだリプレイのカメラ・トラックの一覧(新しい順)と、そのコメント(1 行)。
+##   下: 選んだトラックのキーの一覧(時刻・カメラ・距離・ブレンド・演出の速さ)。
+## 「再生」で、選んだ記録を、選んだトラックのコピーで始める(`play_requested`)。
+## コメントは、Enter か、欄を離れたときに保存する(リプレイは `.dfrp.txt`、トラックは `.cam` の中)。
+## 開いている間の時間の停止・マウスの表示は、呼び出し側(f16_scene.gd)が行う。
+
+const ReplayFile = preload("res://scripts/replay_file.gd")
+const ReplayCamera = preload("res://scripts/replay_camera.gd")
+const ReplayCameraTrack = preload("res://scripts/replay_camera_track.gd")
+
+signal play_requested(path: String, track_path: String)
+signal track_deleted(path: String)
+signal closed
+
+## 一覧の最初に選ぶ記録(いま再生中のファイル。"" なら、いちばん新しい)
+var current_path := ""
+## 読むフォルダ(検査は、一時フォルダを指す)
+var folder := ReplayFile.DIR
+
+var _files: Array = []
+var _tracks: Array = []
+var _file_list: ItemList
+var _track_list: ItemList
+var _key_list: ItemList
+var _file_comment: LineEdit
+var _track_comment: LineEdit
+var _play_btn: Button
+var _del_btn: Button
+var _status: Label
+var _del_armed := false
+## コメント欄が、いま対象にしているファイルと、読み込んだときの文(選択が替わったあとでも、元の持ち主へ保存するため)
+var _file_edit_path := ""
+var _file_edit_orig := ""
+var _track_edit_path := ""
+var _track_edit_orig := ""
+var _closing := false
+
+
+func _ready() -> void:
+	layer = 100
+	var dim := ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.0, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	add_child(dim)
+	var panel := PanelContainer.new()
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_top = 0.5
+	panel.anchor_bottom = 0.5
+	panel.offset_left = -470.0
+	panel.offset_right = 470.0
+	panel.offset_top = -310.0
+	panel.offset_bottom = 310.0
+	add_child(panel)
+	var root := VBoxContainer.new()
+	root.add_theme_constant_override("separation", 6)
+	panel.add_child(root)
+	var title := Label.new()
+	title.text = "リプレイ(F7)   Esc / F7 で閉じる   リストをダブルクリック = 再生"
+	root.add_child(title)
+
+	var cols := HBoxContainer.new()
+	cols.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	cols.add_theme_constant_override("separation", 10)
+	root.add_child(cols)
+
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_child(left)
+	left.add_child(_label("リプレイ(新しい順)"))
+	_file_list = _make_list()
+	left.add_child(_file_list)
+	left.add_child(_label("リプレイのコメント(1 行)"))
+	_file_comment = _make_edit("どういう飛行か")
+	left.add_child(_file_comment)
+
+	var mid := VBoxContainer.new()
+	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cols.add_child(mid)
+	mid.add_child(_label("カメラ・トラック(新しい順)"))
+	_track_list = _make_list()
+	mid.add_child(_track_list)
+	mid.add_child(_label("トラックのコメント(1 行)"))
+	_track_comment = _make_edit("どういう場面のカメラ割りか")
+	mid.add_child(_track_comment)
+
+	root.add_child(_label("キー(選んだトラックの中身)"))
+	_key_list = ItemList.new()
+	_key_list.custom_minimum_size = Vector2(0.0, 150.0)
+	_key_list.select_mode = ItemList.SELECT_SINGLE
+	root.add_child(_key_list)
+
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", 8)
+	root.add_child(buttons)
+	_play_btn = Button.new()
+	_play_btn.text = "再生"
+	_play_btn.pressed.connect(_on_play)
+	buttons.add_child(_play_btn)
+	_del_btn = Button.new()
+	_del_btn.text = "トラックを削除"
+	_del_btn.pressed.connect(_on_delete)
+	buttons.add_child(_del_btn)
+	var close_btn := Button.new()
+	close_btn.text = "閉じる"
+	close_btn.pressed.connect(close)
+	buttons.add_child(close_btn)
+	_status = Label.new()
+	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	buttons.add_child(_status)
+
+	_file_list.item_selected.connect(_on_file_selected)
+	_file_list.item_activated.connect(func(_i): _on_play())
+	_track_list.item_selected.connect(_on_track_selected)
+	_track_list.item_activated.connect(func(_i): _on_play())
+	_file_comment.text_submitted.connect(func(_t): _commit_file_comment())
+	_file_comment.focus_exited.connect(_commit_file_comment)
+	_track_comment.text_submitted.connect(func(_t): _commit_track_comment())
+	_track_comment.focus_exited.connect(_commit_track_comment)
+	_reload()
+	_file_list.grab_focus()
+
+
+func _label(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	return l
+
+
+func _make_list() -> ItemList:
+	var l := ItemList.new()
+	l.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	l.custom_minimum_size = Vector2(0.0, 180.0)
+	l.select_mode = ItemList.SELECT_SINGLE
+	return l
+
+
+func _make_edit(hint: String) -> LineEdit:
+	var e := LineEdit.new()
+	e.placeholder_text = hint
+	e.max_length = 200
+	e.editable = false
+	return e
+
+
+func _input(event: InputEvent) -> void:
+	if event.is_action_pressed(&"menu_escape") or event.is_action_pressed(&"replay_load"):
+		close()
+		get_viewport().set_input_as_handled()
+	elif event.is_action_pressed(&"menu_main") or event.is_action_pressed(&"menu_aircraft") or event.is_action_pressed(&"menu_edit") or event.is_action_pressed(&"menu_sound"):
+		get_viewport().set_input_as_handled()                # 開いている間は、F1〜F4 のメニューを開かせない(開閉が menu_open を共有していて、食い違うため)
+
+
+## 閉じる(書きかけのコメントは、先に保存する)。
+func close() -> void:
+	if _closing:
+		return
+	_closing = true
+	_commit_file_comment()
+	_commit_track_comment()
+	closed.emit()
+	queue_free()
+
+
+## 一覧を読み直す。いま選んでいるもの(なければ current_path、それも無ければ先頭)を選び直す。
+func _reload() -> void:
+	var keep_file := _selected_file_path() if _file_list.get_selected_items().size() > 0 else current_path
+	_files = ReplayFile.list_files(folder)
+	_file_list.clear()
+	var sel := 0
+	for n in _files.size():
+		var e: Dictionary = _files[n]
+		_file_list.add_item(_file_text(e))
+		if str(e["path"]) == keep_file:
+			sel = n
+	if _files.is_empty():
+		_set_status("保存したリプレイが無い")
+		_fill_tracks()
+		return
+	_file_list.select(sel)
+	_file_list.ensure_current_is_visible()
+	_on_file_selected(sel)
+
+
+func _file_text(e: Dictionary) -> String:
+	var s := "%s  %d KB  トラック %d" % [_stamp_of(str(e["path"]).get_file()), roundi(float(e["size"]) / 1024.0), int(e["tracks"])]
+	if str(e["comment"]) != "":
+		s += "  " + str(e["comment"])
+	return s
+
+
+func _track_text(e: Dictionary) -> String:
+	var s := "%s  %d キー" % [_track_stamp(str(e["path"])), int(e["keys"])]
+	if str(e["comment"]) != "":
+		s += "  " + str(e["comment"])
+	return s
+
+
+## `replay-20261206-195601.dfrp` → `2026-12-06 19:56:01`(読めなければ、ファイル名そのまま)
+static func _stamp_of(file_name: String) -> String:
+	var re := RegEx.new()
+	re.compile("(\\d{4})(\\d\\d)(\\d\\d)-(\\d\\d)(\\d\\d)(\\d\\d)")
+	var m := re.search(file_name)
+	if m == null:
+		return file_name
+	return "%s-%s-%s %s:%s:%s" % [m.get_string(1), m.get_string(2), m.get_string(3), m.get_string(4), m.get_string(5), m.get_string(6)]
+
+
+## トラックのファイル名 `….dfrp.20261207-101500.cam` の日時。旧 `….dfrp.cam` は「(旧)」。
+static func _track_stamp(path: String) -> String:
+	var f := path.get_file()
+	if f.ends_with(".dfrp.cam"):
+		return "(旧)"
+	var re := RegEx.new()
+	re.compile("\\.dfrp\\.(\\d{4})(\\d\\d)(\\d\\d)-(\\d\\d)(\\d\\d)(\\d\\d)")
+	var m := re.search(f)
+	if m == null:
+		return f
+	return "%s-%s-%s %s:%s:%s" % [m.get_string(1), m.get_string(2), m.get_string(3), m.get_string(4), m.get_string(5), m.get_string(6)]
+
+
+func _selected_file_path() -> String:
+	var sel := _file_list.get_selected_items()
+	return "" if sel.is_empty() else str(_files[sel[0]]["path"])
+
+
+func _selected_track_path() -> String:
+	var sel := _track_list.get_selected_items()
+	return "" if sel.is_empty() else str(_tracks[sel[0]]["path"])
+
+
+func _on_file_selected(_i: int) -> void:
+	_commit_file_comment()
+	_commit_track_comment()
+	var sel := _file_list.get_selected_items()
+	if sel.is_empty():
+		return
+	_file_comment.text = str(_files[sel[0]]["comment"])
+	_file_comment.editable = true
+	_file_edit_path = str(_files[sel[0]]["path"])
+	_file_edit_orig = _file_comment.text
+	_fill_tracks()
+
+
+func _fill_tracks() -> void:
+	_tracks = ReplayFile.list_tracks(_selected_file_path()) if _file_list.get_selected_items().size() > 0 else []
+	_track_list.clear()
+	for e in _tracks:
+		_track_list.add_item(_track_text(e))
+	_del_armed = false
+	_del_btn.text = "トラックを削除"
+	_play_btn.disabled = _file_list.get_selected_items().is_empty()
+	if _tracks.is_empty():
+		_track_comment.text = ""
+		_track_comment.editable = false
+		_track_edit_path = ""
+		_del_btn.disabled = true
+		_fill_keys()
+		if _file_list.get_selected_items().size() > 0:
+			_set_status("トラックは無い(再生すると、操作で作られる)")
+		return
+	_track_list.select(0)
+	_on_track_selected(0)
+
+
+func _on_track_selected(_i: int) -> void:
+	_commit_track_comment()
+	_del_armed = false
+	_del_btn.text = "トラックを削除"
+	_del_btn.disabled = false
+	var sel := _track_list.get_selected_items()
+	if sel.is_empty():
+		return
+	_track_comment.text = str(_tracks[sel[0]]["comment"])
+	_track_comment.editable = true
+	_track_edit_path = str(_tracks[sel[0]]["path"])
+	_track_edit_orig = _track_comment.text
+	_fill_keys()
+
+
+func _fill_keys() -> void:
+	_key_list.clear()
+	var path := _selected_track_path()
+	if path == "":
+		return
+	var t := ReplayCameraTrack.new()
+	if not t.load_file(path):
+		_key_list.add_item("(読めない)")
+		return
+	for k in t.keys:
+		_key_list.add_item("%6.1f s   %-8s  距離 x%.2f   ブレンド %.1f s   演出 x%.2f" % [float(k["t"]), ReplayCamera.name_of(int(k["kind"])), float(k["dist"]), float(k["blend"]), float(k.get("speed", 1.0))])
+	if t.keys.is_empty():
+		_key_list.add_item("(キーは無い)")
+
+
+func _commit_file_comment() -> void:
+	if _file_edit_path == "":
+		return
+	var text := _file_comment.text.strip_edges()
+	if text == _file_edit_orig:
+		return
+	if ReplayFile.write_comment(_file_edit_path, text):
+		_file_edit_orig = text
+		for n in _files.size():
+			if str(_files[n]["path"]) == _file_edit_path:
+				_files[n]["comment"] = text
+				_file_list.set_item_text(n, _file_text(_files[n]))
+		_set_status("リプレイのコメントを保存した")
+	else:
+		_set_status("コメントを保存できなかった")
+
+
+func _commit_track_comment() -> void:
+	if _track_edit_path == "":
+		return
+	var text := _track_comment.text.strip_edges()
+	if text == _track_edit_orig:
+		return
+	if ReplayFile.write_track_comment(_track_edit_path, text):
+		_track_edit_orig = text
+		for n in _tracks.size():
+			if str(_tracks[n]["path"]) == _track_edit_path:
+				_tracks[n]["comment"] = text
+				_track_list.set_item_text(n, _track_text(_tracks[n]))
+		_set_status("トラックのコメントを保存した")
+	else:
+		_set_status("コメントを保存できなかった")
+
+
+func _on_play() -> void:
+	var path := _selected_file_path()
+	if path == "":
+		return
+	var tp := _selected_track_path()
+	_commit_file_comment()
+	_commit_track_comment()
+	play_requested.emit(path, tp)
+
+
+## 削除は 2 回押す(1 回目は確認)。
+func _on_delete() -> void:
+	var tp := _selected_track_path()
+	if tp == "":
+		return
+	if not _del_armed:
+		_del_armed = true
+		_del_btn.text = "もう一度で削除"
+		return
+	if DirAccess.remove_absolute(ProjectSettings.globalize_path(tp)) == OK:
+		track_deleted.emit(tp)
+		_set_status("トラックを削除した")
+	else:
+		_set_status("削除できなかった")
+	_reload()
+
+
+func _set_status(text: String) -> void:
+	if _status != null:
+		_status.text = text

@@ -44,6 +44,9 @@ const CAPACITY_S := 600.0     # 既定で残す長さ(秒)
 var interval := 1.0 / RATE_HZ
 var capacity := int(CAPACITY_S * RATE_HZ)
 var enabled := true
+## true の間、書いたフレームを「まだファイルに書いていない分」にも溜める(自動保存用。`take_pending()` で取り出す)
+var keep_pending := false
+var _pending := PackedFloat64Array()
 
 var _buf := PackedFloat64Array()
 var _head := 0            # 次に書く位置(フレーム番号)
@@ -64,8 +67,20 @@ func mark_cut() -> void:
 	_acc = interval          # 次の capture で、すぐ 1 フレーム取る
 
 
+## まだファイルに書いていないフレームを、取り出して空にする(STRIDE の倍数)。
+func take_pending() -> PackedFloat64Array:
+	var out := _pending
+	_pending = PackedFloat64Array()
+	return out
+
+
+func pending_count() -> int:
+	return _pending.size() / STRIDE
+
+
 ## 全部捨てる。
 func clear() -> void:
+	_pending = PackedFloat64Array()
 	_head = 0
 	_count = 0
 	_acc = interval
@@ -143,6 +158,8 @@ func _write(flight, clock: float) -> void:
 	_buf[o + F_FLAGS] = float(flags)
 	_buf[o + F_CLOCK] = clock
 	_buf[o + F_WHEEL] = flight.wheel_depth
+	if keep_pending:
+		_pending.append_array(_buf.slice(o, o + STRIDE))
 	_head = (_head + 1) % capacity
 	_count = mini(_count + 1, capacity)
 

@@ -158,6 +158,7 @@ func _ready() -> void:
 	gravity_option.item_selected.connect(func(i: int) -> void: GravityState.set_mode(i as GravityState.GravityMode))
 	_build_extra_toggles()
 	_build_heli_check()
+	_build_replay_enabled_check()
 	_build_replay_bar_check()
 	_build_outdoor_weapons_check()
 	_build_msl_load_row()
@@ -257,8 +258,29 @@ var heli_check: CheckBox
 var heli_speed_check: CheckBox
 
 
-## リプレイの操作バーを、スクリーンショット・録画に写すか(F-16 のページ。既定は写さない)。
+## リプレイの操作バーを、スクリーンショット・録画に写すか(F1 のメニュー。既定は写さない)。
 var replay_bar_check: CheckBox
+var replay_enabled_check: CheckBox
+
+
+## リプレイ機能(飛行の自動記録)を使うか(F1 のメニュー。既定は使う。切ると、記録もファイルへの書き込みもしない)。
+func _build_replay_enabled_check() -> void:
+	replay_enabled_check = CheckBox.new()
+	replay_enabled_check.text = "リプレイ機能を使う(飛行を自動で記録する。F6・F7 で再生。切ると記録も保存もしない)"
+	replay_enabled_check.set_pressed_no_signal(UiState.replay_enabled)
+	replay_enabled_check.toggled.connect(UiState.set_replay_enabled)
+	_add_main_check(replay_enabled_check)
+
+
+## F1(ハンバーガー)のメニューの、「端の山を表示」の次に足す(コードで足す = 場面の .tscn は変えない)。
+func _add_main_check(check: CheckBox) -> void:
+	var items: Node = mountain_check.get_parent()
+	items.add_child(check)
+	var at := mountain_check.get_index() + 1
+	for c in [replay_enabled_check, replay_bar_check]:      # 先に足したものの後ろへ(順に並べる)
+		if c != null and c != check and c.get_parent() == items and c.get_index() >= at:
+			at = c.get_index() + 1
+	items.move_child(check, at)
 
 
 func _build_replay_bar_check() -> void:
@@ -266,7 +288,7 @@ func _build_replay_bar_check() -> void:
 	replay_bar_check.text = "リプレイの操作バーを、スクリーンショット・録画に写す(既定は写さない。Alt+F12 は全部消す)"
 	replay_bar_check.set_pressed_no_signal(UiState.replay_bar_in_capture)
 	replay_bar_check.toggled.connect(UiState.set_replay_bar_in_capture)
-	f16_page.add_child(replay_bar_check)
+	_add_main_check(replay_bar_check)
 
 
 func _build_heli_check() -> void:
