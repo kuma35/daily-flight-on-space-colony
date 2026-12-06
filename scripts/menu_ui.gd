@@ -158,6 +158,7 @@ func _ready() -> void:
 	gravity_option.item_selected.connect(func(i: int) -> void: GravityState.set_mode(i as GravityState.GravityMode))
 	_build_extra_toggles()
 	_build_heli_check()
+	_build_replay_bar_check()
 	_build_outdoor_weapons_check()
 	_build_msl_load_row()
 	_build_sound_menu()
@@ -254,6 +255,18 @@ func _select_action_index(event: InputEvent) -> int:
 ## ヘリ(UH-1J)の操縦補助のチェック(UH-1J を選んでいるときだけ出す。コードで足す = 場面の .tscn は変えない)。
 var heli_check: CheckBox
 var heli_speed_check: CheckBox
+
+
+## リプレイの操作バーを、スクリーンショット・録画に写すか(F-16 のページ。既定は写さない)。
+var replay_bar_check: CheckBox
+
+
+func _build_replay_bar_check() -> void:
+	replay_bar_check = CheckBox.new()
+	replay_bar_check.text = "リプレイの操作バーを、スクリーンショット・録画に写す(既定は写さない。Alt+F12 は全部消す)"
+	replay_bar_check.set_pressed_no_signal(UiState.replay_bar_in_capture)
+	replay_bar_check.toggled.connect(UiState.set_replay_bar_in_capture)
+	f16_page.add_child(replay_bar_check)
 
 
 func _build_heli_check() -> void:

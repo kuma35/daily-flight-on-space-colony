@@ -57,6 +57,8 @@ var relaxed_sink := false
 var heli_assist := true
 ## ロボット・ビークルで、ゲームの GUN・MSL を使う(メニュー。user://ui.cfg に保存。既定 off。user 指示 2026-12-03)。
 var outdoor_weapons := false
+## リプレイの操作バーを、スクリーンショット・録画に写すか(既定は写さない。2026-12-06 user 指示)。Alt+F12 は、これに関わらず全部消す
+var replay_bar_in_capture := false
 ## ゲームの MSL・GUN の満載の数(機体ごと。F2 で決める。user://ui.cfg の [weapons_load] に保存。user 指示 2026-12-04・12-05)。
 ## キー = 機体の id(f16・f4ej・a6m・spad13・uh1j・robot・vehicle)、値 = Vector3i(赤外線, レーダー, GUN の弾)。
 ## MSL は各 0〜MSL_LOAD_MAX、GUN は 0〜GUN_LOAD_MAX。
@@ -140,6 +142,7 @@ func _ready() -> void:
 		heli_assist = bool(file.get_value("ui", "heli_assist", true))
 		heli_signed_speed = bool(file.get_value("ui", "heli_signed_speed", true))
 		outdoor_weapons = bool(file.get_value("ui", "outdoor_weapons", false))
+		replay_bar_in_capture = bool(file.get_value("ui", "replay_bar_in_capture", false))
 		ils_range_circ = clampi(int(file.get_value("ui", "ils_range_circ", 0)), 0, ILS_RANGE_CIRC_OPTIONS.size() - 1)
 		weapons_load.clear()
 		if file.has_section("msl_load"):              # 2026-12-04 の版(MSL だけ。Vector2i)。GUN は既定で補う
@@ -210,6 +213,12 @@ func ils_range_circ_m() -> float:
 
 func set_heli_assist(value: bool) -> void:
 	heli_assist = value
+	_save()
+	changed.emit()
+
+
+func set_replay_bar_in_capture(value: bool) -> void:
+	replay_bar_in_capture = value
 	_save()
 	changed.emit()
 
@@ -341,6 +350,7 @@ func _save() -> void:
 	file.set_value("ui", "heli_assist", heli_assist)
 	file.set_value("ui", "heli_signed_speed", heli_signed_speed)
 	file.set_value("ui", "outdoor_weapons", outdoor_weapons)
+	file.set_value("ui", "replay_bar_in_capture", replay_bar_in_capture)
 	file.set_value("ui", "ils_range_circ", ils_range_circ)
 	for id in weapons_load:
 		file.set_value("weapons_load", id, weapons_load[id])

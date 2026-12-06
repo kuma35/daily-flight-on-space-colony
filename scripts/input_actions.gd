@@ -96,6 +96,19 @@ const BINDINGS := {
 	&"course_pitch_down": [KEY_PAGEDOWN],
 	# スクリーンショット(scripts/screenshot.gd): F12 = そのまま、Alt+F12 = 画面の表示を消して(物理キーのアクションは修飾キーを無視するので、Alt は押されたイベントで見る)
 	&"screenshot": [KEY_F12],
+	# リプレイ(SPECS/replay.md): F5 = 直近の飛行の記録をファイルへ保存(F-16 の場面。scripts/replay_recorder.gd・replay_file.gd)
+	&"replay_save": [KEY_F5],
+	# リプレイの再生(R2。F-16 の場面): F6 = いまの記録(メモリ)を再生 / 再生をやめて操縦へ戻る、F7 = 保存した最新のファイルを再生。
+	# 再生中だけ: Space = 再生 / 停止、← → = 5 秒 戻る / 進む、↑ ↓ = 速く / 遅く(負の速さ = 巻き戻し)、Home / End = 先頭 / 末尾。矢印・Space は操縦桿・ゲームの GUN と同じキー(再生中は操縦しないので、場面のモードが別)
+	&"replay_toggle": [KEY_F6],
+	&"replay_load": [KEY_F7],
+	&"replay_play": [KEY_SPACE],
+	&"replay_back": [KEY_LEFT],
+	&"replay_fwd": [KEY_RIGHT],
+	&"replay_faster": [KEY_UP],
+	&"replay_slower": [KEY_DOWN],
+	&"replay_home": [KEY_HOME],
+	&"replay_end": [KEY_END],
 	# F-16 の追尾視点のズーム(寄る / 引く)。マウスのホイール(MOUSE_BINDINGS)だけ。キーは無い
 	&"zoom_in": [],
 	&"zoom_out": [],

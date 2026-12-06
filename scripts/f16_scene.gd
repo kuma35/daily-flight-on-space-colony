@@ -11,6 +11,9 @@ const Flight = preload("res://scripts/f16_flight.gd")
 const FCS = preload("res://scripts/f16_fcs.gd")
 const Visual = preload("res://scripts/aircraft_visual.gd")
 const AircraftSpec = preload("res://scripts/aircraft_spec.gd")
+const ReplayRecorder = preload("res://scripts/replay_recorder.gd")
+const ReplayFile = preload("res://scripts/replay_file.gd")
+const ReplayPlayer = preload("res://scripts/replay_player.gd")
 const AirportScript = preload("res://scripts/airport.gd")
 const Autoland = preload("res://scripts/f16_autoland.gd")
 const TouchControlsScript = preload("res://scripts/android/touch_controls.gd")
@@ -226,6 +229,22 @@ var chase_zoom := 1.0                # 追尾視点のカメラ距離の倍率(1
 var _zoom_target := 1.0
 var _look_keys := false               # キー・HAT で見回している最中か(`_update_look` が更新)
 var _crash_time := 0.0
+## リプレイの記録(SPECS/replay.md R1)。物理ステップごとに capture し、F5 で保存。状態は読むだけ
+var recorder = ReplayRecorder.new()
+## リプレイの再生(R2)。再生中は、操縦・物理・武器を止め、記録した状態を機体に当てる(`_replay_physics`)。抜けると、入る前の状態から続ける
+var replay_mode := false
+var _replay: ReplayPlayer = null
+var _replay_saved := {}                  # 入る前の状態(`REPLAY_FLIGHT_VARS` と場面の値)。抜けるときに戻す
+var _replay_source := ""                 # 表示用: "メモリ" か、ファイル名
+var _replay_ui: CanvasLayer = null
+var _replay_label: Label = null
+var _replay_bar: ProgressBar = null
+var _replay_text_cache := ""
+var _hud_hidden_by_replay := false       # 再生中の外観視点(三人称)で、HUD を隠しているか(user 指示 2026-12-06)
+var _hud_before_replay := true           # 隠す前の HUD の表示(戻すときに使う。隠している間に Y を押すと反転する)
+## 再生中に上書きする F16Flight の変数(入る前に控え、抜けるときに戻す)
+const REPLAY_FLIGHT_VARS := ["pos", "vel", "basis", "omega", "thrust", "throttle", "pitch", "roll", "yaw", "pitch_trim_dh", "flap_pos", "airbrake_pos",
+	"gear_down", "wow", "crashed", "crash_reason", "crash_detail", "wheel_depth"]
 var _applied_mode := 0
 var _applied_start := 0               # 適用した「出発」(UiState.start_mode)。変わったら、最初からやり直す
 ## ILS 風の進入(空港 段階 3。HUD の中の模擬)。全空港の進入の一覧(`TerrainSet.ils_approaches`)・選んでいる進入の番号(-1 = なし)・手動で選んだか(I キー。false = 自動)。
@@ -402,6 +421,22 @@ func _unhandled_input(event: InputEvent) -> void:
 	if third_person and event.is_action_pressed(&"zoom_out"):
 		apply_zoom(-_wheel_notches(event))
 		return
+	if event.is_action_pressed(&"replay_save"):
+		save_replay()
+		return
+	if event.is_action_pressed(&"replay_toggle"):
+		replay_toggle()
+		return
+	if event.is_action_pressed(&"replay_load"):
+		replay_start_latest_file()
+		return
+	if replay_mode:
+		# JP: 再生中は、操縦・脚・武器などの操作を受けない。再生の操作と、視点(V・C・Y・ホイール・マウス)だけ
+		if _replay_input(event):
+			return
+		if not (event.is_action_pressed(&"toggle_view") or event.is_action_pressed(&"center_view") or event.is_action_pressed(&"toggle_hud")
+				or event.is_action_pressed(&"menu_escape") or (event is InputEventMouseButton and event.pressed and not _is_wheel(event))):
+			return
 	if event.is_action_pressed(&"toggle_view"):
 		toggle_third_person()
 	elif event.is_action_pressed(&"center_view"):
@@ -409,7 +444,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		_mouse_yaw = 0.0
 		_mouse_pitch = 0.0
 	elif event.is_action_pressed(&"toggle_hud"):
-		hud_layer.visible = not hud_layer.visible
+		if _hud_hidden_by_replay:
+			_hud_before_replay = not _hud_before_replay          # 再生の外観視点で隠している間の Y は、戻したときの状態を変える
+		else:
+			hud_layer.visible = not hud_layer.visible
 	elif event.is_action_pressed(&"gear_toggle"):
 		if not flight.gear_fixed and not (flight.gear_down and flight.wow):           # 接地中は、脚を上げられない(実機の WOW スイッチ。上げると、腹が地面に触れて墜落する)
 			flight.gear_down = not flight.gear_down         # 脚の上げ下げ(即時。アニメーションは無い)。外観・抗力・フラップが変わる
@@ -438,6 +476,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func leave_to_outdoor(as_robot: bool) -> void:
 	if SceneRouter.busy:
 		return
+	replay_stop()                                  # 再生中は、入る前の位置へ戻してから出る(再生している位置に出ない)
 	var forward: Vector3 = flight.to_world(Vector3.RIGHT, flight.basis)
 	if as_robot:
 		SceneRouter.go_outdoor_robot_at(flight.pos, forward)
@@ -691,6 +730,9 @@ func spawn_altitude(angle: float, axial: float, heading: float) -> float:
 
 ## 開始の状態に戻す(メニューの「初期位置に戻す」からも呼ばれる)。
 func reset_to_start() -> void:
+	if replay_mode:
+		replay_stop(false)                         # 再スタートする(機体の選択・出発の変更など)ので、入る前の状態へは戻さない
+	recorder.mark_cut()                      # 位置が飛ぶので、次のフレームは不連続(補間しない)
 	# JP: タッチ操作(Android)のトグル(A-BRK)は、再スタート(場面に入った時・墜落・出発の選択など)で OFF に戻す(user 指示 2026-12-03)。PC では group が空で何もしない
 	get_tree().call_group(&"touch_controls", &"release_toggles")
 	if _autoland != null:
@@ -801,6 +843,9 @@ func _physics_process(delta: float) -> void:
 		return
 	_prev_pos = flight.pos
 	_prev_quat = flight.basis.get_rotation_quaternion()
+	if replay_mode:
+		_replay_physics(delta)
+		return
 	if TimeState.hold:
 		# JP: P でその場に静止: 機体は動かさない(速度・重力・操作を無視。速度は保持)。弾・ミサイルは進める。
 		# 敵機は止める(動けない自機が撃たれて、静止のまま被弾・再スタートしないように。止めておくと、狙う練習にもなる)
@@ -813,6 +858,7 @@ func _physics_process(delta: float) -> void:
 		if _autoland != null:
 			_cancel_autoland("AUTOLAND 終了(墜落)")
 		game_range.step_missile(delta)     # 飛んでいるミサイルは、墜落中も進める(空中で止めない)
+		recorder.capture(delta, flight, TimeState.time_sec)     # 墜落の様子も残す
 		if _crash_time >= RESTART_DELAY:
 			reset_to_start()
 		return
@@ -854,6 +900,7 @@ func _physics_process(delta: float) -> void:
 	game_range.step_enemies(delta, flight.pos, not flight.crashed)
 	if flight.crashed and flight.crash_reason == "ground":
 		_rest_on_ground()
+	recorder.capture(delta, flight, TimeState.time_sec)
 
 
 ## Android のみ: 接地中にスロットル 0% なら、ホイールブレーキを掛ける(ブレーキのボタンを置かないため。user 指示 2026-12-03)。戻り値はブレーキの量(0〜1)。
@@ -865,6 +912,216 @@ func _auto_wheel_brake() -> float:
 		return 0.0
 	var speed: float = flight.vel.length()
 	return clampf((Autoland.BRAKE_ZERO_ABOVE - speed) / (Autoland.BRAKE_ZERO_ABOVE - Autoland.BRAKE_FULL_BELOW), 0.0, 1.0)
+
+
+# --- リプレイの再生(R2。SPECS/replay.md) ---------------------------------------
+
+## F6: 再生中なら抜けて操縦へ戻る。そうでなければ、いまの記録(メモリ)を再生する。
+func replay_toggle() -> void:
+	if replay_mode:
+		replay_stop()
+		return
+	var frames: PackedFloat64Array = recorder.frames()
+	replay_start(frames, {"aircraft": aircraft_type}, "メモリ")
+
+
+## F7: 保存した最新のファイルを再生する(ファイルの選択は R7)。
+func replay_start_latest_file() -> void:
+	var path: String = ReplayFile.latest_path()
+	if path == "":
+		_replay_notice("REPLAY: 保存したファイルが無い(F5 で保存)", true)
+		return
+	var r: Dictionary = ReplayFile.load_file(path)
+	if not bool(r["ok"]):
+		_replay_notice("REPLAY: 読めない(%s)" % str(r["error"]), true)
+		return
+	var header: Dictionary = r["header"]
+	if str(header.get("aircraft", "")) != aircraft_type:
+		_replay_notice("REPLAY: 機体が違う(記録 %s、いま %s)。F2 で機体を合わせてから" % [str(header.get("aircraft", "?")), aircraft_type], true)
+		return
+	var terrain = shell.terrain if shell != null else null
+	var warn: PackedStringArray = ReplayFile.compare(header, terrain)
+	if not warn.is_empty():
+		_replay_notice("REPLAY: 注意 %s%s(表示が崩れる恐れ)" % [warn[0], "" if warn.size() == 1 else " ほか %d 件" % (warn.size() - 1)])
+	replay_start(r["frames"], header, path.get_file())
+
+
+## frames を再生する。2 フレーム未満なら断る。再生中でなければ、いまの状態を控える。
+func replay_start(frames: PackedFloat64Array, header: Dictionary, source: String) -> void:
+	var player := ReplayPlayer.new()
+	if not player.load_frames(frames, header):
+		_replay_notice("REPLAY: 記録がまだ無い", true)
+		return
+	if not replay_mode:
+		if _autoland != null:
+			_cancel_autoland("AUTOLAND 解除(リプレイ)")
+		_replay_saved = {"scene_throttle": throttle, "max_g": max_g, "crash_time": _crash_time, "prev_pos": _prev_pos, "prev_quat": _prev_quat,
+			"was_wow": _was_wow, "td_time": _td_time, "td_text": _td_text, "td_crash_shown": _td_crash_shown, "rotor_spin": _rotor_spin, "ground_level_blend": _ground_level_blend}
+		for v in REPLAY_FLIGHT_VARS:
+			_replay_saved[v] = flight.get(v)
+		game_range.drop_seeker()
+	_replay = player
+	_replay_source = source
+	replay_mode = true
+	aircraft_sound.reprime()
+	_ensure_replay_ui()
+	_replay_ui.visible = true
+	_replay_text_cache = ""
+	_replay_physics(0.0)
+	_replay_notice("REPLAY: 再生 %s(%s)。Space 再生/停止  ←→ 5 秒  ↑↓ 速さ  F6 で戻る" % [source, ReplayPlayer.clock_text(player.duration)])
+
+
+## 再生をやめる。restore = true なら、入る前の状態へ戻して操縦を続ける(false = 再スタートなど、戻さない)。
+func replay_stop(restore := true) -> void:
+	if not replay_mode:
+		return
+	replay_mode = false
+	if restore:
+		for v in REPLAY_FLIGHT_VARS:
+			flight.set(v, _replay_saved[v])
+		throttle = _replay_saved["scene_throttle"]
+		max_g = _replay_saved["max_g"]
+		_crash_time = _replay_saved["crash_time"]
+		_was_wow = _replay_saved["was_wow"]
+		_td_time = _replay_saved["td_time"]
+		_td_text = _replay_saved["td_text"]
+		_td_crash_shown = _replay_saved["td_crash_shown"]
+		_rotor_spin = _replay_saved["rotor_spin"]
+		_ground_level_blend = _replay_saved["ground_level_blend"]
+		_prev_pos = flight.pos
+		_prev_quat = flight.basis.get_rotation_quaternion()
+		recorder.mark_cut()
+	_replay = null
+	_replay_saved = {}
+	aircraft_sound.reprime()                       # 脚・墜落の音が、状態の飛びで鳴らないように
+	if _replay_ui != null:
+		_replay_ui.visible = false
+
+
+## 再生中の物理ステップ: 時刻を進め、その時刻の記録を機体に当てる(物理・操縦・武器は動かさない)。
+func _replay_physics(delta: float) -> void:
+	if _replay == null:
+		return
+	var jumped: bool = _replay.advance(delta)
+	_replay_apply(_replay.sample())
+	if jumped:
+		aircraft_sound.reprime()                   # シーク・不連続: 脚・墜落の状態が飛ぶので、その音を鳴らさない
+		_prev_pos = flight.pos                     # 外観を補間しない
+		_prev_quat = flight.basis.get_rotation_quaternion()
+	_update_replay_ui()
+
+
+## 記録の 1 フレームを、機体の状態に当てる。動翼は、`surfaces()` が記録の値になるように、指令の変数を逆算する(HUD の G・迎角が、記録のときと同じ計算になる)。
+func _replay_apply(fr: PackedFloat64Array) -> void:
+	var R = ReplayRecorder
+	flight.pos = Vector3(fr[R.F_POS], fr[R.F_POS + 1], fr[R.F_POS + 2])
+	flight.basis = Basis(Quaternion(fr[R.F_QUAT], fr[R.F_QUAT + 1], fr[R.F_QUAT + 2], fr[R.F_QUAT + 3]).normalized())
+	flight.vel = Vector3(fr[R.F_VEL], fr[R.F_VEL + 1], fr[R.F_VEL + 2])
+	flight.omega = Vector3(fr[R.F_OMEGA], fr[R.F_OMEGA + 1], fr[R.F_OMEGA + 2])
+	flight.thrust = fr[R.F_THRUST]
+	flight.throttle = fr[R.F_THROTTLE]
+	throttle = fr[R.F_THROTTLE]
+	flight.flap_pos = fr[R.F_FLAP]
+	flight.airbrake_pos = fr[R.F_BRAKE]
+	flight.wheel_depth = fr[R.F_WHEEL]
+	var flags := int(fr[R.F_FLAGS])
+	flight.gear_down = (flags & R.FLAG_GEAR) != 0
+	flight.wow = (flags & R.FLAG_WOW) != 0
+	flight.crashed = (flags & R.FLAG_CRASHED) != 0
+	if flight.crashed:
+		var reason: String = R.crash_reason_of(flags)
+		flight.crash_reason = reason if reason != "" else "ground"
+		flight.crash_detail = ""
+	else:
+		flight.crash_reason = ""
+		flight.crash_detail = ""
+	flight.pitch = 0.0
+	flight.pitch_trim_dh = fr[R.F_DH]
+	flight.roll = -fr[R.F_DA] / flight.DA_MAX
+	flight.yaw = -fr[R.F_DR] / (flight.DR_MAX * (flight.RUDDER_GROUND_GAIN if flight.wow else 1.0))
+
+
+## 再生中の外観視点(三人称)では、HUD を消す(機体を見るため)。一人称・再生を抜けたときは、元の表示へ戻す。
+func _update_replay_hud() -> void:
+	var hide := replay_mode and third_person
+	if hide == _hud_hidden_by_replay:
+		return
+	_hud_hidden_by_replay = hide
+	if hide:
+		_hud_before_replay = hud_layer.visible
+		hud_layer.visible = false
+	else:
+		hud_layer.visible = _hud_before_replay
+
+
+## 再生中の操作(Space・← →・↑ ↓・Home・End)。受けたら true。
+func _replay_input(event: InputEvent) -> bool:
+	if _replay == null:
+		return false
+	if event.is_action_pressed(&"replay_play"):
+		_replay.toggle_play()
+	elif event.is_action_pressed(&"replay_back"):
+		_replay.seek_by(-ReplayPlayer.SEEK_S)
+	elif event.is_action_pressed(&"replay_fwd"):
+		_replay.seek_by(ReplayPlayer.SEEK_S)
+	elif event.is_action_pressed(&"replay_faster"):
+		_replay.faster()
+	elif event.is_action_pressed(&"replay_slower"):
+		_replay.slower()
+	elif event.is_action_pressed(&"replay_home"):
+		_replay.seek(0.0)
+	elif event.is_action_pressed(&"replay_end"):
+		_replay.seek(_replay.duration)
+	else:
+		return false
+	_replay_physics(0.0)                          # 止まっていても、シーク・速さの変更を、すぐ画面に出す
+	return true
+
+
+func _ensure_replay_ui() -> void:
+	if _replay_ui != null:
+		return
+	_replay_ui = CanvasLayer.new()
+	_replay_ui.layer = 90
+	_replay_ui.add_to_group(&"replay_bar")          # スクリーンショット・録画に、既定では写さない(Screenshot._hide_group。メニューで写せる)
+	var panel := PanelContainer.new()
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.offset_left = -330.0                     # 画面の上の中央(下の左側は HUD の文字、左上はメニューと通知で、重なる)
+	panel.offset_right = 330.0
+	panel.offset_top = 16.0
+	panel.offset_bottom = 92.0
+	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_replay_label = Label.new()
+	_replay_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_replay_bar = ProgressBar.new()
+	_replay_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_replay_bar.show_percentage = false
+	_replay_bar.custom_minimum_size = Vector2(0.0, 8.0)
+	_replay_bar.max_value = 1.0
+	var help := Label.new()
+	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	help.text = "Space 再生/停止  ←→ 5 秒  ↑↓ 速さ  Home/End 先頭/末尾  V 視点  F6 終了"
+	help.add_theme_font_size_override("font_size", 13)
+	box.add_child(_replay_label)
+	box.add_child(_replay_bar)
+	box.add_child(help)
+	panel.add_child(box)
+	_replay_ui.add_child(panel)
+	add_child(_replay_ui)
+
+
+func _update_replay_ui() -> void:
+	if _replay_label == null or _replay == null:
+		return
+	var sp: float = _replay.speed()
+	var text := "REPLAY %s  %s  x%s  %s / %s" % [_replay_source, "PLAY" if _replay.playing else "PAUSE", ("%.2f" % sp).rstrip("0").rstrip("."), ReplayPlayer.clock_text(_replay.time), ReplayPlayer.clock_text(_replay.duration)]
+	if text != _replay_text_cache:
+		_replay_text_cache = text
+		_replay_label.text = text
+	_replay_bar.value = _replay.time / maxf(_replay.duration, 0.001)
 
 
 ## 空港での補給(空港 段階 4。2026-11-28 ユーザー指示): 空港の敷地(舗装・芝)で、接地して停止した(速さ < 0.5 m/s)時点で、弾薬(GUN)・ミサイル(MSL)の数が初期値に戻る。
@@ -910,6 +1167,7 @@ func _update_throttle(delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_al_msg_time = maxf(_al_msg_time - delta, 0.0)
+	_update_replay_hud()
 	_update_look(delta)
 	_update_zoom(delta)
 	_update_view()
@@ -1159,6 +1417,29 @@ func autoland_active() -> bool:
 	return _autoland != null
 
 
+## リプレイの保存(F5): 直近の記録を `user://replays/` へ。結果は画面の短い文で知らせる。
+func save_replay() -> void:
+	var frames: PackedFloat64Array = recorder.frames()
+	if frames.size() < ReplayRecorder.STRIDE * 2:
+		_replay_notice("REPLAY: 記録がまだ無い", true)
+		return
+	var terrain = shell.terrain if shell != null else null
+	var header: Dictionary = ReplayFile.make_header(aircraft_type, terrain, frames)
+	var path: String = ReplayFile.default_path()
+	var err: int = ReplayFile.save(path, header, frames)
+	if err != OK:
+		_replay_notice("REPLAY: 保存に失敗(%s)" % error_string(err), true)
+		return
+	_replay_notice("REPLAY: 保存 %s(%.0f 秒)" % [path.get_file(), float(header["duration"])])
+
+
+## リプレイの通知は、左上の通知(Screenshot.notify)に出す。HUD の行は、地面の色に紛れ、他の行が増えると画面の外へ出るため(user の実機で見えなかった。2026-12-06)。
+func _replay_notice(text: String, refused := false) -> void:
+	Screenshot.notify(text)
+	if refused:
+		SoundManager.play("ui_deny", "ui", -6.0)
+
+
 ## refused = 断った(自動着陸を始めない)。断る音を鳴らす。
 func _say_autoland(text: String, refused := false) -> void:
 	_al_msg = text
@@ -1355,7 +1636,8 @@ func _update_view() -> void:
 	var lines: PackedStringArray = game_range.hud_lines(game_range.weapons_text() + " DMG %d%%" % mini(floori(damage), 100))
 	if _al_msg_time > 0.0:
 		lines.append(_al_msg)
-	_update_touchdown_text()
+	if not replay_mode:
+		_update_touchdown_text()                  # 再生中は出さない(数値が操縦中の touchdown_sink のままで、記録の値でない)
 	if _td_time > 0.0:
 		lines.append(_td_text)
 	hud.extra_lines = lines

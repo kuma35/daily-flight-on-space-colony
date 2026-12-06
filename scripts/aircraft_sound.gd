@@ -59,6 +59,11 @@ func reset() -> void:
 	_primed = false
 
 
+## 次の update で、脚・接地・墜落の「前の状態」を、いまの状態に合わせ直す(リプレイの出入りで、状態が飛んでも、脚・墜落の音を鳴らさない)。
+func reprime() -> void:
+	_primed = false
+
+
 ## 毎フレームの更新。s は状態:
 ##   throttle(0〜1)・mil_throttle・speed(m/s)・sink(沈下の速さ m/s。下向きが +)・wow(接地)・gear_down・gear_fixed・
 ##   crashed・stall_speed(0 = 失速の判定なし)・airbrake(0〜1)・flap(0〜1)・rotor_spin(0〜1。ヘリ)・cockpit(一人称)。

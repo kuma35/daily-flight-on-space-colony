@@ -43,6 +43,29 @@ func _test_take() -> void:
 	_expect("画面が取れたなら、ファイルがある / 取れない環境では空", path == "" or FileAccess.file_exists(path), true)
 	var again: String = await shot.take(false)
 	_expect("続けて撮れる(撮影中の状態が残らない)", again == "" or FileAccess.file_exists(again), true)
+	# リプレイの操作バー(グループ replay_bar): F12 では既定で隠して撮り、写す設定なら隠さない。撮ったあとは元に戻る
+	var ui = root.get_node("UiState")
+	var cfg_saved: String = ui.cfg_path
+	ui.cfg_path = "user://ui_check.cfg"                # 利用者の ui.cfg を書き換えない
+	var bar := CanvasLayer.new()
+	bar.add_to_group(&"replay_bar")
+	root.add_child(bar)
+	var hid: Array = shot._hide_group(&"replay_bar")
+	_expect("操作バーは、既定の撮影で隠される", [bar.visible, hid.size()], [false, 1])
+	shot._restore_overlays(hid)
+	_expect("撮ったあと、操作バーは元に戻る", bar.visible, true)
+	var fresh = load("res://scripts/ui_state.gd").new()
+	_expect("設定の既定は、写さない(利用者の保存でなく、宣言の既定)", fresh.replay_bar_in_capture, false)
+	fresh.free()
+	ui.set_replay_bar_in_capture(true)
+	_expect("設定で写す", ui.replay_bar_in_capture, true)
+	ui.set_replay_bar_in_capture(false)
+	var path3: String = await shot.take(false)
+	_expect("操作バーがあっても、撮ったあとは表示が戻る", bar.visible, true)
+	var path4: String = await shot.take(true)
+	_expect("Alt+F12 のあとも、操作バーは元に戻る", bar.visible, true)
+	bar.queue_free()
+	ui.cfg_path = cfg_saved
 	layer.queue_free()
 
 

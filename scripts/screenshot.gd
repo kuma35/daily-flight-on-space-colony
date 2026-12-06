@@ -12,6 +12,10 @@ extends Node
 const GAME_PREFIX := "dfosc"
 ## 保存の通知を出す秒数。
 const TOAST_SECONDS := 3.0
+## 通知の、画面の上端からの位置(px)。メニューのボタンの下。
+const TOP_TOAST_Y := 70.0
+## 同時に出す通知の最大数。
+const MAX_TOASTS := 4
 
 ## 検査用: 保存先のフォルダを差し替える(空 = Pictures フォルダの下のゲーム専用のフォルダ)。
 var dir_override := ""
@@ -22,6 +26,7 @@ var last_path := ""
 
 var _busy := false
 var _toast_layer: CanvasLayer
+var _toast_box: VBoxContainer
 
 
 func _ready() -> void:
@@ -42,6 +47,8 @@ func take(clean := false) -> String:
 	_busy = true
 	_clear_toast()
 	var hidden := _hide_overlays() if clean else []
+	if not clean and not UiState.replay_bar_in_capture:
+		hidden.append_array(_hide_group(&"replay_bar"))      # リプレイの操作バーは、既定では写さない(メニューで写せる)
 	# JP: 表示を消した画面が描かれるのを待ってから撮る(消さないときも、直前の描画を撮るために 1 回待つ)
 	await get_tree().process_frame
 	var image: Image = null
@@ -153,6 +160,16 @@ func _hide_overlays() -> Array:
 	return hidden
 
 
+## グループ group の表示物(CanvasLayer・Control)を隠して、元の状態を返す(_restore_overlays で戻す)。
+func _hide_group(group: StringName) -> Array:
+	var hidden := []
+	for n in get_tree().get_nodes_in_group(group):
+		if (n is CanvasLayer or n is CanvasItem) and n.visible:
+			hidden.append([n, true])
+			n.visible = false
+	return hidden
+
+
 func _restore_overlays(hidden: Array) -> void:
 	for entry in hidden:
 		# JP: 隠している間に、ほかが表示を変えた(Y・F3 など)なら、その新しい値を残す(巻き戻さない)
@@ -173,29 +190,41 @@ func _canvas_layers(node: Node) -> Array:
 
 # --- 通知 -------------------------------------------------------------------
 
+## 左上の通知(メニューのボタンの次の行。TOAST_SECONDS 秒。操作説明に重なってよい)。F12 の保存・リプレイの保存など、全部ここに出す。
+## 同時に複数あるときは、縦に積む(先に出たものが上、後のものがその下。重ならない)。MAX_TOASTS 件を超えたら、古いものから消す。
+## HUD の行と違い、地面の色に紛れず、画面の外へも出ない。左下だと、操縦中の目線から遠いので、上に出す(user 指示 2026-12-06)。
+func notify(text: String) -> void:
+	_show_toast(text)
+
+
 func _show_toast(text: String) -> void:
-	_clear_toast()
-	_toast_layer = CanvasLayer.new()
-	_toast_layer.layer = 100
+	if _toast_layer == null or not is_instance_valid(_toast_layer):
+		_toast_layer = CanvasLayer.new()
+		_toast_layer.layer = 100
+		_toast_box = VBoxContainer.new()
+		_toast_box.position = Vector2(20.0, TOP_TOAST_Y)    # メニューのボタン(高さ約 40 px。上から 20 px)の次の行
+		_toast_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_toast_box.add_theme_constant_override("separation", 6)
+		_toast_layer.add_child(_toast_box)
+		add_child(_toast_layer)
+	while _toast_box.get_child_count() >= MAX_TOASTS:
+		var old := _toast_box.get_child(0)
+		_toast_box.remove_child(old)
+		old.queue_free()
 	var panel := PanelContainer.new()
-	panel.anchor_top = 1.0
-	panel.anchor_bottom = 1.0
-	panel.offset_left = 20.0
-	panel.offset_top = -64.0
-	panel.offset_bottom = -20.0
 	panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var label := Label.new()
 	label.text = text
 	panel.add_child(label)
-	_toast_layer.add_child(panel)
-	add_child(_toast_layer)
-	var layer := _toast_layer
+	_toast_box.add_child(panel)
 	await get_tree().create_timer(TOAST_SECONDS).timeout
-	if is_instance_valid(layer) and layer == _toast_layer:
-		_clear_toast()
+	if is_instance_valid(panel):
+		panel.queue_free()
 
 
+## 通知を全部消す(撮影の前。通知が写らないように)。
 func _clear_toast() -> void:
 	if _toast_layer != null and is_instance_valid(_toast_layer):
 		_toast_layer.queue_free()
 	_toast_layer = null
+	_toast_box = null
