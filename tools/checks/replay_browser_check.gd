@@ -4,7 +4,7 @@ extends SceneTree
 ##   godot4 --headless --path . --script res://tools/checks/replay_browser_check.gd
 ##
 ## 確かめること: 一覧(新しい順・トラック数・コメント)・既定の選択・トラックのキーの一覧・
-## コメント(リプレイ・トラック)の保存・再生の合図・トラックの削除(2 回押す)・閉じる。
+## コメント(リプレイ・トラック)の保存・再生の合図・トラックの削除(確認つき)・閉じる。
 ## 利用者の本物の user://replays には触らない(一時フォルダ user://replay_browser_check)。
 
 const Browser = preload("res://scripts/replay_browser.gd")
@@ -93,12 +93,15 @@ func _main() -> void:
 	br._on_track_selected(1)
 	br._on_play()
 	_ok(_played.size() == 2 and _played[1][0] == b and str(_played[1][1]).contains("090000"), "再生: 選んだトラック(古い方)を渡す")
-	# 削除は 2 回押す
+	# 削除は、確認(はい Y / いいえ N)を出す
 	var victim: String = str(br._tracks[1]["path"])
 	br._on_delete()
-	_ok(FileAccess.file_exists(victim) and br._del_btn.text.contains("もう一度"), "削除の 1 回目は、確認だけ")
+	_ok(br._confirm.visible and FileAccess.file_exists(victim) and br._confirm_label.text.contains("削除しますか"), "削除を押すと、確認が出る(まだ消えない)")
+	br._confirm_no()
+	_ok(not br._confirm.visible and FileAccess.file_exists(victim) and _deleted.is_empty(), "「いいえ」なら、消えない")
 	br._on_delete()
-	_ok(not FileAccess.file_exists(victim) and _deleted == [victim] and br._tracks.size() == 1, "2 回目で消え、合図が出る")
+	br._confirm_yes()
+	_ok(not br._confirm.visible and not FileAccess.file_exists(victim) and _deleted == [victim] and br._tracks.size() == 1, "「はい」で消え、合図が出る")
 	br.close()
 	await process_frame
 	_ok(_closed and not is_instance_valid(br), "閉じる")

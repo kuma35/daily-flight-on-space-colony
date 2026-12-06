@@ -32,7 +32,9 @@ var _track_comment: LineEdit
 var _play_btn: Button
 var _del_btn: Button
 var _status: Label
-var _del_armed := false
+var _confirm: Control = null          # 削除の確認(はい Y / いいえ N)。出ている間は、Y・N・Esc だけ受ける
+var _confirm_label: Label
+var _confirm_path := ""
 ## コメント欄が、いま対象にしているファイルと、読み込んだときの文(選択が替わったあとでも、元の持ち主へ保存するため)
 var _file_edit_path := ""
 var _file_edit_orig := ""
@@ -123,6 +125,7 @@ func _ready() -> void:
 	_file_comment.focus_exited.connect(_commit_file_comment)
 	_track_comment.text_submitted.connect(func(_t): _commit_track_comment())
 	_track_comment.focus_exited.connect(_commit_track_comment)
+	_build_confirm()
 	_reload()
 	_file_list.grab_focus()
 
@@ -150,6 +153,16 @@ func _make_edit(hint: String) -> LineEdit:
 
 
 func _input(event: InputEvent) -> void:
+	if _confirm != null and _confirm.visible:                # 確認が出ている間は、Y / N / Esc だけ(F7 は、閉じる)
+		if event is InputEventKey and event.pressed and not event.echo:
+			if event.keycode == KEY_Y:
+				_confirm_yes()
+				get_viewport().set_input_as_handled()
+				return
+			elif event.keycode == KEY_N or event.is_action_pressed(&"menu_escape"):
+				_confirm_no()
+				get_viewport().set_input_as_handled()
+				return
 	if event.is_action_pressed(&"menu_escape") or event.is_action_pressed(&"replay_load"):
 		close()
 		get_viewport().set_input_as_handled()
@@ -253,8 +266,6 @@ func _fill_tracks() -> void:
 	_track_list.clear()
 	for e in _tracks:
 		_track_list.add_item(_track_text(e))
-	_del_armed = false
-	_del_btn.text = "トラックを削除"
 	_play_btn.disabled = _file_list.get_selected_items().is_empty()
 	if _tracks.is_empty():
 		_track_comment.text = ""
@@ -271,8 +282,6 @@ func _fill_tracks() -> void:
 
 func _on_track_selected(_i: int) -> void:
 	_commit_track_comment()
-	_del_armed = false
-	_del_btn.text = "トラックを削除"
 	_del_btn.disabled = false
 	var sel := _track_list.get_selected_items()
 	if sel.is_empty():
@@ -343,14 +352,23 @@ func _on_play() -> void:
 	play_requested.emit(path, tp)
 
 
-## 削除は 2 回押す(1 回目は確認)。
+## 削除: 確認のダイアログ(はい Y / いいえ N)を出す。
 func _on_delete() -> void:
 	var tp := _selected_track_path()
 	if tp == "":
 		return
-	if not _del_armed:
-		_del_armed = true
-		_del_btn.text = "もう一度で削除"
+	_confirm_path = tp
+	var sel := _track_list.get_selected_items()
+	_confirm_label.text = "このトラックを削除しますか?\n%s\n(元には戻せない)" % _track_text(_tracks[sel[0]])
+	_confirm.visible = true
+	(_confirm.get_meta(&"no_button") as Button).grab_focus()           # 既定は「いいえ」
+
+
+func _confirm_yes() -> void:
+	var tp := _confirm_path
+	_confirm.visible = false
+	_confirm_path = ""
+	if tp == "":
 		return
 	if DirAccess.remove_absolute(ProjectSettings.globalize_path(tp)) == OK:
 		track_deleted.emit(tp)
@@ -358,6 +376,51 @@ func _on_delete() -> void:
 	else:
 		_set_status("削除できなかった")
 	_reload()
+
+
+func _confirm_no() -> void:
+	_confirm.visible = false
+	_confirm_path = ""
+	_track_list.grab_focus()
+
+
+func _build_confirm() -> void:
+	var dim := ColorRect.new()
+	dim.color = Color(0.0, 0.0, 0.0, 0.5)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	dim.visible = false
+	add_child(dim)
+	_confirm = dim
+	var panel := PanelContainer.new()
+	panel.anchor_left = 0.5
+	panel.anchor_right = 0.5
+	panel.anchor_top = 0.5
+	panel.anchor_bottom = 0.5
+	panel.offset_left = -220.0
+	panel.offset_right = 220.0
+	panel.offset_top = -70.0
+	panel.offset_bottom = 70.0
+	dim.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	panel.add_child(box)
+	_confirm_label = Label.new()
+	_confirm_label.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+	box.add_child(_confirm_label)
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 16)
+	box.add_child(row)
+	var yes := Button.new()
+	yes.text = "はい (Y)"
+	yes.pressed.connect(_confirm_yes)
+	row.add_child(yes)
+	var no := Button.new()
+	no.text = "いいえ (N)"
+	no.pressed.connect(_confirm_no)
+	row.add_child(no)
+	dim.set_meta(&"no_button", no)
 
 
 func _set_status(text: String) -> void:
