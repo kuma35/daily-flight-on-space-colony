@@ -27,16 +27,19 @@
 
 ## 最新の引き継ぎ(2026-12-07 複数トラック・コメント・F7 選択画面)
 
-**状態**: `flight-in-colony`。コミットは `532bf9f`(**push して
-いない**。origin は `d909dd9`)。それより後の作業は**すべて未
-コミット**(下記と、下の 2026-12-06 の節)。`SPECS/bombing.md`
-は user のメモなので**コミットしない**。critic のレビューは済み(指摘は対応済み。
-直していない限界は `SPECS/replay.md` の末尾)。検査は
-`replay_check`・`replay_camera_check`・`replay_scene_check`・
-`replay_browser_check`(新規)・`input_actions_check`・
-`menu_check`・`standalone_check.sh` が通っている。**描画の確認は
-していない**(user が Godot を起動中だったため。F7 の画面の見た目
-は、実機が最初)。
+**状態**: `flight-in-colony`。**`b88aa66` まで push 済み**
+(origin と同じ。作業ツリーはきれい)。Release は
+`preview-20261207`(prerelease。zip の元のコミットは `e3ef6d1`
+`Bump config/version`、タグのコミットは README のコミット
+`b88aa66`)。古い `preview-20261205` はタグごと消した。zip の
+フォルダは `~/work/daily-flight-on-space-colony-releases/
+play-2026-12-07/`(古い `play-2026-12-05/` は消した)。
+critic のレビューは済み(直していない限界は `SPECS/replay.md` の
+末尾)。検査は全部通っている。実機確認は済み(IME は決着)。
+2026-12-07 に、ゲームの爆弾・目標まわりの未コミットの作業(
+`bombing.md` の設計に基づく)を、user の指示で捨てて、
+`b88aa66` に戻した。`bombing.md` は削除済み。**その件は忘れる**
+(user 指示)。
 
 **今回の変更**(仕様は `SPECS/replay.md` 末尾の節):
 1. 1 つのリプレイに、カメラ・トラックを複数(`.dfrp.<日時>.cam`)。
@@ -51,11 +54,10 @@
 5. 図解のアーティファクト(第 2 版):
    https://claude.ai/artifact/EobCVEuNBz2RmAjx9T4jyU
 
-**次の作業**:
-1. user の実機確認(`pending-checks.md` の先頭の節。見た目・IME・
-   F7・F11 の流れ)。結果で直す。
-2. 確認後、コミット(`git status` を見て、`bombing.md` を除く。
-   件名は英語・本文は `JP:`)。push 前は個人情報の確認。
+**次の作業**(user が決める。候補):
+1. 別 PC・Windows での確認(今回の Release は未確認と書いてある)。
+2. リプレイの続き(R4・R5・R6 の書き出しなど、R7 の続き。
+   `SPECS/replay.md`)。
 
 ---
 
