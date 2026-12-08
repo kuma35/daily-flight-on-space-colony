@@ -278,7 +278,7 @@ static func list_tracks(p: String) -> Array:
 
 ## カメラ・トラックのファイルから、キー数とコメントだけ読む(JSON を直接。壊れていれば 0・空)。
 static func track_info(path: String) -> Dictionary:
-	var r := {"keys": 0, "comment": ""}
+	var r := {"keys": 0, "comment": "", "in": -1.0, "out": -1.0}
 	var parser := JSON.new()
 	if parser.parse(FileAccess.get_file_as_string(path)) != OK or not (parser.data is Dictionary):
 		return r
@@ -287,6 +287,10 @@ static func track_info(path: String) -> Dictionary:
 		r["keys"] = (d["keys"] as Array).size()
 	if d.get("comment") is String:
 		r["comment"] = str(d["comment"])
+	for k in ["in", "out"]:
+		var v = d.get(k)
+		if (v is float or v is int) and float(v) >= 0.0 and not is_nan(float(v)) and not is_inf(float(v)):
+			r[k] = float(v)
 	return r
 
 

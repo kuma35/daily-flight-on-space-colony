@@ -125,6 +125,10 @@ const BINDINGS := {
 	&"replay_cam_pause": [KEY_F11],
 	&"replay_cam_auto": [KEY_O],
 	&"replay_cam_clear": [KEY_DELETE],
+	# 書き出し(R6)の区間: 9 = イン点、0 = アウト点をいまの時刻に置く(トラックに保存)、Backspace = 区間を消す。F7 の「書き出し」で、この区間を動画にする(Alt + 数字は機体選択なので、Alt つきは無視する)
+	&"replay_mark_in": [KEY_9],
+	&"replay_mark_out": [KEY_0],
+	&"replay_mark_clear": [KEY_BACKSPACE],
 	# F-16 の追尾視点のズーム(寄る / 引く)。マウスのホイール(MOUSE_BINDINGS)だけ。キーは無い
 	&"zoom_in": [],
 	&"zoom_out": [],

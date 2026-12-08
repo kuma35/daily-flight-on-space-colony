@@ -23,6 +23,9 @@ const CYCLE := [Cam.CHASE, Cam.OVAL, Cam.BROAD, Cam.LEAD, Cam.FLYBY]
 
 var keys: Array = []             # [{t, kind, dist, blend}] を t の昇順
 var comment := ""                # 1 行のコメント(どういう場面のトラックか。user 指示 2026-12-07)
+## 書き出し(R6)の区間。先頭からの秒。< 0 = 未指定(イン = 先頭、アウト = 末尾)。キーとは別に、トラックと一緒に保存する。
+var in_t := -1.0
+var out_t := -1.0
 
 
 func is_empty() -> bool:
@@ -32,6 +35,15 @@ func is_empty() -> bool:
 func clear() -> void:
 	keys.clear()
 	comment = ""
+	in_t = -1.0
+	out_t = -1.0
+
+
+## 書き出す区間 [from, to](duration = 記録の長さ。未指定のイン = 0、アウト = duration)。to <= from なら空(from == to)。
+func export_range(duration: float) -> Vector2:
+	var a := clampf(in_t if in_t >= 0.0 else 0.0, 0.0, duration)
+	var b := clampf(out_t if out_t >= 0.0 else duration, 0.0, duration)
+	return Vector2(a, maxf(a, b))
 
 
 ## t にキーを置く。近いキー(COALESCE_S 以内)は、置き換える。
@@ -170,6 +182,10 @@ func to_json() -> String:
 	var d := {"format": FORMAT, "keys": keys}
 	if comment != "":
 		d["comment"] = comment
+	if in_t >= 0.0:
+		d["in"] = in_t
+	if out_t >= 0.0:
+		d["out"] = out_t
 	return JSON.stringify(d)
 
 
@@ -183,6 +199,8 @@ func from_json(text: String) -> int:
 		return -1
 	var c = data.get("comment", "")
 	comment = _one_line(str(c)) if c is String else ""
+	in_t = _time_or_unset(data.get("in"))
+	out_t = _time_or_unset(data.get("out"))
 	var ok: Array = []
 	for k in data["keys"]:
 		if not (k is Dictionary) or not (k.has("t") and k.has("kind")):
@@ -204,6 +222,13 @@ func from_json(text: String) -> int:
 	ok.sort_custom(func(a, b): return float(a["t"]) < float(b["t"]))
 	keys = ok
 	return ok.size()
+
+
+## 区間の秒(数で、有限で、0 以上)。それ以外は未指定(-1)。
+static func _time_or_unset(v) -> float:
+	if (v is float or v is int) and not is_nan(float(v)) and not is_inf(float(v)) and float(v) >= 0.0:
+		return float(v)
+	return -1.0
 
 
 ## 1 行のコメントにする(改行は空白に。前後の空白は除く)。

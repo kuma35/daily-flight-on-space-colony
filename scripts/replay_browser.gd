@@ -15,6 +15,7 @@ const ReplayCameraTrack = preload("res://scripts/replay_camera_track.gd")
 
 signal play_requested(path: String, track_path: String)
 signal track_deleted(path: String)
+signal export_requested(path: String, track_path: String)
 signal closed
 
 ## 一覧の最初に選ぶ記録(いま再生中のファイル。"" なら、いちばん新しい)
@@ -31,6 +32,7 @@ var _file_comment: LineEdit
 var _track_comment: LineEdit
 var _play_btn: Button
 var _del_btn: Button
+var _export_btn: Button
 var _status: Label
 var _confirm: Control = null          # 削除の確認(はい Y / いいえ N)。出ている間は、Y・N・Esc だけ受ける
 var _confirm_label: Label
@@ -109,6 +111,11 @@ func _ready() -> void:
 	_del_btn.text = "トラックを削除"
 	_del_btn.pressed.connect(_on_delete)
 	buttons.add_child(_del_btn)
+	_export_btn = Button.new()
+	_export_btn.text = "書き出し(動画)"
+	_export_btn.tooltip_text = "選んだトラックの区間(9 / 0 キーで指定。無ければ全体)を、別のゲームの窓で描いて、mp4 にする(ffmpeg が無ければ avi)"
+	_export_btn.pressed.connect(_on_export)
+	buttons.add_child(_export_btn)
 	var close_btn := Button.new()
 	close_btn.text = "閉じる"
 	close_btn.pressed.connect(close)
@@ -210,6 +217,8 @@ func _file_text(e: Dictionary) -> String:
 
 func _track_text(e: Dictionary) -> String:
 	var s := "%s  %d キー" % [_track_stamp(str(e["path"])), int(e["keys"])]
+	if float(e.get("in", -1.0)) >= 0.0 or float(e.get("out", -1.0)) >= 0.0:
+		s += "  区間 %s–%s" % ["先頭" if float(e["in"]) < 0.0 else "%.1fs" % float(e["in"]), "末尾" if float(e["out"]) < 0.0 else "%.1fs" % float(e["out"])]
 	if str(e["comment"]) != "":
 		s += "  " + str(e["comment"])
 	return s
@@ -267,6 +276,7 @@ func _fill_tracks() -> void:
 	for e in _tracks:
 		_track_list.add_item(_track_text(e))
 	_play_btn.disabled = _file_list.get_selected_items().is_empty()
+	_export_btn.disabled = _play_btn.disabled
 	if _tracks.is_empty():
 		_track_comment.text = ""
 		_track_comment.editable = false
@@ -350,6 +360,17 @@ func _on_play() -> void:
 	_commit_file_comment()
 	_commit_track_comment()
 	play_requested.emit(path, tp)
+
+
+## 書き出し: 選んだリプレイ・トラックで、動画の書き出しを頼む(閉じるのは呼び出し側)。
+func _on_export() -> void:
+	var path := _selected_file_path()
+	if path == "":
+		return
+	var tp := _selected_track_path()
+	_commit_file_comment()
+	_commit_track_comment()
+	export_requested.emit(path, tp)
 
 
 ## 削除: 確認のダイアログ(はい Y / いいえ N)を出す。

@@ -1276,6 +1276,83 @@ func _cam_clear() -> void:
 	_replay_notice("REPLAY: これより後ろのキーを %d 個消した" % gone)
 
 
+## 書き出し(R6。別インスタンス `replay_export.gd`)用: 再生中のプレーヤー(再生中でなければ null)。
+func replay_player() -> ReplayPlayer:
+	return _replay
+
+
+## 書き出し用: 時刻 t へ移って止め、動画に写らない表示(メニュー・操作説明・時計・通知)を消す。操作バーは、設定(UiState.replay_bar_in_capture)のとおり。
+func replay_export_prepare(t: float) -> void:
+	if _replay == null:
+		return
+	_replay.playing = false
+	_replay.seek(t)
+	_replay_physics(0.0)
+	for node_name in ["ClockUI", "HelpUIF16", "MenuUI"]:
+		var n := get_node_or_null(node_name)
+		if n != null and "visible" in n:
+			n.visible = false
+	if _replay_ui != null and not UiState.replay_bar_in_capture:
+		_replay_ui.visible = false
+	for n in get_tree().get_nodes_in_group(&"guide_ui"):
+		if "visible" in n:
+			n.visible = false
+
+
+## 書き出し用: 再生を始める(`replay_export_prepare` のあと)。
+func replay_export_play() -> void:
+	if _replay != null:
+		_replay.playing = true
+
+
+## 9 = イン点・0 = アウト点・Backspace = 区間を消す(書き出し R6)。受けたら true。編集停止中は変えない(トラックの編集だから)。
+func _replay_mark_input(event: InputEvent) -> bool:
+	if event is InputEventKey and (event as InputEventKey).alt_pressed:
+		return false
+	var which := ""
+	if event.is_action_pressed(&"replay_mark_in"):
+		which = "in"
+	elif event.is_action_pressed(&"replay_mark_out"):
+		which = "out"
+	elif event.is_action_pressed(&"replay_mark_clear"):
+		which = "clear"
+	else:
+		return false
+	if _replay_path == "":
+		_replay_notice("REPLAY: メモリの再生では、書き出しの区間を保存できない(ファイルの再生で)", true)
+		return true
+	if _cam_edit_paused:
+		_replay_notice("REPLAY: 編集停止中(F11 で解除)", true)
+		return true
+	var t: float = _replay.time
+	if which == "in":
+		_cam_seed_track()
+		_cam_track.in_t = t
+		if _cam_track.out_t >= 0.0 and _cam_track.out_t < t:
+			_cam_track.out_t = -1.0                       # イン > アウトにならないよう、アウトを外す
+	elif which == "out":
+		_cam_seed_track()
+		_cam_track.out_t = t
+		if _cam_track.in_t > t:
+			_cam_track.in_t = -1.0
+	else:
+		if _cam_track.in_t < 0.0 and _cam_track.out_t < 0.0:
+			_replay_notice("REPLAY: 区間は指定していない", true)
+			return true
+		_cam_track.in_t = -1.0
+		_cam_track.out_t = -1.0
+	_cam_touched()
+	_replay_notice("REPLAY: 書き出しの区間 %s" % _mark_text())
+	return true
+
+
+## 書き出しの区間の表示("12.0 s – 48.5 s"。未指定の端は「先頭」「末尾」)。
+func _mark_text() -> String:
+	var a := "先頭" if _cam_track.in_t < 0.0 else "%.1f s" % _cam_track.in_t
+	var b := "末尾" if _cam_track.out_t < 0.0 else "%.1f s" % _cam_track.out_t
+	return "%s – %s" % [a, b]
+
+
 ## 再生中の外観視点(三人称)では、HUD を消す(機体を見るため)。一人称・再生を抜けたときは、元の表示へ戻す。
 func _update_replay_hud() -> void:
 	var hide := replay_mode and third_person
@@ -1321,6 +1398,8 @@ func _replay_input(event: InputEvent) -> bool:
 		_cam_auto()
 	elif event.is_action_pressed(&"replay_cam_clear"):
 		_cam_clear()
+	elif _replay_mark_input(event):
+		pass
 	else:
 		return false
 	_replay_physics(0.0)                          # 止まっていても、シーク・速さの変更を、すぐ画面に出す
@@ -1354,7 +1433,7 @@ func _ensure_replay_ui() -> void:
 	_replay_bar.max_value = 1.0
 	var help := Label.new()
 	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	help.text = "Space 再生/停止  ←→ 5 秒  ↑↓ 速さ  Home/End 先頭/末尾  F6 終了  F7 リプレイ選択\n1〜7 / F8 カメラ  ホイール ズーム  O 自動  Del いまより後を消す  F11 編集停止 ⇔ 再開\n操作はトラックに記録される(編集停止中は記録しない)  ↑↓ = 編集用の速さ(保存しない)  PgUp/PgDn = 演出の速さ(記録する)"
+	help.text = "Space 再生/停止  ←→ 5 秒  ↑↓ 速さ  Home/End 先頭/末尾  F6 終了  F7 リプレイ選択\n1〜7 / F8 カメラ  ホイール ズーム  O 自動  Del いまより後を消す  F11 編集停止 ⇔ 再開  9 / 0 書き出しのイン / アウト  BS 区間を消す\n操作はトラックに記録される(編集停止中は記録しない)  ↑↓ = 編集用の速さ(保存しない)  PgUp/PgDn = 演出の速さ(記録する)"
 	help.add_theme_font_size_override("font_size", 13)
 	box.add_child(_replay_label)
 	box.add_child(_replay_cam_label)
@@ -1389,7 +1468,8 @@ func _update_replay_ui() -> void:
 			_rec_badge.text = "■ 編集停止中  F11 で解除"
 	var fx := _fx_speed_now()
 	var fx_text := "" if absf(fx - 1.0) < 0.005 else "  演出 x%s" % ("%.2f" % fx).rstrip("0").rstrip(".")
-	var cam_text := "CAM %s  zoom %s  %s%s" % [ReplayCamera.name_of(_cam_eff_kind), ("%.2f" % _cam_shown_zoom()).rstrip("0").rstrip("."), state, fx_text]
+	var mark_text := "" if (_cam_track.in_t < 0.0 and _cam_track.out_t < 0.0) else "  区間 %s" % _mark_text()
+	var cam_text := "CAM %s  zoom %s  %s%s%s" % [ReplayCamera.name_of(_cam_eff_kind), ("%.2f" % _cam_shown_zoom()).rstrip("0").rstrip("."), state, fx_text, mark_text]
 	if _replay_cam_label.text != cam_text:
 		_replay_cam_label.text = cam_text
 	_replay_bar.value = _replay.time / maxf(_replay.duration, 0.001)
@@ -1777,6 +1857,7 @@ func replay_browser_toggle() -> void:
 	_browser = ReplayBrowser.new()
 	_browser.current_path = _replay_path
 	_browser.play_requested.connect(_on_browser_play)
+	_browser.export_requested.connect(_on_browser_export)
 	_browser.track_deleted.connect(_on_browser_track_deleted)
 	_browser.closed.connect(_on_browser_closed)
 	_browser_mouse_mode = Input.mouse_mode
@@ -1801,6 +1882,16 @@ func _on_browser_closed() -> void:
 func _on_browser_play(path: String, track_path: String) -> void:
 	_close_browser()
 	replay_open_file(path, "", track_path)
+
+
+## F7 の「書き出し」: 別インスタンスで動画にする(R6)。始められたら、選択画面を閉じて飛行・再生へ戻る(書き出しは裏で進む)。
+func _on_browser_export(path: String, track_path: String) -> void:
+	var err: String = ReplayExport.start(path, track_path)
+	if err != "":
+		_replay_notice("書き出せない: %s" % err, true)
+		return
+	_close_browser()
+	_replay_notice("書き出しを始めた(別の窓で描く。終わると通知が出る。区間はトラックのイン/アウト)")
 
 
 func _on_browser_track_deleted(path: String) -> void:

@@ -21,6 +21,8 @@ const MAX_TOASTS := 4
 var dir_override := ""
 ## 検査用: false にすると、クリップボードへ入れない。
 var clipboard_enabled := true
+## true にすると、通知を出さない(書き出し R6 の別インスタンス。通知が動画に写らないように)。
+var suppress_toast := false
 ## 最後に保存したファイル(空 = まだ無い、または失敗)。
 var last_path := ""
 
@@ -198,6 +200,8 @@ func notify(text: String) -> void:
 
 
 func _show_toast(text: String) -> void:
+	if suppress_toast:
+		return
 	if _toast_layer == null or not is_instance_valid(_toast_layer):
 		_toast_layer = CanvasLayer.new()
 		_toast_layer.layer = 100

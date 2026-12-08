@@ -242,6 +242,26 @@ func _test_json() -> void:
 	nc.clear()
 	_ok(nc.comment == "" and nc.is_empty(), "clear はコメントも消す")
 	t.comment = ""
+	# 書き出しの区間(R6): 往復・未指定・clear・範囲の収め方・壊れた値
+	var rg := Track.new()
+	rg.set_key(0.0, 1, 1.0)
+	_ok(rg.in_t < 0.0 and rg.out_t < 0.0 and not rg.to_json().contains("\"in\"") and rg.export_range(60.0) == Vector2(0.0, 60.0), "区間の既定は未指定(全体)。JSON に書かない")
+	rg.in_t = 10.0
+	rg.out_t = 25.5
+	var rg2 := Track.new()
+	_ok(rg2.from_json(rg.to_json()) == 1 and rg2.in_t == 10.0 and rg2.out_t == 25.5, "区間は JSON の往復で残る")
+	_ok(rg2.export_range(60.0) == Vector2(10.0, 25.5) and rg2.export_range(20.0) == Vector2(10.0, 20.0), "区間は記録の長さへ収める")
+	rg2.in_t = 30.0
+	rg2.out_t = 5.0
+	_ok(rg2.export_range(60.0) == Vector2(30.0, 30.0), "アウトがイン以前なら空の区間")
+	var rpath := "user://replay_camera_check_range.cam"
+	rg.save(rpath)
+	var ri: Dictionary = preload("res://scripts/replay_file.gd").track_info(rpath)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(rpath))
+	_ok(float(ri["in"]) == 10.0 and float(ri["out"]) == 25.5, "track_info が区間を読む")
+	_ok(rg2.from_json("{\"format\": 1, \"keys\": [], \"in\": -5, \"out\": \"x\"}") == 0 and rg2.in_t < 0.0 and rg2.out_t < 0.0, "壊れた区間は未指定")
+	rg.clear()
+	_ok(rg.in_t < 0.0 and rg.out_t < 0.0, "clear は区間も消す")
 	var junk := Track.new()
 	_ok(junk.from_json("これは JSON でない") == -1, "壊れた JSON は -1")
 	_ok(junk.from_json("{\"format\": 99, \"keys\": []}") == -1, "形式の版違いは -1")
