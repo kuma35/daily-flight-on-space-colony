@@ -143,6 +143,12 @@ static func flyby_anchor(player, t: float, scale: float, pos: Vector3, up: Vecto
 	return p + rr * (FLYBY_SIDE * scale * side_sign) + u * (FLYBY_UP * scale)
 
 
+## from → to の切り替えを、なめらかに混ぜず、カットにするか。**一人称(Cockpit)が片方にあるとき**は、カットにする。
+## JP: 一人称のカメラは機体の中(操縦席)にあり、位置を直線で混ぜると、機体の外観モデルの内部を通って、内側が写る(user の報告 2026-12-08)。
+static func cuts_instead_of_blending(from_kind: int, to_kind: int) -> bool:
+	return from_kind == COCKPIT or to_kind == COCKPIT
+
+
 ## 2 つの位置・向きの間(0〜1。なめらかに)。
 static func blend(a: Transform3D, b: Transform3D, w: float) -> Transform3D:
 	var s := smoothstep(0.0, 1.0, clampf(w, 0.0, 1.0))

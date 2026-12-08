@@ -60,6 +60,9 @@ var outdoor_weapons := false
 ## リプレイの操作バーを、スクリーンショット・録画に写すか(既定は写さない。2026-12-06 user 指示)。Alt+F12 は、これに関わらず全部消す
 var replay_bar_in_capture := false
 ## リプレイ機能を使う(飛行を自動で記録する)。既定は ON(PC。2026-12-06 user 指示)。OFF なら、記録もファイル書き込みもしない
+const REPLAY_MIN_SECONDS_MAX := 3600
+## 記録がこの秒数より短いとき、閉じるときにファイルを消す(F1 のメニュー。user 指示 2026-12-08。0 = 全部残す)。トラック・コメントのあるものは消さない。
+var replay_min_seconds := 120
 var replay_enabled := not OS.has_feature("android")      # Android は、F6・F7 の操作がまだ無いので、既定 OFF(記憶域を使わない)
 ## ゲームの MSL・GUN の満載の数(機体ごと。F2 で決める。user://ui.cfg の [weapons_load] に保存。user 指示 2026-12-04・12-05)。
 ## キー = 機体の id(f16・f4ej・a6m・spad13・uh1j・robot・vehicle)、値 = Vector3i(赤外線, レーダー, GUN の弾)。
@@ -146,6 +149,7 @@ func _ready() -> void:
 		outdoor_weapons = bool(file.get_value("ui", "outdoor_weapons", false))
 		replay_bar_in_capture = bool(file.get_value("ui", "replay_bar_in_capture", false))
 		replay_enabled = bool(file.get_value("ui", "replay_enabled", not OS.has_feature("android")))
+		replay_min_seconds = clampi(int(file.get_value("ui", "replay_min_seconds", 120)), 0, REPLAY_MIN_SECONDS_MAX)
 		ils_range_circ = clampi(int(file.get_value("ui", "ils_range_circ", 0)), 0, ILS_RANGE_CIRC_OPTIONS.size() - 1)
 		weapons_load.clear()
 		if file.has_section("msl_load"):              # 2026-12-04 の版(MSL だけ。Vector2i)。GUN は既定で補う
@@ -222,6 +226,12 @@ func set_heli_assist(value: bool) -> void:
 
 func set_replay_enabled(value: bool) -> void:
 	replay_enabled = value
+	_save()
+	changed.emit()
+
+
+func set_replay_min_seconds(value: float) -> void:
+	replay_min_seconds = clampi(int(value), 0, REPLAY_MIN_SECONDS_MAX)
 	_save()
 	changed.emit()
 
@@ -361,6 +371,7 @@ func _save() -> void:
 	file.set_value("ui", "outdoor_weapons", outdoor_weapons)
 	file.set_value("ui", "replay_bar_in_capture", replay_bar_in_capture)
 	file.set_value("ui", "replay_enabled", replay_enabled)
+	file.set_value("ui", "replay_min_seconds", replay_min_seconds)
 	file.set_value("ui", "ils_range_circ", ils_range_circ)
 	for id in weapons_load:
 		file.set_value("weapons_load", id, weapons_load[id])

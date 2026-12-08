@@ -160,6 +160,7 @@ func _ready() -> void:
 	_build_heli_check()
 	_build_replay_enabled_check()
 	_build_replay_bar_check()
+	_build_replay_min_row()
 	_build_outdoor_weapons_check()
 	_build_msl_load_row()
 	_build_sound_menu()
@@ -261,6 +262,9 @@ var heli_speed_check: CheckBox
 ## リプレイの操作バーを、スクリーンショット・録画に写すか(F1 のメニュー。既定は写さない)。
 var replay_bar_check: CheckBox
 var replay_enabled_check: CheckBox
+## 記録がこの秒数より短いとき、閉じるときにファイルを消す(0 = 全部残す)。
+var replay_min_row: HBoxContainer
+var replay_min_spin: SpinBox
 
 
 ## リプレイ機能(飛行の自動記録)を使うか(F1 のメニュー。既定は使う。切ると、記録もファイルへの書き込みもしない)。
@@ -273,14 +277,29 @@ func _build_replay_enabled_check() -> void:
 
 
 ## F1(ハンバーガー)のメニューの、「端の山を表示」の次に足す(コードで足す = 場面の .tscn は変えない)。
-func _add_main_check(check: CheckBox) -> void:
+func _add_main_check(check: Control) -> void:
 	var items: Node = mountain_check.get_parent()
 	items.add_child(check)
 	var at := mountain_check.get_index() + 1
-	for c in [replay_enabled_check, replay_bar_check]:      # 先に足したものの後ろへ(順に並べる)
+	for c in [replay_enabled_check, replay_bar_check, replay_min_row]:      # 先に足したものの後ろへ(順に並べる)
 		if c != null and c != check and c.get_parent() == items and c.get_index() >= at:
 			at = c.get_index() + 1
 	items.move_child(check, at)
+
+
+func _build_replay_min_row() -> void:
+	replay_min_row = HBoxContainer.new()
+	var label := Label.new()
+	label.text = "リプレイを残す最短の長さ(秒。これより短い記録は、閉じるとき消す。0 = 全部残す。トラック・コメント付きは消さない)"
+	replay_min_row.add_child(label)
+	replay_min_spin = SpinBox.new()
+	replay_min_spin.min_value = 0
+	replay_min_spin.max_value = UiState.REPLAY_MIN_SECONDS_MAX
+	replay_min_spin.step = 1
+	replay_min_spin.set_value_no_signal(UiState.replay_min_seconds)
+	replay_min_spin.value_changed.connect(UiState.set_replay_min_seconds)
+	replay_min_row.add_child(replay_min_spin)
+	_add_main_check(replay_min_row)
 
 
 func _build_replay_bar_check() -> void:

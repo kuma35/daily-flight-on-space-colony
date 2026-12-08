@@ -76,6 +76,11 @@ func busy() -> bool:
 	return not _job.is_empty()
 
 
+## 書き出し中のリプレイのファイル(user:// のパス。書き出し中でなければ "")。短い記録を消す処理が、読まれている最中の元を消さないために見る。
+func source_path() -> String:
+	return str(_job.get("replay", ""))
+
+
 ## 動画の保存先のフォルダ。Videos フォルダの下の、ゲーム名のフォルダ(分からなければ `user://export`)。
 func video_dir() -> String:
 	if dir_override != "":
@@ -122,7 +127,7 @@ func start(replay_path: String, track_path: String) -> String:
 	if pid <= 0:
 		_remove_override()
 		return "別インスタンスを起動できない"
-	_job = {"pid": pid, "phase": "render", "avi": avi, "info": info, "mp4": "", "started_ms": Time.get_ticks_msec()}
+	_job = {"pid": pid, "phase": "render", "avi": avi, "info": info, "mp4": "", "started_ms": Time.get_ticks_msec(), "replay": replay_path}
 	set_process(true)
 	return ""
 

@@ -17,6 +17,7 @@ const ReplayPlayer = preload("res://scripts/replay_player.gd")
 const ReplayCamera = preload("res://scripts/replay_camera.gd")
 const ReplayCameraTrack = preload("res://scripts/replay_camera_track.gd")
 const ReplayBrowser = preload("res://scripts/replay_browser.gd")
+const ReplayTimeline = preload("res://scripts/replay_timeline.gd")
 const AirportScript = preload("res://scripts/airport.gd")
 const Autoland = preload("res://scripts/f16_autoland.gd")
 const TouchControlsScript = preload("res://scripts/android/touch_controls.gd")
@@ -246,7 +247,7 @@ var _replay_saved := {}                  # 入る前の状態(`REPLAY_FLIGHT_VAR
 var _replay_source := ""                 # 表示用: "メモリ" か、ファイル名
 var _replay_ui: CanvasLayer = null
 var _replay_label: Label = null
-var _replay_bar: ProgressBar = null
+var _replay_bar: Control = null                  # 時間軸(replay_timeline.gd)
 var _replay_text_cache := ""
 var _hud_hidden_by_replay := false       # 再生中の外観視点(三人称)で、HUD を隠しているか(user 指示 2026-12-06)
 ## リプレイのカメラワーク(R3)。_cam_kind = 手動の種類(replay_camera.gd)、_cam_zoom = 種類ごとのズーム(追尾は chase_zoom)、
@@ -335,7 +336,7 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
-	_autosave_flush()
+	_autosave_close()
 	GravityState.set_source(GravityState.Source.FIXED)
 
 
@@ -1133,7 +1134,7 @@ func _apply_replay_camera(pos: Vector3, q: Quaternion) -> void:
 		var xf := _rig_transform(kind, float(ev["dist"]), pos, q, t, false)
 		var fz := _cam_fov_zoom(kind, float(ev["dist"]))
 		var mix := float(ev["mix"])
-		if mix < 1.0:
+		if mix < 1.0 and not ReplayCamera.cuts_instead_of_blending(int(ev["from_kind"]), kind):          # 一人称との切り替えはカット(混ぜると、機体の内部が写る)
 			var fk := int(ev["from_kind"])
 			xf = ReplayCamera.blend(_rig_transform(fk, float(ev["from_dist"]), pos, q, t, false), xf, mix)
 			fz = lerpf(_cam_fov_zoom(fk, float(ev["from_dist"])), fz, mix)
@@ -1426,14 +1427,10 @@ func _ensure_replay_ui() -> void:
 	_replay_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_replay_cam_label = Label.new()
 	_replay_cam_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_replay_bar = ProgressBar.new()
-	_replay_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_replay_bar.show_percentage = false
-	_replay_bar.custom_minimum_size = Vector2(0.0, 8.0)
-	_replay_bar.max_value = 1.0
+	_replay_bar = ReplayTimeline.new()
 	var help := Label.new()
 	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	help.text = "Space 再生/停止  ←→ 5 秒  ↑↓ 速さ  Home/End 先頭/末尾  F6 終了  F7 リプレイ選択\n1〜7 / F8 カメラ  ホイール ズーム  O 自動  Del いまより後を消す  F11 編集停止 ⇔ 再開  9 / 0 書き出しのイン / アウト  BS 区間を消す\n操作はトラックに記録される(編集停止中は記録しない)  ↑↓ = 編集用の速さ(保存しない)  PgUp/PgDn = 演出の速さ(記録する)"
+	help.text = "Space 再生/停止  ←→ 5 秒  ↑↓ 速さ  Home/End 先頭/末尾  F6 終了  F7 リプレイ選択\n1〜7 / F8 カメラ  ホイール ズーム  O 自動  Del いまより後を消す  F11 編集停止 ⇔ 再開  9 / 0 書き出しのイン / アウト  BS 区間を消す\n操作はトラックに記録される(編集停止中は記録しない)  ↑↓ = 編集用の速さ(保存しない)  PgUp/PgDn = 演出の速さ(記録する)\n時間軸: 色 = カメラ、O = 自動、数字 = 手動。O は手動のキーも含め全部置き換える"
 	help.add_theme_font_size_override("font_size", 13)
 	box.add_child(_replay_label)
 	box.add_child(_replay_cam_label)
@@ -1469,10 +1466,23 @@ func _update_replay_ui() -> void:
 	var fx := _fx_speed_now()
 	var fx_text := "" if absf(fx - 1.0) < 0.005 else "  演出 x%s" % ("%.2f" % fx).rstrip("0").rstrip(".")
 	var mark_text := "" if (_cam_track.in_t < 0.0 and _cam_track.out_t < 0.0) else "  区間 %s" % _mark_text()
-	var cam_text := "CAM %s  zoom %s  %s%s%s" % [ReplayCamera.name_of(_cam_eff_kind), ("%.2f" % _cam_shown_zoom()).rstrip("0").rstrip("."), state, fx_text, mark_text]
+	var cam_text := "CAM %s  zoom %s  %s%s%s" % [_cam_origin_text(), ("%.2f" % _cam_shown_zoom()).rstrip("0").rstrip("."), state, fx_text, mark_text]
 	if _replay_cam_label.text != cam_text:
 		_replay_cam_label.text = cam_text
-	_replay_bar.value = _replay.time / maxf(_replay.duration, 0.001)
+	var rng_in: float = _cam_track.in_t
+	var rng_out: float = _cam_track.out_t
+	_replay_bar.set_state(_replay.duration, _replay.time, _cam_track.keys, rng_in, rng_out, _cam_edit_paused, _cam_kind)
+
+
+## 「CAM」行の、いまのカメラの由来つきの名前。O 由来のカット = 「O·Chase (O のカット 3/8)」、手動 = 「手動 3·Lead」(トラックに従っていないときも手動)。
+func _cam_origin_text() -> String:
+	var kind := _cam_eff_kind
+	if _cam_following():
+		var ev: Dictionary = _cam_track.evaluate(_replay.time)
+		kind = int(ev["kind"])                                # 種類・由来・番号を、同じ時刻の評価で揃える
+		if bool(ev["auto"]):
+			return "O·%s (O のカット %d/%d)" % [ReplayCamera.name_of(kind), _cam_track.auto_ordinal(int(ev["index"])), _cam_track.auto_count()]
+	return "手動 %d·%s" % [kind + 1, ReplayCamera.name_of(kind)]
 
 
 ## 空港での補給(空港 段階 4。2026-11-28 ユーザー指示): 空港の敷地(舗装・芝)で、接地して停止した(速さ < 0.5 m/s)時点で、弾薬(GUN)・ミサイル(MSL)の数が初期値に戻る。
@@ -1775,13 +1785,21 @@ func _autosave_sync() -> void:
 	if recorder.enabled == want:
 		return
 	if not want:
-		_autosave_flush()
-		_auto_path = ""
+		_autosave_close()
 		recorder.keep_pending = false
 	recorder.enabled = want
 	_auto_failed = false
 	if want:
 		recorder.mark_cut()                      # OFF の間の位置の飛びを、補間しない(新しいファイルの先頭も不連続)
+
+
+## 自動保存のファイルを閉じる: 書き残しを出して、記録が短ければ(UiState.replay_min_seconds)ファイルを消す。いま再生しているファイルは消さない。
+func _autosave_close() -> void:
+	_autosave_flush()
+	var path := _auto_path
+	_auto_path = ""
+	if path != "" and not (replay_mode and _replay_path == path) and ReplayExport.source_path() != path:         # 再生中・書き出し中のファイルは消さない
+		ReplayFile.discard_if_short(path, float(UiState.replay_min_seconds))
 
 
 func _autosave_tick() -> void:

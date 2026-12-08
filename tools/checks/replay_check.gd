@@ -100,6 +100,34 @@ func _main() -> void:
 	_ok(not FileAccess.file_exists(path + ".tmp"), "一時ファイルが残らない")
 	_ok(RFile.save(_tmp.path_join("b.dfrp"), header, PackedFloat64Array()) == ERR_INVALID_DATA, "空は保存しない")
 
+	# 4b. 短い記録を消す(user 指示 2026-12-08): 長さの判定・トラック / コメント付きは残す・0 は無効
+	var n_fr: int = fr.size() / Recorder.STRIDE
+	_ok(RFile.frame_count(path) == n_fr, "frame_count はフレーム数(%d)" % RFile.frame_count(path))
+	var span := float(n_fr - 1) / Recorder.RATE_HZ
+	_ok(not RFile.discard_if_short(path, 0.0) and FileAccess.file_exists(path), "0 秒は無効(消さない)")
+	_ok(not RFile.discard_if_short(path, span - 0.5) and FileAccess.file_exists(path), "最短より長い記録は消さない")
+	var keep_c := _tmp.path_join("keep_c.dfrp")
+	RFile.save(keep_c, header, fr)
+	var ct := FileAccess.open(RFile.comment_path(keep_c), FileAccess.WRITE)
+	ct.store_string("メモ")
+	ct.close()
+	_ok(not RFile.discard_if_short(keep_c, span + 1000.0) and FileAccess.file_exists(keep_c), "コメント付きは、短くても消さない")
+	var keep_t := _tmp.path_join("keep_t.dfrp")
+	RFile.save(keep_t, header, fr)
+	var tr_path := RFile.new_track_path(keep_t)
+	var trf := FileAccess.open(tr_path, FileAccess.WRITE)
+	trf.store_string("{}")
+	trf.close()
+	_ok(not RFile.discard_if_short(keep_t, span + 1000.0) and FileAccess.file_exists(keep_t), "トラック付きは、短くても消さない")
+	_ok(not RFile.discard_if_short(RFile.NULL_SINK, span + 1000.0) and not RFile.discard_if_short(_tmp.path_join("nothing.dfrp"), 10.0), "書き込みを捨てる指定・無いファイルは、何もしない")
+	var short_p := _tmp.path_join("short.dfrp")
+	RFile.save(short_p, header, fr)
+	_ok(RFile.discard_if_short(short_p, span + 1.0) and not FileAccess.file_exists(short_p), "最短より短い記録は消える")
+	var empty_p := _tmp.path_join("empty.dfrp")
+	RFile.begin(empty_p, header)
+	_ok(RFile.frame_count(empty_p) == 0 and RFile.discard_if_short(empty_p, 1.0), "ヘッダだけ(0 フレーム)のファイルも消える")
+	for q in [keep_c, RFile.comment_path(keep_c), keep_t, tr_path]:
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(q))
 	# 5. 壊れたファイル
 	var bad := FileAccess.open(_tmp.path_join("bad.dfrp"), FileAccess.WRITE)
 	bad.store_string("これはリプレイではない")
@@ -160,7 +188,7 @@ func _main() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(RFile.DIR))
 	var tf := FileAccess.open(p1, FileAccess.WRITE)
 	tf.store_string("x")
-	tf.close()
+	trf.close()
 	var p2: String = RFile.default_path(fixed)
 	var tf2 := FileAccess.open(p2, FileAccess.WRITE)
 	tf2.store_string("x")

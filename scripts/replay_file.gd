@@ -370,6 +370,38 @@ static func list_files(folder := DIR) -> Array:
 	return out
 
 
+## ファイル p に書いてあるフレーム数(塊のヘッダだけ読む。展開しない)。読めなければ -1。
+static func frame_count(p: String) -> int:
+	var f := FileAccess.open(p, FileAccess.READ)
+	if f == null or f.get_length() < 12 or f.get_buffer(4).get_string_from_ascii() != MAGIC:
+		return -1
+	f.get_pascal_string()
+	if int(f.get_32()) != Recorder.STRIDE:               # 形が違う・ヘッダが壊れている: 数えない(消す側が、0 フレームと取り違えない)
+		return -1
+	var total := 0
+	while f.get_position() + 8 <= f.get_length():
+		var n := int(f.get_32())
+		var clen := int(f.get_32())
+		if n <= 0 or n > 100000 or clen <= 0 or clen > f.get_length() - f.get_position():
+			break                                        # 壊れた・途中で切れた塊: ここまで
+		f.seek(f.get_position() + clen)
+		total += n
+	return total
+
+
+## 記録が短い(min_s 秒より短い)自動保存のファイルを、閉じるときに消す(user 指示 2026-12-08)。消したら true。
+## 消さないもの: min_s <= 0・書き込みを捨てる指定(NULL_SINK)・ファイルが無い・**カメラ・トラックかコメントが付いている**(user が手を入れたもの)・読めない形式。
+static func discard_if_short(p: String, min_s: float) -> bool:
+	if min_s <= 0.0 or p == "" or p == NULL_SINK or not FileAccess.file_exists(p):
+		return false
+	var n := frame_count(p)
+	if n < 0 or not companions(p).is_empty():
+		return false
+	if float(maxi(n - 1, 0)) / Recorder.RATE_HZ >= min_s:
+		return false
+	return DirAccess.remove_absolute(ProjectSettings.globalize_path(p)) == OK
+
+
 ## 合計が limit を超えていたら、古いファイル(とカメラ・トラック)から消す。keep のパスは消さない。消した数を返す。
 static func prune(limit := LIMIT_BYTES, keep := "", folder := DIR) -> int:
 	var files := list_files(folder)

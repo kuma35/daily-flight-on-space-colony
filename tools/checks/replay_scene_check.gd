@@ -323,6 +323,8 @@ func _test_camera() -> void:
 	sc._process(0.016)
 	var ev: Dictionary = sc._cam_track.evaluate(sc._replay_render_time())
 	_ok(sc._cam_eff_kind == int(ev["kind"]), "トラックに従って、種類が決まる(%s)" % Cam.name_of(sc._cam_eff_kind))
+	_ok(sc._cam_track.auto_count() == sc._cam_track.keys.size() and sc._cam_origin_text().begins_with("O·"), "O のキーは由来が O(CAM 行 = %s)。時間軸も、状態を受けて落ちない" % sc._cam_origin_text())
+	_ok(sc._replay_bar != null and sc._replay_bar.get_script() != null, "操作バーの時間軸(replay_timeline.gd)がある")
 	var n_keys: int = sc._cam_track.keys.size()
 	sc._replay.seek(4.0)
 	sc._replay_physics(0.0)
@@ -353,6 +355,9 @@ func _test_camera() -> void:
 	var all: Array = RFile.track_files(AUTO_C)
 	_ok(all.size() == 2 and sc._cam_track_path != orig and FileAccess.get_file_as_string(orig) == orig_text, "いじると、新しいトラックのファイルができる(元のトラックは、そのまま)")
 	_ok(RFile.list_tracks(AUTO_C).size() == 2 and str(RFile.list_tracks(AUTO_C)[0]["path"]) == sc._cam_track_path, "一覧は、新しい順(いちばん上が、いま作ったもの)")
+	sc._physics_process(DT)
+	sc._process(0.016)
+	_ok(not sc._cam_track.auto_count() == sc._cam_track.keys.size() and sc._cam_origin_text().begins_with("手動 6·"), "手動で選んだカットは、由来が手動(CAM 行 = %s)。O のカットは残る(%d 個)" % [sc._cam_origin_text(), sc._cam_track.auto_count()])
 	# Delete: いまの時刻より後のキーを消す
 	sc._replay.seek(2.0)
 	sc._replay_physics(0.0)
