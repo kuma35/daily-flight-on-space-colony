@@ -26,6 +26,8 @@ var comment := ""                # 1 行のコメント(どういう場面のト
 ## 書き出し(R6)の区間。先頭からの秒。< 0 = 未指定(イン = 先頭、アウト = 末尾)。キーとは別に、トラックと一緒に保存する。
 var in_t := -1.0
 var out_t := -1.0
+## 再生の時刻のずらし(秒。記録した時刻に足す。T で次の時間帯へ送る。2026-12-09 user 指示)。0 = 記録のとおり。書き出しにも効く。
+var clock_offset := 0.0
 
 
 func is_empty() -> bool:
@@ -37,6 +39,12 @@ func clear() -> void:
 	comment = ""
 	in_t = -1.0
 	out_t = -1.0
+	clock_offset = 0.0
+
+
+## 時刻のずらしに、秒 delta を足す(1 日の中に収める)。
+func shift_clock(delta: float) -> void:
+	clock_offset = fposmod(clock_offset + delta, 86400.0)
 
 
 ## 書き出す区間 [from, to](duration = 記録の長さ。未指定のイン = 0、アウト = duration)。to <= from なら空(from == to)。
@@ -219,6 +227,8 @@ func to_json() -> String:
 		d["in"] = in_t
 	if out_t >= 0.0:
 		d["out"] = out_t
+	if absf(clock_offset) > 0.5:
+		d["clock_offset"] = clock_offset
 	return JSON.stringify(d)
 
 
@@ -234,6 +244,8 @@ func from_json(text: String) -> int:
 	comment = _one_line(str(c)) if c is String else ""
 	in_t = _time_or_unset(data.get("in"))
 	out_t = _time_or_unset(data.get("out"))
+	var co = data.get("clock_offset")
+	clock_offset = fposmod(float(co), 86400.0) if ((co is float or co is int) and not is_nan(float(co)) and not is_inf(float(co))) else 0.0
 	var ok: Array = []
 	for k in data["keys"]:
 		if not (k is Dictionary) or not (k.has("t") and k.has("kind")):

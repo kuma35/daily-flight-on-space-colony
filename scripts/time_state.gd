@@ -33,6 +33,10 @@ var paused: bool = false
 ## 時間の経過(昼夜・時計)・見回し・メニュー・選択モード・敵や弾は止めない。コース作成などの、精密な狙いのため。各コントローラが見て、動きの更新を飛ばす。
 var hold: bool = false
 var time_scale: float = 1.0
+## 外部(リプレイの再生。`f16_scene.gd`)が時刻を決めている間 true。自分では進まず、T は `driven_phase_jump` を出す(2026-12-09 user 指示: 記録した時刻で再生する)。
+var driven: bool = false
+## `driven` の間の T(次の時間帯へ)。リプレイが、時刻のずらしとして受ける。
+signal driven_phase_jump
 
 var _scale_index: int = 0
 var _last_minute: int = -1
@@ -47,7 +51,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if paused:
+	if paused or driven:
 		return
 	advance(delta * BASE_TIME_RATE * time_scale)
 
@@ -58,6 +62,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.is_action_pressed(&"time_pause"):
 		if not SceneRouter.busy:                       # 場面の切り替え(暗転)の最中は、切り替えない
 			set_hold(not hold)
+	elif driven:
+		if event.is_action_pressed(&"time_next_phase"):
+			driven_phase_jump.emit()                    # リプレイの再生中: 時刻は記録が決める。T は、リプレイ側のずらしになる(倍率は無効)
 	elif event.is_action_pressed(&"time_slower"):
 		_shift_scale(-1)
 	elif event.is_action_pressed(&"time_faster"):
@@ -81,6 +88,21 @@ func advance(seconds: float) -> void:
 		time_sec -= SECONDS_PER_DAY
 		day += 1
 		day_changed.emit(day)
+	_notify()
+
+
+## リプレイの再生で、時刻を決める(`driven` の間)。1 日目で固定(日にちは覚えない。user 指示 2026-12-09)。照明は、毎フレーム `hour_float()` を読む。
+func set_driven_clock(sec: float) -> void:
+	day = START_DAY
+	time_sec = fposmod(sec, SECONDS_PER_DAY)
+	_notify()
+
+
+## リプレイを抜けて、入る前の日・時刻へ戻す(`driven` も切る)。
+func release_driven_clock(saved_day: int, saved_sec: float) -> void:
+	driven = false
+	day = saved_day
+	time_sec = saved_sec
 	_notify()
 
 

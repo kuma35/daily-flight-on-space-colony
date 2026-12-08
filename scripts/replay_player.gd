@@ -144,7 +144,7 @@ func sample_at(at: float) -> PackedFloat64Array:
 	var a := clampf((_t0 + at - ta) / maxf(tb - ta, 1e-9), 0.0, 1.0)
 	for k in [Recorder.F_POS, Recorder.F_POS + 1, Recorder.F_POS + 2, Recorder.F_VEL, Recorder.F_VEL + 1, Recorder.F_VEL + 2,
 			Recorder.F_OMEGA, Recorder.F_OMEGA + 1, Recorder.F_OMEGA + 2, Recorder.F_DH, Recorder.F_DA, Recorder.F_DR,
-			Recorder.F_LEF, Recorder.F_FLAP, Recorder.F_BRAKE, Recorder.F_THRUST, Recorder.F_THROTTLE, Recorder.F_CLOCK, Recorder.F_WHEEL]:
+			Recorder.F_LEF, Recorder.F_FLAP, Recorder.F_BRAKE, Recorder.F_THRUST, Recorder.F_THROTTLE, Recorder.F_WHEEL]:      # F_CLOCK は補間しない(日付をまたぐ 86399 → 0 で、正午を通って空がちらつく。前のフレームの値のまま)
 		out[k] = lerpf(frames[i * S + k], frames[j * S + k], a)
 	var qa := Quaternion(frames[i * S + Recorder.F_QUAT], frames[i * S + Recorder.F_QUAT + 1], frames[i * S + Recorder.F_QUAT + 2], frames[i * S + Recorder.F_QUAT + 3])
 	var qb := Quaternion(frames[j * S + Recorder.F_QUAT], frames[j * S + Recorder.F_QUAT + 1], frames[j * S + Recorder.F_QUAT + 2], frames[j * S + Recorder.F_QUAT + 3])

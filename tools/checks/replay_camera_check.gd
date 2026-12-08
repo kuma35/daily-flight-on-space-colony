@@ -290,6 +290,21 @@ func _test_json() -> void:
 	_ok(tl_script.pick_label(1, true, 55.0, fw) == "O 2" and tl_script.pick_label(3, false, 40.0, fw) == "4", "ラベル: 狭くなると、番号だけ(O は「O 番号」)に省略(番号は 1 始まり)")
 	_ok(tl_script.pick_label(1, true, 20.0, fw) == "O" and tl_script.pick_label(1, true, 10.0, fw) == "", "ラベル: さらに狭いと「O」だけ、入らなければ無し")
 	_ok(Cam.cuts_instead_of_blending(Cam.COCKPIT, Cam.CHASE) and Cam.cuts_instead_of_blending(Cam.BROAD, Cam.COCKPIT) and not Cam.cuts_instead_of_blending(Cam.CHASE, Cam.BROAD), "一人称との切り替えはカット(機体の内部を通らない)。それ以外は、なめらかに混ぜる")
+	# 時刻のずらし(2026-12-09): 往復・互換・clear・範囲
+	var ck := Track.new()
+	_ok(ck.clock_offset == 0.0 and not ck.to_json().contains("clock_offset"), "ずらしの既定は 0(JSON に書かない)")
+	ck.shift_clock(3600.0)
+	ck.shift_clock(86400.0 - 1800.0)
+	_ok(is_equal_approx(ck.clock_offset, 1800.0), "shift_clock は足して 1 日の中に収める(3600 + 84600 → 1800)")
+	ck.clock_offset = 7200.0
+	var ck2 := Track.new()
+	_ok(ck2.from_json(ck.to_json()) == 0 and is_equal_approx(ck2.clock_offset, 7200.0), "ずらしは JSON の往復で残る")
+	ck2.shift_clock(86400.0)
+	_ok(is_equal_approx(ck2.clock_offset, 7200.0), "ずらしは 1 日の中に収める(86400 秒足しても同じ)")
+	_ok(ck2.from_json("{\"format\": 1, \"keys\": [], \"clock_offset\": \"x\"}") == 0 and ck2.clock_offset == 0.0, "壊れたずらしは 0")
+	ck2.clock_offset = 100.0
+	ck2.clear()
+	_ok(ck2.clock_offset == 0.0, "clear はずらしも消す")
 	var junk := Track.new()
 	_ok(junk.from_json("これは JSON でない") == -1, "壊れた JSON は -1")
 	_ok(junk.from_json("{\"format\": 99, \"keys\": []}") == -1, "形式の版違いは -1")

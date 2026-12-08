@@ -13,8 +13,10 @@ extends SceneTree
 
 const Recorder = preload("res://scripts/replay_recorder.gd")
 const RFile = preload("res://scripts/replay_file.gd")
+const Track = preload("res://scripts/replay_camera_track.gd")
 const ReplayPlayerRef = preload("res://scripts/replay_player.gd")
 const DT := 1.0 / 60.0
+var _ts
 const AUTO_A := "user://replays/replay-scenecheck-a.dfrp"
 const AUTO_B := "user://replays/replay-scenecheck-b.dfrp"
 const AUTO_C := "user://replays/replay-scenecheck-c.dfrp"
@@ -30,6 +32,7 @@ func _ok(cond: bool, msg: String) -> void:
 
 
 func _process(_delta: float) -> bool:
+	_ts = root.get_node("TimeState")
 	root.get_node("UiState").cfg_path = "user://ui_check.cfg"
 	root.get_node("UiState").weapons_load.clear()
 	_scene = load("res://scenes/f16.tscn").instantiate()
@@ -387,6 +390,33 @@ func _test_camera() -> void:
 	_key(&"replay_mark_in")
 	_ok(sc._cam_track.in_t < 0.0, "編集停止中は、区間を指定できない")
 	_key(&"replay_cam_pause")
+	# 時刻の再現(2026-12-09 user 指示): 再生中は記録の時刻で TimeState を動かし(1 日目固定)、T で次の時間帯へずらす(トラックに保存)。抜けると戻る
+	sc._replay.seek(1.0)
+	sc._replay_physics(0.0)
+	var rec_clock: float = fposmod(float(sc._replay.sample()[Recorder.F_CLOCK]) + float(sc._cam_track.clock_offset), 86400.0)
+	_ok(_ts.driven and _ts.day == 1 and absf(_ts.time_sec - rec_clock) < 0.01, "再生中は、記録の時刻になる(%.0f 秒。driven)" % _ts.time_sec)
+	var before_h: float = _ts.hour_float()
+	var off_before: float = sc._cam_track.clock_offset
+	_ts.driven_phase_jump.emit()
+	var want_h := 5.0
+	for st in _ts.PHASE_STARTS:
+		if st > before_h:
+			want_h = st
+			break
+	if want_h <= before_h:
+		want_h = _ts.PHASE_STARTS[0]
+	_ok(absf(_ts.hour_float() - want_h) < 0.01 and sc._cam_track.clock_offset != off_before, "T で、次の時間帯の先頭へずれる(%.2f → %.2f 時)" % [before_h, _ts.hour_float()])
+	var saved_t := Track.new()
+	saved_t.load_file(sc._cam_track_path)
+	_ok(absf(saved_t.clock_offset - sc._cam_track.clock_offset) < 0.01, "ずらしは、トラックのファイルに保存される(%.0f 秒)" % saved_t.clock_offset)
+	sc._replay.seek(2.0)
+	sc._replay_physics(0.0)
+	_ok(absf(_ts.time_sec - fposmod(float(sc._replay.sample()[Recorder.F_CLOCK]) + float(sc._cam_track.clock_offset), 86400.0)) < 0.01, "シークしても、記録の時刻 + ずらしに追従する")
+	_key(&"replay_cam_pause")
+	var off_paused: float = sc._cam_track.clock_offset
+	_ts.driven_phase_jump.emit()
+	_ok(sc._cam_track.clock_offset == off_paused, "編集停止中は、T のずらしを断る")
+	_key(&"replay_cam_pause")
 	# 演出の速さ: 編集中は、トラックのキーに記録され、時間の進みに効く(編集用の速さとは別)
 	var edit_sp: float = sc._replay.speed()
 	sc._replay.seek(1.0)
@@ -416,6 +446,7 @@ func _test_camera() -> void:
 	_ok(RFile.track_files(AUTO_C).size() == 2, "メモリの再生では、トラックのファイルを作らない")
 	_key(&"replay_toggle")
 	sc._auto_failed = false
+	_ok(not _ts.driven, "再生を抜けると、TimeState の driven が切れる")
 	# 後始末
 	for p in [AUTO_A, AUTO_B, AUTO_C]:
 		_cleanup_tracks(p)

@@ -38,7 +38,9 @@ func _process(_delta: float) -> void:
 func _format() -> String:
 	var line := "%d日目  %02d:%02d" % [TimeState.day, TimeState.hour(), TimeState.minute()]
 	var mark := ""
-	if TimeState.paused:
+	if TimeState.driven:
+		mark = "REPLAY  T で時刻送り"
+	elif TimeState.paused:
 		mark = "一時停止"
 	elif TimeState.hold:
 		mark = "静止中(P で解除)"

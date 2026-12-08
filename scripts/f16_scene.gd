@@ -247,6 +247,8 @@ var _replay_saved := {}                  # 入る前の状態(`REPLAY_FLIGHT_VAR
 var _replay_source := ""                 # 表示用: "メモリ" か、ファイル名
 var _replay_ui: CanvasLayer = null
 var _replay_label: Label = null
+var _legend_chips: Array = []                   # カメラの凡例のチップ(PanelContainer。番号順)
+var _legend_shown := -1                         # いま枠を付けているチップの番号
 var _replay_bar: Control = null                  # 時間軸(replay_timeline.gd)
 var _replay_text_cache := ""
 var _hud_hidden_by_replay := false       # 再生中の外観視点(三人称)で、HUD を隠しているか(user 指示 2026-12-06)
@@ -336,6 +338,9 @@ func _enter_tree() -> void:
 
 
 func _exit_tree() -> void:
+	_replay_clock_release()                         # 再生中のまま場面を出ても、時刻を戻す(TimeState は場面より長く生きる)
+	if TimeState.driven_phase_jump.is_connected(_replay_clock_jump):
+		TimeState.driven_phase_jump.disconnect(_replay_clock_jump)
 	_autosave_close()
 	GravityState.set_source(GravityState.Source.FIXED)
 
@@ -343,6 +348,7 @@ func _exit_tree() -> void:
 func _ready() -> void:
 	if OS.has_feature("android"):
 		_android_view_setup()
+	TimeState.driven_phase_jump.connect(_replay_clock_jump)
 	hud.vertical_fov_deg = camera.fov   # HUD の画角は、カメラの視野角(縦)と同じでないと、FPM とピッチスケールが景色からずれる
 	_applied_mode = UiState.game_mode
 	_applied_start = UiState.start_mode
@@ -961,6 +967,9 @@ func replay_start(frames: PackedFloat64Array, header: Dictionary, source: String
 		_replay_saved["chase_zoom"] = chase_zoom
 		_replay_saved["zoom_target"] = _zoom_target
 		_replay_saved["fov"] = camera.fov
+		_replay_saved["clock_day"] = TimeState.day              # 再生中は、記録の時刻で空を替える。抜けたら、入る前の日・時刻へ戻す
+		_replay_saved["clock_sec"] = TimeState.time_sec
+		TimeState.driven = true
 		_cam_base_fov = camera.fov
 		ReplayCamera.physics = ColonyPhysics
 		_cam_len_scale = clampf(float(AircraftSpec.load_spec(aircraft_type).get("length_m", ReplayCamera.BASE_LEN)) / ReplayCamera.BASE_LEN, 0.3, 3.0)
@@ -1006,6 +1015,7 @@ func replay_stop(restore := true) -> void:
 		_prev_pos = flight.pos
 		_prev_quat = flight.basis.get_rotation_quaternion()
 		recorder.mark_cut()
+	_replay_clock_release()
 	_replay = null
 	_replay_saved = {}
 	aircraft_sound.reprime()                       # 脚・墜落の音が、状態の飛びで鳴らないように
@@ -1056,6 +1066,38 @@ func _replay_apply(fr: PackedFloat64Array) -> void:
 	flight.pitch_trim_dh = fr[R.F_DH]
 	flight.roll = -fr[R.F_DA] / flight.DA_MAX
 	flight.yaw = -fr[R.F_DR] / (flight.DR_MAX * (flight.RUDDER_GROUND_GAIN if flight.wow else 1.0))
+	TimeState.set_driven_clock(fr[R.F_CLOCK] + _cam_track.clock_offset)      # 記録した時刻(トラックのずらしつき)。空・時計が、それに替わる
+
+
+## 再生の時刻(TimeState)を、入る前に戻す。再生中でなければ何もしない。
+func _replay_clock_release() -> void:
+	if TimeState.driven and _replay_saved.has("clock_sec"):
+		TimeState.release_driven_clock(int(_replay_saved["clock_day"]), float(_replay_saved["clock_sec"]))
+	elif TimeState.driven and replay_mode:
+		TimeState.driven = false
+
+
+## 再生中の T: いま表示している時刻から、次の時間帯の先頭(5・9・16・19 時。夜からは翌朝 5 時)へ、時刻をずらす。ずらしはトラックに保存し(書き出しにも効く)、リプレイ全体に掛かる。
+func _replay_clock_jump() -> void:
+	if not replay_mode or _replay == null:
+		return
+	if _replay_path == "":
+		_replay_notice("REPLAY: メモリの再生では、時刻のずらしを保存できない(ファイルの再生で)", true)
+		return
+	if _cam_edit_paused:
+		_replay_notice("REPLAY: 編集停止中(F11 で解除)", true)
+		return
+	var h := TimeState.hour_float()
+	var next: float = TimeState.PHASE_STARTS[0] + 24.0
+	for start: float in TimeState.PHASE_STARTS:
+		if start > h:
+			next = start
+			break
+	_cam_track.shift_clock(roundf((next - h) * 3600.0) + 1.0)          # 整数秒に丸めて +1 秒(浮動小数の丸めで、境目の手前に止まらないように)
+	_cam_touched()
+	_replay_apply(_replay.sample())                    # 時刻だけ当て直す(_replay_physics だと、補間の歩幅が 0 になって 1 フレーム カクつく)
+	_update_replay_ui()
+	_replay_notice("REPLAY: 時刻 %02d:%02d(記録より +%.1f 時間)" % [TimeState.hour(), TimeState.minute(), _cam_track.clock_offset / 3600.0])
 
 
 # --- リプレイのカメラワーク(R3) ---------------------------------------------------
@@ -1435,6 +1477,7 @@ func _ensure_replay_ui() -> void:
 	box.add_child(_replay_label)
 	box.add_child(_replay_cam_label)
 	box.add_child(_replay_bar)
+	box.add_child(_make_camera_legend())
 	box.add_child(help)
 	panel.add_child(box)
 	_replay_ui.add_child(panel)
@@ -1469,9 +1512,46 @@ func _update_replay_ui() -> void:
 	var cam_text := "CAM %s  zoom %s  %s%s%s" % [_cam_origin_text(), ("%.2f" % _cam_shown_zoom()).rstrip("0").rstrip("."), state, fx_text, mark_text]
 	if _replay_cam_label.text != cam_text:
 		_replay_cam_label.text = cam_text
+	if _legend_shown != _cam_eff_kind and not _legend_chips.is_empty():
+		for i in _legend_chips.size():
+			(_legend_chips[i] as PanelContainer).add_theme_stylebox_override("panel", _legend_style(i, i == _cam_eff_kind))
+		_legend_shown = _cam_eff_kind
 	var rng_in: float = _cam_track.in_t
 	var rng_out: float = _cam_track.out_t
 	_replay_bar.set_state(_replay.duration, _replay.time, _cam_track.keys, rng_in, rng_out, _cam_edit_paused, _cam_kind)
+
+
+## カメラの凡例: 番号 + 名前を、時間軸と同じ背景色のチップで 1 行に並べる(user のメモ 2026-12-09)。いま映しているカメラのチップは、枠を付ける(`_update_replay_ui`)。
+func _make_camera_legend() -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	row.add_theme_constant_override("separation", 4)
+	_legend_chips.clear()
+	_legend_shown = -1
+	for i in ReplayCamera.COUNT:
+		var chip := PanelContainer.new()
+		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		chip.add_theme_stylebox_override("panel", _legend_style(i, false))
+		var label := Label.new()
+		label.text = "%d %s" % [i + 1, ReplayCamera.name_of(i)]
+		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		label.add_theme_font_size_override("font_size", 12)
+		chip.add_child(label)
+		row.add_child(chip)
+		_legend_chips.append(chip)
+	return row
+
+
+func _legend_style(kind: int, active: bool) -> StyleBoxFlat:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = ReplayTimeline.COLORS[clampi(kind, 0, ReplayTimeline.COLORS.size() - 1)]
+	sb.set_content_margin_all(2.0)
+	sb.content_margin_left = 6.0
+	sb.content_margin_right = 6.0
+	if active:
+		sb.set_border_width_all(2)
+		sb.border_color = Color.WHITE
+	return sb
 
 
 ## 「CAM」行の、いまのカメラの由来つきの名前。O 由来のカット = 「O·Chase (O のカット 3/8)」、手動 = 「手動 3·Lead」(トラックに従っていないときも手動)。

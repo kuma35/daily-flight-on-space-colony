@@ -366,6 +366,7 @@ func _lock_child_input() -> void:
 	DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_NO_FOCUS, true)
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	get_tree().root.gui_disable_input = true
+	TimeState.set_process_unhandled_input(false)         # T で、書き出し中にトラックが作られないように
 	for n in [_scene]:
 		n.set_process_input(false)
 		n.set_process_unhandled_input(false)
