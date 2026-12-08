@@ -58,7 +58,7 @@ A に加えて、次が必要です。
 | `play-full-nogodot.zip` | 地形つき。**Godot なし**(Linux・Windows 共通) | 79 MB | 別途 Godot 4.7 インストールする人 |
 | `play-lite-nogodot.zip` | 地形なし。Godot なし | 25 MB | 最小構成 |
 
-1. zip 取得。例(`gh`): `gh release download preview-20261207 -R kuma35/daily-flight-on-space-colony -p 'play-full-linux-x86_64.zip' -p SHA256SUMS`
+1. zip 取得。例(`gh`): `gh release download preview-20261209 -R kuma35/daily-flight-on-space-colony -p 'play-full-linux-x86_64.zip' -p SHA256SUMS`
 2. (任意)壊れていないか確かめる。Linux: `sha256sum -c --ignore-missing SHA256SUMS`。
    Windows: `certutil -hashfile play-full-windows-x86_64.zip SHA256` の値を `SHA256SUMS` と見比べる。
 3. 展開する(full は `daily-flight-play-full/` フォルダ、lite は `daily-flight-play-lite/` フォルダに展開)。 Windows は、展開先のパスに日本語を含めない事をお勧めします(手元の Linux PC では `/tmp` の下に展開しています)。
