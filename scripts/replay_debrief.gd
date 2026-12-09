@@ -55,6 +55,36 @@ static func ribbons(frames: PackedFloat64Array, t_from: float, t_to: float, step
 	return out
 
 
+## 帯の先頭(矢じりの根元)にする時刻: いまの機体から、経路に沿って dist m 手前。記録のフレームの間は補間する(なめらかに動く)。
+## t_ref = いまの絶対時刻、cur_pos = いまの補間した位置。不連続(FLAG_CUT)・記録の先頭・max_back 秒より先へは遡らない。
+## 戻り値 {"ok": 経路が dist 以上あったか, "t": その絶対時刻}。ok = false のときは、帯を描かない(機体がまだ動いていない)。
+static func trail_end(frames: PackedFloat64Array, t_ref: float, cur_pos: Vector3, dist: float, max_back: float) -> Dictionary:
+	var S := Recorder.STRIDE
+	var n := frames.size() / S
+	if n == 0 or dist <= 0.0:
+		return {"ok": dist <= 0.0, "t": t_ref}
+	var j := clampi(_first_at_or_after(frames, t_ref + 1e-9) - 1, 0, n - 1)        # t_ref 以前の最後のフレーム
+	var prev := cur_pos
+	var prev_t := t_ref
+	var acc := 0.0
+	while j >= 0:
+		var o := j * S
+		var tj := frames[o + Recorder.F_T]
+		if t_ref - tj > max_back:
+			break
+		var pj := Vector3(frames[o + Recorder.F_POS], frames[o + Recorder.F_POS + 1], frames[o + Recorder.F_POS + 2])
+		var seg := prev.distance_to(pj)
+		if acc + seg >= dist and seg > 0.0:
+			return {"ok": true, "t": prev_t + (tj - prev_t) * ((dist - acc) / seg)}
+		acc += seg
+		prev = pj
+		prev_t = tj
+		if (int(frames[o + Recorder.F_FLAGS]) & Recorder.FLAG_CUT) != 0:
+			break                                   # 不連続の手前へは遡れない
+		j -= 1
+	return {"ok": false, "t": t_ref}
+
+
 ## 時刻 t 以上の最初のフレームの番号(二分探索。無ければフレーム数)。
 static func _first_at_or_after(frames: PackedFloat64Array, t: float) -> int:
 	var S := Recorder.STRIDE
@@ -89,7 +119,8 @@ static func to_inertial(seg: Array, t_ref: float, axis: Vector3, omega: float) -
 ## 帯の三角形(平たい箱の断面: 上の面・下の面・両側の縁)と、先頭の矢じり。戻り値 {"verts", "colors"}(3 つずつで 1 枚)。
 ## 上の面は color、縁は少し暗く、下の面はもっと暗くして、厚みを見せる。
 ## arrow_thick = 矢じりの厚み(負なら帯と同じ)。2 本の矢じりが同じ場所に重なるとき、厚みを変えて面がちらつかないようにする。
-static func ribbon_mesh(seg: Array, width: float, thick: float, color: Color, arrow_len := 25.0, arrow_width := 2.2, arrow_thick := -1.0) -> Dictionary:
+## arrow = false なら、矢じりを付けない(帯の本体だけ。先頭を別のメッシュにして、毎フレーム描き直すとき)。
+static func ribbon_mesh(seg: Array, width: float, thick: float, color: Color, arrow_len := 25.0, arrow_width := 2.2, arrow_thick := -1.0, arrow := true) -> Dictionary:
 	var verts := PackedVector3Array()
 	var colors := PackedColorArray()
 	if seg.size() < 1:
@@ -107,6 +138,8 @@ static func ribbon_mesh(seg: Array, width: float, thick: float, color: Color, ar
 		_quad(verts, colors, ca[3], cb[3], cb[2], ca[2], c_bot)       # 下の面
 		_quad(verts, colors, ca[1], ca[2], cb[2], cb[1], c_side)      # 右の縁
 		_quad(verts, colors, ca[0], cb[0], cb[3], ca[3], c_side)      # 左の縁
+	if not arrow:
+		return {"verts": verts, "colors": colors}
 	# 矢じり: 先頭の点に、帯より広い三角の板(同じ厚み)。機首の向きに伸びる
 	var h: Dictionary = seg[seg.size() - 1]
 	var pos: Vector3 = h["pos"]
@@ -190,9 +223,9 @@ static func stats(frames: PackedFloat64Array, physics) -> Dictionary:
 
 
 ## まとめの文(パネル用。数行)。
-static func stats_text(s: Dictionary) -> String:
+static func stats_text(s: Dictionary, mode_name := "") -> String:
 	return "\n".join([
-		"DEBRIEF  8 で閉じる",
+		"DEBRIEF  8 で切り替え(%s)" % mode_name if mode_name != "" else "DEBRIEF  8 で切り替え",
 		"飛行 %s  墜落 %d 回" % [_clock(float(s["time_s"])), int(s["crashes"])],
 		"最大速度 %d kt(床から)/ %d kt(慣性系)" % [roundi(s["max_speed_kt"]), roundi(s["max_inertial_kt"])],
 		"高度 %d〜%d ft" % [roundi(s["min_alt_ft"]), roundi(s["max_alt_ft"])],

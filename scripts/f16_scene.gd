@@ -256,11 +256,22 @@ const DEBRIEF_THICK := 1.5
 const DEBRIEF_FLOOR_COLOR := Color(0.35, 0.85, 1.0)
 const DEBRIEF_INERTIAL_COLOR := Color(1.0, 0.6, 0.15)
 var debrief_on := false
-var _debrief_meshes: Array[MeshInstance3D] = []
+## 8 キーの状態: 0 = 消す、1 = 両方、2 = 床から見た帯だけ、3 = 慣性系の帯だけ(2026-12-10 user 指示。2 本が機体の近くで重なって見にくいため)。
+var debrief_mode := 0
+const DEBRIEF_MODE_NAMES := ["消す", "両方", "床から見た経路だけ", "慣性系の経路だけ"]
+var _debrief_meshes: Array[MeshInstance3D] = []     # 帯の本体(0 = 床、1 = 慣性系)。記録の点を通ったときだけ作り直す
+var _debrief_heads: Array[MeshInstance3D] = []      # 先頭の最後の 1 区間と矢じり(同じ並び)。毎フレーム、補間した位置で作り直す(矢じりが跳ばないように)
+var _debrief_body_t := -INF                          # 本体の最後の点の絶対時刻
+var _debrief_text := ""
 var _debrief_label: Label = null
 var _debrief_drawn_t := -1.0
 var _debrief_drawn_ms := 0                 # 最後に描き直した時刻(ms)。再生中は DEBRIEF_REDRAW_MS ごとに間引く(1 回 数 ms かかる)
 const DEBRIEF_REDRAW_MS := 100
+## 帯の先頭は、機体の後ろへ離す(機体が矢じりに埋まって見えるため。2026-12-10 user 指示)。矢じりの先が、機体の後端から DEBRIEF_GAP_M 後ろに来る。
+const DEBRIEF_ARROW_LEN := 25.0
+const DEBRIEF_GAP_M := 10.0
+const DEBRIEF_TRAIL_MAX_S := 20.0           # 先頭を、これより前までは遡らない(秒)
+const DEBRIEF_REVERSE_LEAD := 1.0            # 逆再生で本体を作り直すとき、いまより手前で止める秒
 ## リプレイの再生(R2)。再生中は、操縦・物理・武器を止め、記録した状態を機体に当てる(`_replay_physics`)。抜けると、入る前の状態から続ける
 var replay_mode := false
 var _replay: ReplayPlayer = null
@@ -1019,7 +1030,7 @@ func replay_start(frames: PackedFloat64Array, header: Dictionary, source: String
 	_replay_world_begin(player)
 	replay_mode = true
 	if debrief_on:
-		_debrief_set(true)                                 # 別のファイルに替えた: まとめと帯を作り直す
+		_debrief_set(true, debrief_mode)                   # 別のファイルに替えた: まとめと帯を作り直す(状態は保つ)
 	aircraft_sound.reprime()
 	_ensure_replay_ui()
 	_replay_ui.visible = true
@@ -1137,28 +1148,24 @@ func _replay_hud_text() -> Array:
 	return [parts[0], parts.slice(1)]
 
 
-## デブリーフィングの ON / OFF(再生中だけ)。
+## デブリーフィングの切り替え(再生中だけ): 消す → 両方 → 床だけ → 慣性系だけ → 消す。
 func debrief_toggle() -> void:
-	_debrief_set(not debrief_on and replay_mode)
+	if not replay_mode:
+		_debrief_set(false)
+		return
+	_debrief_set(true, (debrief_mode + 1) % DEBRIEF_MODE_NAMES.size())
 
 
-func _debrief_set(on: bool) -> void:
-	debrief_on = on and _replay != null
+## mode = 1〜3 で表示(0 は消す)。on = false なら消す。
+func _debrief_set(on: bool, mode := 1) -> void:
+	debrief_mode = mode if (on and _replay != null) else 0
+	debrief_on = debrief_mode != 0
 	_debrief_drawn_t = -1.0
+	_debrief_body_t = -INF
 	if debrief_on and _debrief_meshes.is_empty():
-		for col in [DEBRIEF_FLOOR_COLOR, DEBRIEF_INERTIAL_COLOR]:
-			var mi := MeshInstance3D.new()
-			mi.mesh = ArrayMesh.new()
-			var mat := StandardMaterial3D.new()
-			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			mat.vertex_color_use_as_albedo = true
-			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-			mi.material_override = mat
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-			mi.top_level = true
-			mi.extra_cull_margin = 16384.0              # 原点にある空のメッシュとして、視錐台の外に切られないように
-			add_child(mi)
-			_debrief_meshes.append(mi)
+		for _k in 2:
+			_debrief_meshes.append(_debrief_make_mesh())
+			_debrief_heads.append(_debrief_make_mesh())
 	if debrief_on and _debrief_label == null:
 		_ensure_replay_ui()
 		_debrief_label = Label.new()
@@ -1169,47 +1176,119 @@ func _debrief_set(on: bool) -> void:
 		_debrief_label.add_theme_constant_override("outline_size", 5)
 		_replay_ui.add_child(_debrief_label)                 # 操作バーと同じ層(撮影では、操作バーといっしょに隠れる)
 	if debrief_on:
-		_debrief_label.text = ReplayDebrief.stats_text(ReplayDebrief.stats(_replay.frames, ColonyPhysics))
-	for mi in _debrief_meshes:
-		(mi.mesh as ArrayMesh).clear_surfaces()
-		mi.visible = debrief_on
+		_debrief_text = ReplayDebrief.stats_text(ReplayDebrief.stats(_replay.frames, ColonyPhysics), DEBRIEF_MODE_NAMES[debrief_mode])
+		_debrief_label.text = _debrief_text
+	for k in _debrief_meshes.size():
+		(_debrief_meshes[k].mesh as ArrayMesh).clear_surfaces()
+		(_debrief_heads[k].mesh as ArrayMesh).clear_surfaces()
+		var shown := debrief_mode == 1 or debrief_mode == 2 + k        # k = 0(床)は mode 1・2、k = 1(慣性系)は mode 1・3
+		_debrief_meshes[k].visible = shown
+		_debrief_heads[k].visible = shown
 	if _debrief_label != null:
 		_debrief_label.visible = debrief_on
 
 
-## 帯を描き直す(再生位置が変わったときだけ)。床の帯は記録の位置。慣性系の帯は、慣性系の位置(Basis(AXIS, OMEGA·t)·p)で作り、
+func _debrief_make_mesh() -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = ArrayMesh.new()
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.vertex_color_use_as_albedo = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.top_level = true
+	mi.extra_cull_margin = 16384.0              # 原点にある空のメッシュとして、視錐台の外に切られないように
+	add_child(mi)
+	return mi
+
+
+## 帯を描き直す。床の帯は記録の位置。慣性系の帯は、慣性系の位置(Basis(AXIS, OMEGA·t)·p)で作り、
 ## いまのコロニーに重ねる回転 Basis(AXIS, −OMEGA·t_ref) を、毎フレーム、ノードの transform に当てる(描き直しを間引いても、回転は滑らか)。
+## **本体**(記録の点まで)は、点を通ったときだけ(間引いて)作り直し、**先頭**(本体の最後の点から、いまの補間した位置まで + 矢じり)は毎フレーム作り直す
+## (矢じりが、間引きの周期で跳ばないように。2026-12-10 user 指示)。時刻は描画の時刻(機体の表示と同じ)。
 func _debrief_update() -> void:
 	if _replay == null:
 		_debrief_set(false)
 		return
-	var t_now: float = _replay.frames[ReplayRecorder.F_T] + _replay.time
-	_debrief_meshes[1].transform = Transform3D(Basis(ColonyPhysics.AXIS, -ColonyPhysics.OMEGA * t_now), Vector3.ZERO)
-	if absf(_replay.time - _debrief_drawn_t) < 1e-6:
-		return
-	var now := Time.get_ticks_msec()
-	if _debrief_drawn_t >= 0.0 and now - _debrief_drawn_ms < DEBRIEF_REDRAW_MS and absf(_replay.time - _debrief_drawn_t) < 1.0:
-		return                                           # 再生中は間引く(シークなどの大きな跳びは、すぐ描く)
-	_debrief_drawn_ms = now
-	_debrief_drawn_t = _replay.time
+	var t_rel := _replay_render_time()
 	var t0: float = _replay.frames[ReplayRecorder.F_T]
-	var t_ref: float = t0 + _replay.time
-	var segs: Array = ReplayDebrief.ribbons(_replay.frames, t_ref - DEBRIEF_SPAN, t_ref, DEBRIEF_STEP, _replay.sample())
+	var t_ref: float = t0 + t_rel
+	var rot := Transform3D(Basis(ColonyPhysics.AXIS, -ColonyPhysics.OMEGA * t_ref), Vector3.ZERO)
+	_debrief_meshes[1].transform = rot
+	_debrief_heads[1].transform = rot
+	# 帯の先頭 = 機体の後ろ(矢じりの先が、機体の後端から DEBRIEF_GAP_M 後ろ)。経路に沿って、補間して遡る(なめらか)
+	var cur := _replay.sample_at(t_rel)
+	var back_m := _cam_len_scale * ReplayCamera.BASE_LEN * 0.5 + DEBRIEF_GAP_M + DEBRIEF_ARROW_LEN
+	var te: Dictionary = ReplayDebrief.trail_end(_replay.frames, t_ref, Vector3(cur[ReplayRecorder.F_POS], cur[ReplayRecorder.F_POS + 1], cur[ReplayRecorder.F_POS + 2]), back_m, DEBRIEF_TRAIL_MAX_S)
+	if not bool(te["ok"]):
+		_debrief_body_t = -INF                          # 機体がまだ、それだけ動いていない: 帯は無い
+		for k in 2:
+			(_debrief_meshes[k].mesh as ArrayMesh).clear_surfaces()
+			(_debrief_heads[k].mesh as ArrayMesh).clear_surfaces()
+		return
+	var t_end: float = te["t"]
+	var now := Time.get_ticks_msec()
+	var behind := t_end < _debrief_body_t - 1e-6                     # 逆再生・少し戻した
+	var far := absf(t_end - _debrief_body_t) >= 1.0 or _debrief_body_t == -INF      # シークなどの大きな跳び: すぐ作り直す
+	if far or ((behind or t_end - _debrief_body_t >= DEBRIEF_STEP) and now - _debrief_drawn_ms >= DEBRIEF_REDRAW_MS):
+		_debrief_drawn_ms = now
+		_debrief_drawn_t = _replay.time
+		# 逆再生のときは、本体を、いまより DEBRIEF_REVERSE_LEAD 秒だけ手前で止める(間引いている間、先頭が本体の手前に出て消えないように)
+		_debrief_build_body(t_end - (DEBRIEF_REVERSE_LEAD if behind and not far else 0.0))
+	_debrief_build_head(t_end - t0, t_end)
+
+
+## 本体: t_ref の DEBRIEF_SPAN 秒前から、最後の記録の点まで。矢じりは、不連続で切れた区間の終わりだけ(最後の区間の先は、先頭が持つ)。
+func _debrief_build_body(t_ref: float) -> void:
+	var segs: Array = ReplayDebrief.ribbons(_replay.frames, t_ref - DEBRIEF_SPAN, t_ref, DEBRIEF_STEP)
+	var want_floor := debrief_mode == 1 or debrief_mode == 2          # 隠れている側は作らない
+	var want_in := debrief_mode == 1 or debrief_mode == 3
 	var floor_m := PackedVector3Array()
 	var floor_c := PackedColorArray()
 	var in_m := PackedVector3Array()
 	var in_c := PackedColorArray()
-	for seg in segs:
-		var a: Dictionary = ReplayDebrief.ribbon_mesh(seg, DEBRIEF_WIDTH, DEBRIEF_THICK, DEBRIEF_FLOOR_COLOR)
-		floor_m.append_array(a["verts"])
-		floor_c.append_array(a["colors"])
-		# 慣性系の絶対の位置(t_ref = 0)。矢じりは、床の帯の矢じりと同じ場所に重なるので、厚くして面がちらつかないようにする
-		var b: Dictionary = ReplayDebrief.ribbon_mesh(ReplayDebrief.to_inertial(seg, 0.0, ColonyPhysics.AXIS, ColonyPhysics.OMEGA),
-			DEBRIEF_WIDTH, DEBRIEF_THICK, DEBRIEF_INERTIAL_COLOR, 25.0, 2.2, DEBRIEF_THICK * 2.0)
-		in_m.append_array(b["verts"])
-		in_c.append_array(b["colors"])
+	for i in segs.size():
+		var seg: Array = segs[i]
+		var arrow := i < segs.size() - 1
+		if want_floor:
+			var a: Dictionary = ReplayDebrief.ribbon_mesh(seg, DEBRIEF_WIDTH, DEBRIEF_THICK, DEBRIEF_FLOOR_COLOR, DEBRIEF_ARROW_LEN, 2.2, -1.0, arrow)
+			floor_m.append_array(a["verts"])
+			floor_c.append_array(a["colors"])
+		if want_in:
+			# 慣性系の絶対の位置(t_ref = 0)。矢じりは、床の帯の矢じりと同じ場所に重なるので、厚くして面がちらつかないようにする
+			var b: Dictionary = ReplayDebrief.ribbon_mesh(ReplayDebrief.to_inertial(seg, 0.0, ColonyPhysics.AXIS, ColonyPhysics.OMEGA),
+				DEBRIEF_WIDTH, DEBRIEF_THICK, DEBRIEF_INERTIAL_COLOR, DEBRIEF_ARROW_LEN, 2.2, DEBRIEF_THICK * 2.0, arrow)
+			in_m.append_array(b["verts"])
+			in_c.append_array(b["colors"])
+	_debrief_body_t = float((segs[segs.size() - 1] as Array)[(segs[segs.size() - 1] as Array).size() - 1]["t"]) if not segs.is_empty() else t_ref - 1.0e-3
 	_debrief_draw(_debrief_meshes[0].mesh as ArrayMesh, floor_m, floor_c)
 	_debrief_draw(_debrief_meshes[1].mesh as ArrayMesh, in_m, in_c)
+
+
+## 先頭: 本体の最後の点から、t_ref(帯の先頭の時刻 = 機体の後ろ)の補間した位置まで + 矢じり。一人称(Cockpit)では矢じりを描かない(目の前に来て邪魔。user の報告 2026-12-10)。
+func _debrief_build_head(t_rel: float, t_ref: float) -> void:
+	var floor_m := PackedVector3Array()
+	var floor_c := PackedColorArray()
+	var in_m := PackedVector3Array()
+	var in_c := PackedColorArray()
+	if t_ref >= _debrief_body_t:
+		var arrow := _cam_eff_kind != ReplayCamera.COCKPIT
+		var head := _replay.sample_at(t_rel)
+		head[ReplayRecorder.F_T] = t_ref                          # sample_at は時刻を補間しない(直前のフレームの時刻のまま)。範囲の判定に使うので、いまに合わせる
+		var segs: Array = ReplayDebrief.ribbons(_replay.frames, _debrief_body_t, t_ref, DEBRIEF_STEP, head)
+		for seg in segs:
+			if debrief_mode == 1 or debrief_mode == 2:
+				var a: Dictionary = ReplayDebrief.ribbon_mesh(seg, DEBRIEF_WIDTH, DEBRIEF_THICK, DEBRIEF_FLOOR_COLOR, DEBRIEF_ARROW_LEN, 2.2, -1.0, arrow)
+				floor_m.append_array(a["verts"])
+				floor_c.append_array(a["colors"])
+			if debrief_mode == 1 or debrief_mode == 3:
+				var b: Dictionary = ReplayDebrief.ribbon_mesh(ReplayDebrief.to_inertial(seg, 0.0, ColonyPhysics.AXIS, ColonyPhysics.OMEGA),
+					DEBRIEF_WIDTH, DEBRIEF_THICK, DEBRIEF_INERTIAL_COLOR, DEBRIEF_ARROW_LEN, 2.2, DEBRIEF_THICK * 2.0, arrow)
+				in_m.append_array(b["verts"])
+				in_c.append_array(b["colors"])
+	_debrief_draw(_debrief_heads[0].mesh as ArrayMesh, floor_m, floor_c)
+	_debrief_draw(_debrief_heads[1].mesh as ArrayMesh, in_m, in_c)
 
 
 ## 三角形の配列を、メッシュに入れ直す(頂点を 1 つずつ足さず、配列のまま渡す)。

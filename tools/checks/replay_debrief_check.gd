@@ -13,6 +13,7 @@ extends SceneTree
 
 const Recorder = preload("res://scripts/replay_recorder.gd")
 const Debrief = preload("res://scripts/replay_debrief.gd")
+const ReplayCamera = preload("res://scripts/replay_camera.gd")
 const DT := 1.0 / 60.0
 
 var _failed := 0
@@ -84,6 +85,17 @@ func _process(_delta: float) -> bool:
 	var segs3: Array = Debrief.ribbons(frames, 0.0, 7.05, 0.2, head)
 	var h3: Dictionary = segs3[segs3.size() - 1][segs3[segs3.size() - 1].size() - 1]
 	_ok((h3["pos"] as Vector3).distance_to(p0 + Vector3(5.0, 0.0, 0.0)) < 1e-6 and absf(float(h3["t"]) - 7.05) < 1e-6, "先頭に、いまの補間したフレーム")
+	# 3-2. 先頭を機体の後ろへ離す: 経路に沿って dist m 手前の時刻(補間する)
+	var line := PackedFloat64Array()
+	for i in 301:
+		line.append_array(_frame(float(i) / 30.0, Vector3(float(i) * 5.0, -2000.0, 0.0), Vector3(150.0, 0.0, 0.0), Quaternion.IDENTITY, Recorder.FLAG_CUT if i == 0 else 0))
+	var cur_p := Vector3(5.0 * 30.0 * 5.02, -2000.0, 0.0)               # t = 5.02 s(フレームの間)
+	var te: Dictionary = Debrief.trail_end(line, 5.02, cur_p, 40.0, 20.0)
+	_ok(bool(te["ok"]) and absf(float(te["t"]) - (5.02 - 40.0 / 150.0)) < 1e-6, "40 m 手前 = 150 m/s で %.3f 秒前(%.4f)" % [40.0 / 150.0, 5.02 - float(te["t"])])
+	_ok(not bool(Debrief.trail_end(line, 0.1, Vector3(15.0, -2000.0, 0.0), 40.0, 20.0)["ok"]), "まだ dist だけ動いていないときは ok = false")
+	var line_cut := line.duplicate()
+	line_cut[150 * Recorder.STRIDE + Recorder.F_FLAGS] = float(Recorder.FLAG_CUT)
+	_ok(not bool(Debrief.trail_end(line_cut, 5.02, cur_p, 40.0, 20.0)["ok"]) or float(Debrief.trail_end(line_cut, 5.02, cur_p, 40.0, 20.0)["t"]) >= 5.0, "不連続の手前へは遡らない")
 	# 4. ロール 90°(機首 = −Z のまわり): 翼(+X)が上(+Y)を向く
 	var roll := Quaternion(Vector3(0.0, 0.0, -1.0), deg_to_rad(90.0))
 	var rf := PackedFloat64Array()
@@ -162,7 +174,7 @@ func _test_scene() -> void:
 	_ok(meshes.size() == 2 and meshes[0].visible and (meshes[0].mesh as ArrayMesh).get_surface_count() > 0 and (meshes[1].mesh as ArrayMesh).get_surface_count() > 0, "帯が 2 本描かれる")
 	_ok(sc._debrief_label != null and sc._debrief_label.visible and sc._debrief_label.text.contains("DEBRIEF"), "まとめのパネル")
 	# 慣性系の帯は、ノードの回転でいまのコロニーに重なる(先頭 = 床の帯の先頭 = 機体)
-	var t_now: float = sc._replay.frames[Recorder.F_T] + sc._replay.time
+	var t_now: float = sc._replay.frames[Recorder.F_T] + sc._replay_render_time()
 	_ok(meshes[1].transform.basis.is_equal_approx(Basis(root.get_node("ColonyPhysics").AXIS, -root.get_node("ColonyPhysics").OMEGA * t_now)), "慣性系の帯のノードが、いまの時刻の分だけ回る")
 	# 別の記録に替えると、まとめと帯を作り直す
 	var old_text: String = sc._debrief_label.text
@@ -174,9 +186,52 @@ func _test_scene() -> void:
 	alt.alt_pressed = true
 	sc._unhandled_input(alt)
 	_ok(sc.debrief_on, "Alt+8(機体の選択)では切り替えない")
+	var heads: Array = sc._debrief_heads
+	_ok(sc.debrief_mode == 1 and heads.size() == 2 and heads[0].visible and heads[1].visible, "最初の 8 は「両方」(本体と先頭)")
 	sc._unhandled_input(ev)
-	_ok(not sc.debrief_on and not meshes[0].visible, "もう一度 8 で OFF")
+	_ok(sc.debrief_mode == 2 and meshes[0].visible and heads[0].visible and not meshes[1].visible and not heads[1].visible and sc._debrief_label.visible, "次は「床から見た帯だけ」")
 	sc._unhandled_input(ev)
+	_ok(sc.debrief_mode == 3 and not meshes[0].visible and not heads[0].visible and meshes[1].visible and heads[1].visible, "次は「慣性系の帯だけ」")
+	sc._unhandled_input(ev)
+	_ok(not sc.debrief_on and sc.debrief_mode == 0 and not meshes[0].visible and not meshes[1].visible and not sc._debrief_label.visible, "もう一度で OFF")
+	sc._unhandled_input(ev)
+	_ok(sc.debrief_mode == 1, "また 8 で「両方」")
+	# 先頭は、毎フレーム、補間した位置まで伸びる(本体は間引く)。機体の後ろに離れる。直線の記録(150 m/s)で試す
+	var syn := PackedFloat64Array()
+	for i in 601:
+		syn.append_array(_frame(1000.0 + float(i) / 30.0, Vector3(float(i) * 5.0, -2000.0, 0.0), Vector3(150.0, 0.0, 0.0), Quaternion(Vector3.UP, -PI / 2.0), Recorder.FLAG_CUT if i == 0 else 0))      # 機首 = +X
+	sc.replay_start(syn, {"aircraft": sc.aircraft_type}, "検査(直線)")
+	sc._cam_select(ReplayCamera.CHASE)                            # 一人称では矢じりを描かないので、追尾にする
+	sc._process(0.016)
+	_ok(sc.debrief_mode == 1 and sc._debrief_body_t == -INF, "再生の始め(まだ動いていない)は、帯が無い")
+	sc._replay.time = 10.0
+	sc._debrief_drawn_ms = 0
+	sc._process(0.016)
+	var head_v: PackedVector3Array = (heads[0].mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	_ok(head_v.size() > 0, "先頭が描かれる(矢じりつき。頂点 %d)" % head_v.size())
+	var tip_x := -INF
+	for v in head_v:
+		tip_x = maxf(tip_x, v.x)
+	var plane_x: float = sc._replay_render_time() * 150.0                    # 機体の表示の位置(描画の時刻)
+	var expect_gap: float = sc._cam_len_scale * ReplayCamera.BASE_LEN * 0.5 + sc.DEBRIEF_GAP_M
+	_ok(absf((plane_x - tip_x) - expect_gap) < 3.0, "矢じりの先は、機体の中心から %.1f m 後ろ(機体の半分 + %.0f m。実測 %.1f)" % [expect_gap, sc.DEBRIEF_GAP_M, plane_x - tip_x])
+	var body_t0: float = sc._debrief_body_t
+	sc._replay.time += 0.03
+	sc._process(0.016)
+	var head_v2: PackedVector3Array = (heads[0].mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	_ok(sc._debrief_body_t == body_t0 and head_v2 != head_v, "再生が少し進むと、本体はそのまま、先頭だけ描き直される")
+	# 逆再生(少し戻す): 本体を作り直すとき、いまより手前で止めるので、先頭が消えない
+	sc._replay.time = 9.6
+	sc._debrief_drawn_ms = 0
+	sc._process(0.016)
+	var head_v4: PackedVector3Array = (heads[0].mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	_ok(head_v4.size() > 0, "戻しても、先頭が消えない")
+	# 一人称(Cockpit)では、矢じりを描かない(頂点が減る)
+	sc._cam_select(ReplayCamera.COCKPIT)
+	sc._process(0.016)
+	var hm: ArrayMesh = heads[0].mesh
+	var head_v3: PackedVector3Array = hm.surface_get_arrays(0)[Mesh.ARRAY_VERTEX] if hm.get_surface_count() > 0 else PackedVector3Array()      # 面が無い = 1 点だけで、矢じりも無い
+	_ok(head_v3.size() < head_v2.size(), "一人称では矢じりが無い(頂点 %d → %d)" % [head_v2.size(), head_v3.size()])
 	sc.replay_toggle()
 	_ok(not sc.replay_mode and not sc.debrief_on and not meshes[0].visible and not sc._debrief_label.visible, "再生を抜けると消える")
 	sc.queue_free()
