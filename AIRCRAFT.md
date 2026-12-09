@@ -573,6 +573,8 @@ FlightGear 版(Claude が取得)を、一時フォルダへ展開して調べ、
 (CC BY 4.0 は、作者・題名・ライセンス・リンクの表示が条件)。
 モデルを取り込んだら、同じ変更(コミット)でこの表を更新する。
 
+**glTF の UV 警告(2026-12-10)**: 読み込みのたびに、`WARNING: glTF: File uses different UV maps for ... and base color textures. Godot does not support this.` と出るモデルがある(`k_f16`・`spad13`)。モデルが、法線・金属/粗さなどのテクスチャに、ベースカラーと別の UV(`texCoord`)を指定しているため。**Godot は元から、ベースカラーの UV だけを使うので、見た目に影響しない**(既知)。警告を出さないようにするには、`python3 tools/models/fix_gltf_uv.py --apply`(`user://models/` の `scene.gltf` の `texCoord` をベースカラーに合わせる。元は `.orig` に控える)。新しいモデルを入れたときも同じ。ライセンス表示(下の表)は変わらない。
+
 | 用途 | モデル(題名) | 作者 | 出典の URL | ライセンス | 入手日 | 改変 | 置き場所 | 状態 |
 |---|---|---|---|---|---|---|---|---|
 | ~~敵機の外観~~ **使用をやめた(2026-11-13)。この行の「改変」「置き場所」「状態」は当時の記録で、今は当てはまらない(変換スクリプトはデータ置き場へ移動、`user://models/` のファイルは削除、敵機は自作のモデル)** | F16-C Falcon | Carlos.Maciel | https://sketchfab.com/3d-models/f16-c-falcon-4bc2ff75dc584af2afd0aa6bd8b79015 | CC BY 4.0(ページの表示。作者が Sketchfab に 2022-02-28 に公開) | **2026-11-06**(ユーザーがダウンロード。Sketchfab の glTF は "ARCHIVE UNAVAILABLE" で、.blend だけ) | Blender 4.0.2 で .glb に変換: 操縦士・射出座席を外す、全長を実機の 15.06 m に拡大(約 1.65 倍。元は約 9.1 m)、原点を外形の中心へ。変換は `tools/models/blend_to_glb_f16c.py` | データ置き場 `~/work/daily-flight-on-space-colony-data/models/CarlosMaciel/F16-C_Falcon/`(`source/` に元の .blend、`textures/` に PNG 4 枚、`export/F16-C_Falcon.glb`)。ゲームは `user://models/F16-C_Falcon.glb` を実行時に読む。**リポジトリには入れない** | **敵機の外観として組み込み済み**(`scripts/aircraft_visual.gd`。2026-11-06)。差し替えは、同名のファイルを置き換えるか、`enemy_model_path` を変える(全長は自動で 15.06 m に合わせる) |

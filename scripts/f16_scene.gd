@@ -393,7 +393,7 @@ func _ready() -> void:
 	lighting.follow(camera)
 	if SceneRouter.open_replay_browser_on_enter:              # 他の場面の F7 から来た: 場面の移動(暗転)が終わってから、選択画面を開く
 		SceneRouter.open_replay_browser_on_enter = false
-		SceneRouter.travelled.connect(replay_browser_toggle, CONNECT_ONE_SHOT)
+		SceneRouter.travelled.connect(func(_path: String) -> void: replay_browser_toggle(), CONNECT_ONE_SHOT)
 
 
 ## マウスのホイールか(クリックと違い、マウスを捕まえ直さない)。
