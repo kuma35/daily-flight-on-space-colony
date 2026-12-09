@@ -105,6 +105,8 @@ var last_lateral := 0.0
 ## 表示用の軌跡(古い順)。
 var trail := PackedVector3Array()
 var _trail_tick := 0
+## 発射ごとの通し番号(リプレイの記録用。0 = まだ付けていない。`GameRange.snapshot()` が付ける。発射で 0 に戻す)。
+var serial := 0
 
 
 ## 満載の数を決めて、満タンにする(機体の乗り換え・F2 で数を変えたとき)。各 0〜LOAD_MAX。
@@ -244,6 +246,7 @@ func _launch(from: Vector3, from_vel: Vector3, nose: Vector3, tgt: int) -> void:
 	trail.clear()
 	trail.append(pos)
 	_trail_tick = 0
+	serial = 0
 
 
 ## レーダーの照射: 自機(from・狙う向き aim)の円錐に、飛んでいるレーダーの発の標的が入っているか。毎ステップ、場面が呼ぶ。

@@ -208,8 +208,15 @@ func _reload() -> void:
 	_on_file_selected(sel)
 
 
+## 一覧に出すゲームモードの名前(UiState.GameMode の順。メニューの表記を短くしたもの)。-1・範囲外 = 出さない。
+const MODE_NAMES := ["通常", "エアレース", "射撃練習", "対戦"]
+
+
 func _file_text(e: Dictionary) -> String:
 	var s := "%s  %d KB  トラック %d" % [_stamp_of(str(e["path"]).get_file()), roundi(float(e["size"]) / 1024.0), int(e["tracks"])]
+	var mode := int(e.get("game_mode", -1))
+	if mode >= 0 and mode < MODE_NAMES.size():
+		s += "  " + MODE_NAMES[mode]
 	if str(e["comment"]) != "":
 		s += "  " + str(e["comment"])
 	return s

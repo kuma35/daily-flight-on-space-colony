@@ -11,10 +11,12 @@ extends RefCounted
 
 const Recorder = preload("res://scripts/replay_recorder.gd")
 
-const FORMAT := 3            # 3: 塊を並べる形(追記できる。自動保存。2026-12-06)。2: フレームに車輪の沈みを足し(STRIDE 25)、フラグに墜落の理由を足した(2026-12-06。R1 の試験ファイル(形式 1)は読めない)
+const FORMAT := 4            # 4: 塊にワールド(R4。ゲームの敵機・MSL・弾など)と HUD のゲームの文字を足した(2026-12-09。形式 3 も読む)。3: 塊を並べる形(追記できる。自動保存。2026-12-06)。2: フレームに車輪の沈みを足し(STRIDE 25)、フラグに墜落の理由を足した(2026-12-06。R1 の試験ファイル(形式 1)は読めない)
 const EXT := "dfrp"
 const DIR := "user://replays"
 const MAGIC := "DFRP"
+## 読める形式(古い 3 は、ワールドなし)。
+const READABLE := [3, 4]
 
 
 ## いまのゲームの版(`project.godot` の `application/config/version`)。
@@ -56,8 +58,8 @@ static func terrain_identity(terrain) -> Array:
 	return out
 
 
-## ヘッダを作る。
-static func make_header(aircraft: String, terrain, frames: PackedFloat64Array) -> Dictionary:
+## ヘッダを作る。game_mode = UiState.GameMode の値(-1 = 不明。一覧の表示用)。
+static func make_header(aircraft: String, terrain, frames: PackedFloat64Array, game_mode := -1) -> Dictionary:
 	var n := frames.size() / Recorder.STRIDE
 	var dur := 0.0
 	if n >= 2:
@@ -65,7 +67,7 @@ static func make_header(aircraft: String, terrain, frames: PackedFloat64Array) -
 	return {
 		"format": FORMAT, "game_version": game_version(), "aircraft": aircraft,
 		"terrain": terrain_identity(terrain), "recorded_at": Time.get_datetime_string_from_system(true),
-		"duration": dur, "rate_hz": Recorder.RATE_HZ, "stride": Recorder.STRIDE,
+		"duration": dur, "rate_hz": Recorder.RATE_HZ, "stride": Recorder.STRIDE, "game_mode": game_mode,
 	}
 
 
@@ -108,7 +110,8 @@ const LIMIT_BYTES := 100 * 1024 * 1024
 
 ## ファイルを新しく作り、ヘッダだけ書く(追記の準備)。成功なら OK。
 ## 形式 3(塊を並べる。追記できる): "DFRP" / pascal string(ヘッダの JSON)/ u32 STRIDE / 塊の列。
-## 塊 = u32 フレーム数 / u32 圧縮後の長さ / zstd のバイト列。末尾の塊が途中で切れていても、手前までは読める(落ちたときの備え)。
+## 塊 = u32 フレーム数 / u32 圧縮後の長さ / zstd のバイト列(自機)/ u32 ワールドの展開後の長さ / u32 圧縮後の長さ /
+## zstd(var_to_bytes([ワールドの配列, 文字の配列]))(形式 4 から)。末尾の塊が途中で切れていても、手前までは読める(落ちたときの備え)。
 static func begin(path: String, header: Dictionary) -> int:
 	if path == NULL_SINK:
 		return OK
@@ -128,13 +131,18 @@ static func begin(path: String, header: Dictionary) -> int:
 	return err
 
 
-## 塊を 1 つ追記する(frames = STRIDE の倍数)。成功なら OK。
-static func append_chunk(path: String, frames: PackedFloat64Array) -> int:
+## 塊を 1 つ追記する(frames = STRIDE の倍数)。world = [Array(PackedFloat32Array), PackedStringArray](フレームと同じ数。
+## 空なら、空のワールドで埋める)。成功なら OK。
+static func append_chunk(path: String, frames: PackedFloat64Array, world := []) -> int:
 	if frames.size() < Recorder.STRIDE or frames.size() % Recorder.STRIDE != 0:
 		return ERR_INVALID_DATA
+	var n := frames.size() / Recorder.STRIDE
+	var w := _world_or_empty(world, n)
 	var raw := frames.to_byte_array()
 	var comp := raw.compress(FileAccess.COMPRESSION_ZSTD)
-	if comp.is_empty():
+	var wraw := var_to_bytes(w)
+	var wcomp := wraw.compress(FileAccess.COMPRESSION_ZSTD)
+	if comp.is_empty() or wcomp.is_empty():
 		return ERR_CANT_CREATE
 	if path == NULL_SINK:
 		return OK                                        # 圧縮までして、書き込みだけ捨てる(計測用。書き込みの遅延を除いて、記録の負荷を見る)
@@ -142,25 +150,44 @@ static func append_chunk(path: String, frames: PackedFloat64Array) -> int:
 	if f == null:
 		return FileAccess.get_open_error()
 	f.seek_end()
-	f.store_32(frames.size() / Recorder.STRIDE)
+	f.store_32(n)
 	f.store_32(comp.size())
 	f.store_buffer(comp)
+	f.store_32(wraw.size())
+	f.store_32(wcomp.size())
+	f.store_buffer(wcomp)
 	var err := f.get_error()
 	f.close()
 	return err
 
 
+## ワールドの組(フレーム数 n にそろえる)。数が合わない・形が違うときは、空のワールドで埋める。
+static func _world_or_empty(world: Array, n: int) -> Array:
+	if world.size() == 2 and world[0] is Array and world[1] is PackedStringArray and (world[0] as Array).size() == n and (world[1] as PackedStringArray).size() == n:
+		return world
+	var w: Array = []
+	w.resize(n)
+	for i in n:
+		w[i] = PackedFloat32Array()
+	var t := PackedStringArray()
+	t.resize(n)
+	return [w, t]
+
+
 ## まとめて保存する(検査・書き出し用)。一時ファイルに書いてから改名し、読み戻して確かめる。成功なら OK、空なら ERR_INVALID_DATA。
-static func save(path: String, header: Dictionary, frames: PackedFloat64Array) -> int:
+## world = [Array, PackedStringArray](フレームと同じ数。省略 = 空)。
+static func save(path: String, header: Dictionary, frames: PackedFloat64Array, world := []) -> int:
 	if frames.size() < Recorder.STRIDE or frames.size() % Recorder.STRIDE != 0:
 		return ERR_INVALID_DATA
 	var tmp := path + ".tmp"
 	var err := begin(tmp, header)
 	var n := frames.size() / Recorder.STRIDE
+	var w := _world_or_empty(world, n)
 	var at := 0
 	while err == OK and at < n:
 		var cnt := mini(CHUNK_FRAMES, n - at)
-		err = append_chunk(tmp, frames.slice(at * Recorder.STRIDE, (at + cnt) * Recorder.STRIDE))
+		err = append_chunk(tmp, frames.slice(at * Recorder.STRIDE, (at + cnt) * Recorder.STRIDE),
+			[(w[0] as Array).slice(at, at + cnt), (w[1] as PackedStringArray).slice(at, at + cnt)])
 		at += cnt
 	if err == OK:
 		var chk := load_file(tmp)                        # ディスクが一杯などで切れていないか、読み戻してから改名する
@@ -172,10 +199,11 @@ static func save(path: String, header: Dictionary, frames: PackedFloat64Array) -
 	return DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), ProjectSettings.globalize_path(path))
 
 
-## 読む。戻り値 {"ok": bool, "error": String, "header": Dictionary, "frames": PackedFloat64Array, "truncated": bool}。
+## 読む。戻り値 {"ok": bool, "error": String, "header": Dictionary, "frames": PackedFloat64Array, "world": Array,
+## "texts": PackedStringArray, "truncated": bool}。world・texts はフレームと同じ数(形式 3 は空のワールド)。
 ## 末尾の塊が途中で切れていたら、手前までを返す(ok = true、truncated = true)。header["duration"] は、読んだフレームから入れる。
 static func load_file(path: String) -> Dictionary:
-	var r := {"ok": false, "error": "", "header": {}, "frames": PackedFloat64Array(), "truncated": false}
+	var r := {"ok": false, "error": "", "header": {}, "frames": PackedFloat64Array(), "world": [], "texts": PackedStringArray(), "truncated": false}
 	if not FileAccess.file_exists(path):
 		r["error"] = "ファイルが無い: %s" % path
 		return r
@@ -190,7 +218,8 @@ static func load_file(path: String) -> Dictionary:
 	if not (header is Dictionary):
 		r["error"] = "ヘッダが壊れている"
 		return r
-	if int(header.get("format", 0)) != FORMAT:
+	var fmt := int(header.get("format", 0))
+	if not READABLE.has(fmt):
 		r["error"] = "形式の版が違う(ファイル %s、このゲーム %d)" % [str(header.get("format", "?")), FORMAT]
 		return r
 	var stride := int(f.get_32())
@@ -198,6 +227,8 @@ static func load_file(path: String) -> Dictionary:
 		r["error"] = "フレームの形が違う(stride %d)" % stride
 		return r
 	var out := PackedFloat64Array()
+	var world: Array = []
+	var texts := PackedStringArray()
 	while f.get_position() + 8 <= f.get_length():
 		var n := int(f.get_32())
 		var clen := int(f.get_32())
@@ -208,7 +239,13 @@ static func load_file(path: String) -> Dictionary:
 		if raw.size() != n * stride * 8:
 			r["truncated"] = true
 			break
+		var w := _read_world(f, fmt, n)
+		if w.is_empty():
+			r["truncated"] = true                        # ワールドの部分が切れている・壊れている: この塊は捨てる
+			break
 		out.append_array(raw.to_float64_array())
+		world.append_array(w[0])
+		texts.append_array(w[1])
 	if f.get_position() < f.get_length() and not r["truncated"]:
 		r["truncated"] = true                            # 端数の byte が残っている
 	if out.size() < Recorder.STRIDE * 2 and r["truncated"]:
@@ -221,8 +258,33 @@ static func load_file(path: String) -> Dictionary:
 	header["duration"] = (out[(n_all - 1) * Recorder.STRIDE + Recorder.F_T] - out[Recorder.F_T]) if n_all >= 2 else 0.0
 	r["header"] = header
 	r["frames"] = out
+	r["world"] = world
+	r["texts"] = texts
 	r["ok"] = true
 	return r
+
+
+## 塊のワールドの部分を読む(形式 3 は、空のワールドを n 個)。壊れていれば空の配列。
+static func _read_world(f: FileAccess, fmt: int, n: int) -> Array:
+	if fmt < 4:
+		return _world_or_empty([], n)
+	if f.get_position() + 8 > f.get_length():
+		return []
+	var wraw_len := int(f.get_32())
+	var wlen := int(f.get_32())
+	if wraw_len <= 0 or wraw_len > 256 * 1024 * 1024 or wlen <= 0 or wlen > f.get_length() - f.get_position():
+		return []
+	var wraw := f.get_buffer(wlen).decompress(wraw_len, FileAccess.COMPRESSION_ZSTD)
+	if wraw.size() != wraw_len:
+		return []
+	var v = bytes_to_var(wraw)                           # オブジェクトは復元しない(既定)
+	if not (v is Array) or (v as Array).size() != 2 or not (v[0] is Array) or not (v[1] is PackedStringArray) \
+			or (v[0] as Array).size() != n or (v[1] as PackedStringArray).size() != n:
+		return []
+	for e in v[0]:
+		if not (e is PackedFloat32Array):
+			return []
+	return v
 
 
 ## リプレイ p(.dfrp のパス)に付く別ファイル: カメラ・トラック(.cam)とコメント(.txt)。
@@ -342,7 +404,8 @@ static func write_comment(p: String, text: String) -> bool:
 	return true
 
 
-## 保存済みのリプレイ(.dfrp)を、新しい順に(folder の中)。各要素 {path, size(カメラ・トラックとコメントを含む), modified, comment, tracks(トラック数)}。
+## 保存済みのリプレイ(.dfrp)を、新しい順に(folder の中)。各要素 {path, size(カメラ・トラックとコメントを含む), modified, comment, tracks(トラック数),
+## game_mode(ヘッダの値。無ければ -1)}。
 static func list_files(folder := DIR) -> Array:
 	var out: Array = []
 	var dir := ProjectSettings.globalize_path(folder)
@@ -356,6 +419,8 @@ static func list_files(folder := DIR) -> Array:
 		var head := FileAccess.open(p, FileAccess.READ)
 		if head == null or head.get_buffer(4).get_string_from_ascii() != MAGIC:
 			continue                                     # 古い形式(全体を圧縮したもの)・壊れたものは、一覧に出さない
+		var hv = JSON.parse_string(head.get_pascal_string()) if head.get_length() > 8 else null
+		var mode := int((hv as Dictionary).get("game_mode", -1)) if hv is Dictionary else -1
 		var size := 0
 		var tracks := track_files(p, names)
 		var parts: Array = [p] + tracks
@@ -365,7 +430,7 @@ static func list_files(folder := DIR) -> Array:
 			var g := FileAccess.open(q, FileAccess.READ)
 			if g != null:
 				size += g.get_length()
-		out.append({"path": p, "size": size, "modified": FileAccess.get_modified_time(p), "comment": read_comment(p), "tracks": tracks.size()})
+		out.append({"path": p, "size": size, "modified": FileAccess.get_modified_time(p), "comment": read_comment(p), "tracks": tracks.size(), "game_mode": mode})
 	out.sort_custom(func(a, b): return int(a["modified"]) > int(b["modified"]) or (int(a["modified"]) == int(b["modified"]) and str(a["path"]) > str(b["path"])))
 	return out
 
@@ -375,7 +440,10 @@ static func frame_count(p: String) -> int:
 	var f := FileAccess.open(p, FileAccess.READ)
 	if f == null or f.get_length() < 12 or f.get_buffer(4).get_string_from_ascii() != MAGIC:
 		return -1
-	f.get_pascal_string()
+	var header = JSON.parse_string(f.get_pascal_string())
+	if not (header is Dictionary) or not READABLE.has(int(header.get("format", 0))):
+		return -1
+	var fmt := int(header["format"])
 	if int(f.get_32()) != Recorder.STRIDE:               # 形が違う・ヘッダが壊れている: 数えない(消す側が、0 フレームと取り違えない)
 		return -1
 	var total := 0
@@ -385,6 +453,14 @@ static func frame_count(p: String) -> int:
 		if n <= 0 or n > 100000 or clen <= 0 or clen > f.get_length() - f.get_position():
 			break                                        # 壊れた・途中で切れた塊: ここまで
 		f.seek(f.get_position() + clen)
+		if fmt >= 4:
+			if f.get_position() + 8 > f.get_length():
+				break
+			f.get_32()
+			var wlen := int(f.get_32())
+			if wlen <= 0 or wlen > f.get_length() - f.get_position():
+				break
+			f.seek(f.get_position() + wlen)
 		total += n
 	return total
 

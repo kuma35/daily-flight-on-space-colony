@@ -54,6 +54,20 @@ const ENEMY_STEP_EVERY := 2
 ## 敵機が狙わないとき(`enemies_attack` が false)に、敵機へ渡す自機の位置(遠く。巡回だけになる)
 const FAR_AWAY := Vector3(0.0, 1.0e7, 0.0)
 
+## リプレイの記録(R4。SPECS/replay.md)のレコードの型。1 フレーム = PackedFloat32Array に [型, 値…] を並べたもの。
+## 長さは型ごとに固定(REC_LEN)。id は weapons.targets の番号(敵機・バルーン)、MSL は発射ごとの通し番号。
+const REC_ENEMY := 1        # id, 生死, 射撃中, 位置 3, 姿勢 quat 4, 速度 3
+const REC_MISSILE := 2      # 通し番号, 位置 3, 速度 3, 誘導中
+const REC_TRACER := 3       # 位置 3, 速度 3, 経過秒
+const REC_BALLOON := 4      # id, 生死, 位置 3, 半径
+const REC_RING := 5         # id, 位置 3, 法線 3, 状態(0 = 通過済み・1 = 通常・2 = 次)
+const REC_RACE := 6         # リングの半径
+const REC_EXPLOSION := 7    # 位置 3, 大きさ(m。その瞬間だけのイベント)
+const REC_HUD := 8          # ゲームモード, 選択中, シーカーの状態, シーカーの標的, 撃つ種類, 残数, 発射可, CCIP 有効, CCIP の種類, _aim_body 3
+const REC_LEN := {1: 14, 2: 9, 3: 8, 4: 7, 5: 9, 6: 2, 7: 5, 8: 13}
+## 記録待ちの爆発のイベントの上限(float の数)。記録しない場面(屋外など)で溜まり続けないように。
+const EXPLOSION_QUEUE_MAX := 200
+
 ## 呼ぶ側が入れるもの
 var hud                                 # HudF16(値を渡す先)
 var camera: Camera3D                    # 煙の帯をカメラへ向ける
@@ -94,6 +108,18 @@ var _enemy_template: Node3D             # 読み込んだ外観(複製して使�
 var _aim_body := Vector3.ZERO           # 着弾予想点を調べたときの、見る側の座標での向き(x = 右、y = 上、z = 後ろ)
 var _aim_serial_seen := -1
 var _balloon_sel_shown := -2            # 色を付けた(選択中の)バルーンの番号。変わったら塗り直す
+
+## リプレイ(R4)。record_events = 爆発を記録待ちに積むか(F-16 の場面が ON にする)。
+var record_events := false
+var _explosion_queue := PackedFloat32Array()
+var _msl_serial := 0
+## 人形(リプレイの再生用。シミュレーションを回さず、`apply_snapshot` の値を描くだけ)。
+var puppet := false
+var _puppet_mode := 0
+var _puppet_ready := false
+var _puppet_next: Array = []
+var _puppet_enemy_nodes: Array[Node3D] = []
+var _puppet_ring_radius := -1.0
 
 
 func _init() -> void:
@@ -176,38 +202,59 @@ func setup_race(start_sector: int) -> void:
 		return
 	race = Race.new()
 	race.load_default(ColonyPhysics, terrain, start_sector)
+	for ring in race.rings:
+		_race_nodes.append(_make_ring_node(ring["pos"], ring["normal"], race.radius))
+	refresh_rings()
+
+
+## リングの輪を 1 つ作る(_rings_root の子)。
+func _make_ring_node(pos: Vector3, normal: Vector3, radius: float) -> MeshInstance3D:
 	if _rings_root == null:
 		_rings_root = Node3D.new()
 		_rings_root.name = "Rings"
 		add_child(_rings_root)
-	for ring in race.rings:
-		var mi := MeshInstance3D.new()
-		var torus := TorusMesh.new()
-		torus.inner_radius = race.radius                       # 輪の内側の穴 = 通過と判定する半径(輪に触れて見えるのに通過、を避ける)
-		torus.outer_radius = race.radius + 2.0 * RING_TUBE
-		torus.rings = 24
-		torus.ring_segments = 8
-		mi.mesh = torus
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mi.material_override = mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		var y: Vector3 = ring["normal"]
-		var x := y.cross(Vector3.UP)
-		if x.length() < 0.01:
-			x = y.cross(Vector3.RIGHT)
-		x = x.normalized()
-		mi.transform = Transform3D(Basis(x, y, x.cross(y)), ring["pos"])
-		_rings_root.add_child(mi)
-		_race_nodes.append(mi)
-	refresh_rings()
+	var mi := MeshInstance3D.new()
+	var torus := TorusMesh.new()
+	torus.inner_radius = radius                       # 輪の内側の穴 = 通過と判定する半径(輪に触れて見えるのに通過、を避ける)
+	torus.outer_radius = radius + 2.0 * RING_TUBE
+	torus.rings = 24
+	torus.ring_segments = 8
+	mi.mesh = torus
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_set_ring_transform(mi, pos, normal)
+	_rings_root.add_child(mi)
+	return mi
+
+
+func _set_ring_transform(mi: MeshInstance3D, pos: Vector3, normal: Vector3) -> void:
+	var y: Vector3 = normal.normalized() if normal.length() > 0.001 else Vector3.UP
+	var x := y.cross(Vector3.UP)
+	if x.length() < 0.01:
+		x = y.cross(Vector3.RIGHT)
+	x = x.normalized()
+	mi.transform = Transform3D(Basis(x, y, x.cross(y)), pos)
+
+
+## 次に通るリングの番号の一覧(人形は、記録の値)。
+func _race_next() -> Array:
+	if puppet:
+		return _puppet_next
+	return race.next_indices() if race != null else []
+
+
+## いまのゲームモード(人形は、記録の値)。
+func _mode() -> int:
+	return _puppet_mode if puppet else int(UiState.game_mode)
 
 
 ## 通過したリングを消し、次に通るリングを明るくする。
 func refresh_rings() -> void:
 	if race == null:
 		return
-	var nxt: Array = race.next_indices()
+	var nxt: Array = _race_next()
 	for i in _race_nodes.size():
 		var alive: bool = race.rings[i]["alive"]
 		_race_nodes[i].visible = alive
@@ -256,30 +303,35 @@ func setup_range(start: Dictionary) -> void:
 		return
 	if UiState.game_mode != UiState.GameMode.GUNNERY:
 		return
-	if _balloons_root == null:
-		_balloons_root = Node3D.new()
-		_balloons_root.name = "Balloons"
-		add_child(_balloons_root)
 	var spots: Array[Vector3] = _course_balloon_spots()
 	if spots.is_empty():
 		spots = _default_balloon_spots(start)
 	for pos in spots:
 		weapons.add_target(pos, BALLOON_RADIUS, BALLOON_HEALTH)
-		var mi := MeshInstance3D.new()
-		var sphere := SphereMesh.new()
-		sphere.radius = BALLOON_RADIUS
-		sphere.height = BALLOON_RADIUS * 2.0
-		sphere.radial_segments = 16
-		sphere.rings = 8
-		mi.mesh = sphere
-		var mat := StandardMaterial3D.new()
-		mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mat.albedo_color = RING_COLOR_OTHER           # エアレースのリングと同じ色
-		mi.material_override = mat
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.position = pos
-		_balloons_root.add_child(mi)
-		_balloon_nodes.append(mi)
+		_balloon_nodes.append(_make_balloon_node(pos, BALLOON_RADIUS))
+
+
+## バルーンを 1 つ作る(_balloons_root の子)。
+func _make_balloon_node(pos: Vector3, radius: float) -> MeshInstance3D:
+	if _balloons_root == null:
+		_balloons_root = Node3D.new()
+		_balloons_root.name = "Balloons"
+		add_child(_balloons_root)
+	var mi := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = radius
+	sphere.height = radius * 2.0
+	sphere.radial_segments = 16
+	sphere.rings = 8
+	mi.mesh = sphere
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = RING_COLOR_OTHER           # エアレースのリングと同じ色
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = pos
+	_balloons_root.add_child(mi)
+	return mi
 
 
 ## 都市ごとの設定(course.json)のバルーンの位置(全都市ぶん)。無ければ空。高さは、地面の高さ + agl。
@@ -477,6 +529,8 @@ func _ground_max(angle: float) -> float:
 
 ## 描画のたびに: 敵機の外観の外挿・曳光弾・ミサイル。show_tracers = 曳光弾を描くか(墜落中は描かない)。
 func update_visuals(show_tracers := true) -> void:
+	if puppet:
+		_puppet_update_enemies()
 	update_enemy_visuals()
 	_update_tracers(show_tracers)
 	update_missile_visual()
@@ -619,6 +673,8 @@ func _draw_missile(m, body: MeshInstance3D, trail: ImmediateMesh) -> void:
 ## 爆発(見た目だけ。敵機の撃墜・バルーンの撃破): 火の玉が膨らんで消え、煙の玉が少し遅れて大きく広がる。大きさ size(m)は、省略すると敵機用(explosion_scale。既定 2 倍)。
 func spawn_explosion(at: Vector3, size := -1.0) -> void:
 	var k := size if size > 0.0 else visual_scale("explosion_scale") * EXPLOSION_RADIUS
+	if record_events and not puppet and _explosion_queue.size() < EXPLOSION_QUEUE_MAX:
+		_explosion_queue.append_array(PackedFloat32Array([REC_EXPLOSION, at.x, at.y, at.z, k]))
 	if k >= EXPLOSION_LARGE_SIZE:
 		SoundManager.play_at("explosion_large", "explosion", at, 6.0)
 	else:
@@ -741,7 +797,7 @@ func update_hud(pos: Vector3, vel: Vector3, aim: Vector3, view_basis: Basis, loo
 		hud.ccip_on = true
 		hud.ccip_deg = Vector2(rad_to_deg(atan2(_aim_body.x, -_aim_body.z)), rad_to_deg(atan2(_aim_body.y, -_aim_body.z))) + look
 		hud.ccip_kind = weapons.aim_kind
-	if UiState.game_mode == UiState.GameMode.VERSUS:
+	if _mode() == UiState.GameMode.VERSUS:
 		var marks := PackedVector2Array()
 		for i in weapons.targets.size():
 			if i == weapons.selected or not weapons.targets[i]["alive"]:
@@ -775,7 +831,7 @@ func _update_race_td(pos: Vector3, vel: Vector3, inv: Basis, look: Vector2) -> v
 		return
 	var best := -1
 	var best_d := INF
-	for i in race.next_indices():
+	for i in _race_next():
 		var d: float = (race.rings[i]["pos"] - pos).length()
 		if d < best_d:
 			best_d = d
@@ -808,10 +864,270 @@ func _update_missile_hud(pos: Vector3, aim: Vector3, inv: Basis, look: Vector2) 
 	hud.seeker_center_deg = look                     # シーカーの円錐は狙う向き。首を振ったら、景色の中の狙う向きに重ねる
 	hud.seeker_radius_deg = Missile.SEEKER_HALF_ANGLE
 	hud.seeker_state = missile.seeker
-	hud.seeker_ready = missile.can_fire()
+	hud.seeker_ready = _puppet_ready if puppet else missile.can_fire()
 	if missile.seeker_target >= 0 and missile.seeker_target < weapons.targets.size():
 		var c: Vector3 = inv * (weapons.targets[missile.seeker_target]["pos"] - pos)
 		if c.z < -1.0:
 			hud.seeker_deg = Vector2(rad_to_deg(atan2(c.x, -c.z)), rad_to_deg(atan2(c.y, -c.z))) + look
 		else:
 			hud.seeker_state = 0
+
+
+# --- リプレイ(R4。SPECS/replay.md) --------------------------------------------
+
+## いまの遊び場の状態を、記録の 1 フレーム(REC_* のレコードの列)にする。記録待ちの爆発も出して空にする。
+## aim_body = HUD の CCIP の向き(`_aim_body`。update_hud が更新した値)。通常飛行(標的もリングも無い)では、HUD のレコードだけ。
+func snapshot() -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	var mode := int(UiState.game_mode)
+	var versus := not _enemies.is_empty()
+	for i in weapons.targets.size():
+		var t: Dictionary = weapons.targets[i]
+		var p: Vector3 = t["pos"]
+		if versus and i < _enemies.size():
+			var e = _enemies[i]
+			var q: Quaternion = (e.flight.basis as Basis).get_rotation_quaternion()
+			var v: Vector3 = e.flight.vel
+			var ep: Vector3 = e.flight.pos
+			out.append_array(PackedFloat32Array([REC_ENEMY, i, 1.0 if e.alive else 0.0, 1.0 if e.firing else 0.0,
+				ep.x, ep.y, ep.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z]))
+		else:
+			out.append_array(PackedFloat32Array([REC_BALLOON, i, 1.0 if t["alive"] else 0.0, p.x, p.y, p.z, float(t["radius"])]))
+	for m in missile.flights():
+		if m.serial == 0:
+			_msl_serial += 1
+			m.serial = _msl_serial
+		out.append_array(PackedFloat32Array([REC_MISSILE, m.serial, m.pos.x, m.pos.y, m.pos.z, m.vel.x, m.vel.y, m.vel.z, 1.0 if m.guided else 0.0]))
+	for i in weapons.bullet_pos.size():
+		var bp: Vector3 = weapons.bullet_pos[i]
+		var bv: Vector3 = weapons.bullet_vel[i]
+		out.append_array(PackedFloat32Array([REC_TRACER, bp.x, bp.y, bp.z, bv.x, bv.y, bv.z, weapons.bullet_age[i]]))
+	if race != null:
+		out.append_array(PackedFloat32Array([REC_RACE, race.radius]))
+		var nxt: Array = race.next_indices()
+		for i in race.rings.size():
+			var r: Dictionary = race.rings[i]
+			var rp: Vector3 = r["pos"]
+			var rn: Vector3 = r["normal"]
+			var st := 0.0 if not r["alive"] else (2.0 if i in nxt else 1.0)
+			out.append_array(PackedFloat32Array([REC_RING, i, rp.x, rp.y, rp.z, rn.x, rn.y, rn.z, st]))
+	out.append_array(PackedFloat32Array([REC_HUD, mode, weapons.selected, int(missile.seeker), missile.seeker_target, int(missile.sel_kind),
+		missile.sel_count(), 1.0 if missile.can_fire() else 0.0, 1.0 if weapons.aim_valid else 0.0, weapons.aim_kind,
+		_aim_body.x, _aim_body.y, _aim_body.z]))
+	out.append_array(_explosion_queue)
+	_explosion_queue = PackedFloat32Array()
+	return out
+
+
+## 記録待ちの爆発を捨てる(記録を止めたとき・場面を作り直したとき)。
+func drop_recorded_events() -> void:
+	_explosion_queue = PackedFloat32Array()
+
+
+## 人形: 記録の 1 フレーム(補間済み)を、描画・HUD の状態にする。missile_trails = MSL の通し番号 → 煙の点の列(古い順)。
+## 爆発のイベントは、ここでは出さない(`play_events`)。
+func apply_snapshot(rec: PackedFloat32Array, missile_trails := {}) -> void:
+	var targets: Array = []
+	var ring_list: Array = []
+	_puppet_next = []
+	var bullets_p := PackedVector3Array()
+	var bullets_v := PackedVector3Array()
+	var bullets_a := PackedFloat32Array()
+	var flights: Array = []
+	var enemy_recs: Array = []
+	var balloon_recs: Array = []
+	var ring_radius := Race.RING_RADIUS
+	var hud_rec := PackedFloat32Array()
+	var k := 0
+	while k < rec.size():
+		var typ := int(rec[k])
+		var n: int = REC_LEN.get(typ, 0)
+		if n <= 0 or k + n > rec.size():
+			break                                         # 知らない型・壊れた列: ここまで
+		var r := rec.slice(k, k + n)
+		k += n
+		match typ:
+			REC_ENEMY:
+				_put_target(targets, int(r[1]), {"pos": Vector3(r[4], r[5], r[6]), "vel": Vector3(r[11], r[12], r[13]), "radius": ENEMY_RADIUS, "alive": r[2] > 0.5})
+				enemy_recs.append(r)
+			REC_BALLOON:
+				_put_target(targets, int(r[1]), {"pos": Vector3(r[3], r[4], r[5]), "vel": Vector3.ZERO, "radius": r[6], "alive": r[2] > 0.5})
+				balloon_recs.append(r)
+			REC_MISSILE:
+				var m = Missile.new()
+				m.flying = true
+				m.serial = int(r[1])
+				m.pos = Vector3(r[2], r[3], r[4])
+				m.vel = Vector3(r[5], r[6], r[7])
+				m.guided = r[8] > 0.5
+				m.trail = missile_trails.get(m.serial, PackedVector3Array([m.pos]))
+				flights.append(m)
+			REC_TRACER:
+				bullets_p.append(Vector3(r[1], r[2], r[3]))
+				bullets_v.append(Vector3(r[4], r[5], r[6]))
+				bullets_a.append(r[7])
+			REC_RACE:
+				ring_radius = r[1]
+			REC_RING:
+				var id := int(r[1])
+				while ring_list.size() <= id:
+					ring_list.append({"pos": Vector3.ZERO, "normal": Vector3.UP, "alive": false, "course": 0})
+				ring_list[id] = {"pos": Vector3(r[2], r[3], r[4]), "normal": Vector3(r[5], r[6], r[7]), "alive": r[8] > 0.5, "course": 0}
+				if r[8] > 1.5:
+					_puppet_next.append(id)
+			REC_HUD:
+				hud_rec = r
+	weapons.targets = targets
+	weapons.bullet_pos = bullets_p
+	weapons.bullet_vel = bullets_v
+	weapons.bullet_age = bullets_a
+	missile.flying = false
+	missile.ir_flights = flights
+	_puppet_apply_hud(hud_rec, targets.size())
+	_puppet_apply_enemies(enemy_recs)
+	_puppet_apply_balloons(balloon_recs)
+	_puppet_apply_rings(ring_list, ring_radius)
+
+
+## 人形: 記録の列の爆発のイベントを出す(順方向の再生で、越えたフレームの分だけ。場面が呼ぶ)。
+func play_events(rec: PackedFloat32Array) -> void:
+	var k := 0
+	while k < rec.size():
+		var typ := int(rec[k])
+		var n: int = REC_LEN.get(typ, 0)
+		if n <= 0 or k + n > rec.size():
+			return
+		if typ == REC_EXPLOSION:
+			spawn_explosion(Vector3(rec[k + 1], rec[k + 2], rec[k + 3]), maxf(rec[k + 4], 0.1))
+		k += n
+
+
+## 人形: 全部消す(再生を抜けるとき)。
+func puppet_clear() -> void:
+	apply_snapshot(PackedFloat32Array())
+
+
+func _put_target(targets: Array, id: int, t: Dictionary) -> void:
+	if id < 0 or id > 4096:
+		return
+	while targets.size() <= id:
+		targets.append({"pos": FAR_AWAY, "vel": Vector3.ZERO, "radius": 1.0, "alive": false})
+	targets[id] = t
+
+
+func _puppet_apply_hud(r: PackedFloat32Array, n_targets: int) -> void:
+	if r.size() < REC_LEN[REC_HUD]:
+		_puppet_mode = 0
+		weapons.selected = -1
+		weapons.aim_valid = false
+		missile.seeker = Missile.Seeker.NONE
+		missile.seeker_target = -1
+		missile.ir_count = 0
+		missile.rdr_count = 0
+		_puppet_ready = false
+		return
+	_puppet_mode = int(r[1])
+	var sel := int(r[2])
+	weapons.selected = sel if sel >= 0 and sel < n_targets else -1
+	missile.seeker = clampi(int(r[3]), 0, Missile.Seeker.size() - 1) as Missile.Seeker
+	var st := int(r[4])
+	missile.seeker_target = st if st >= 0 and st < n_targets else -1
+	missile.sel_kind = clampi(int(r[5]), 0, Missile.Kind.size() - 1) as Missile.Kind
+	missile.ir_count = int(r[6])
+	missile.rdr_count = int(r[6])
+	_puppet_ready = r[7] > 0.5
+	weapons.aim_valid = r[8] > 0.5
+	weapons.aim_kind = int(r[9])
+	_aim_body = Vector3(r[10], r[11], r[12])
+	_aim_serial_seen = weapons.aim_serial                 # update_hud が _aim_body を計算し直さない(記録の値を使う)
+
+
+func _puppet_apply_enemies(recs: Array) -> void:
+	if not recs.is_empty() and _enemy_template == null:
+		if _enemies_root == null:
+			_enemies_root = Node3D.new()
+			_enemies_root.name = "Enemies"
+			add_child(_enemies_root)
+		var made: Dictionary = Visual.create(enemy_model_path)
+		_enemy_template = made["node"]
+		enemy_model_loaded = made["loaded"]
+	var used := 0
+	for r in recs:
+		if r[2] < 0.5:
+			continue                                      # 撃墜・墜落した機は描かない(爆発はイベントで出る)
+		if used >= _puppet_enemy_nodes.size():
+			var node := _enemy_template.duplicate() as Node3D
+			_enemies_root.add_child(node)
+			_puppet_enemy_nodes.append(node)
+		var node: Node3D = _puppet_enemy_nodes[used]
+		used += 1
+		node.visible = true
+		node.transform = Transform3D(Basis(Quaternion(r[7], r[8], r[9], r[10]).normalized()), Vector3(r[4], r[5], r[6]))
+		node.set_meta(&"replay_pos", node.position)          # 描画のたびに、自機と同じ時刻へ外挿する(`_puppet_update_enemies`)
+		node.set_meta(&"replay_vel", Vector3(r[11], r[12], r[13]))
+	for i in range(used, _puppet_enemy_nodes.size()):
+		_puppet_enemy_nodes[i].visible = false
+
+
+func _puppet_apply_balloons(recs: Array) -> void:
+	var used := 0
+	for r in recs:
+		var id := int(r[1])
+		while _balloon_nodes.size() <= id:
+			_balloon_nodes.append(_make_balloon_node(FAR_AWAY, BALLOON_RADIUS))
+		var node: MeshInstance3D = _balloon_nodes[id]
+		node.position = Vector3(r[3], r[4], r[5])
+		node.visible = r[2] > 0.5
+		used = maxi(used, id + 1)
+	for i in range(used, _balloon_nodes.size()):
+		_balloon_nodes[i].visible = false
+	_balloon_sel_shown = -2                               # 選択の色は、update_hud の _color_balloons が塗る
+
+
+func _puppet_apply_rings(rings: Array, radius: float) -> void:
+	if rings.is_empty():
+		race = null
+		for n in _race_nodes:
+			n.visible = false
+		return
+	if radius != _puppet_ring_radius:
+		for n in _race_nodes:
+			n.queue_free()                                # 半径が変わった(別のコース): 作り直す
+		_race_nodes.clear()
+		_puppet_ring_radius = radius
+	if race == null:
+		race = Race.new()
+	race.rings = rings
+	race.radius = radius
+	while _race_nodes.size() > rings.size():
+		_race_nodes.pop_back().queue_free()               # リングの少ない記録(別のコース・別のファイル): 余りを消す(refresh_rings が範囲外を読まない)
+	while _race_nodes.size() < rings.size():
+		_race_nodes.append(_make_ring_node(FAR_AWAY, Vector3.UP, radius))
+	for i in _race_nodes.size():
+		_set_ring_transform(_race_nodes[i], rings[i]["pos"], rings[i]["normal"])
+	refresh_rings()
+
+
+## 人形の敵機を、描画の時刻へ外挿する。記録は物理ステップの時刻に置くが、自機(カメラ)は直前と今のステップの間を補って
+## 描く(1 ステップ弱遅れる。`update_enemy_visuals` のコメント)。同じ時刻 = 今 − (1 − fraction) ステップへ、速度で戻す(近くで跳ばないように)。
+func _puppet_update_enemies() -> void:
+	var frac := clampf(Engine.get_physics_interpolation_fraction(), 0.0, 1.0)
+	var dt := (frac - 1.0) / float(Engine.physics_ticks_per_second)
+	for node in _puppet_enemy_nodes:
+		if node.visible and node.has_meta(&"replay_pos"):
+			node.position = (node.get_meta(&"replay_pos") as Vector3) + (node.get_meta(&"replay_vel") as Vector3) * dt
+
+
+## いまの遊び場(人形でないもの)の音を止める(リプレイに入るとき。敵機のエンジン・GUN のループも)。
+func mute_for_replay() -> void:
+	if _gun_firing:                                       # 撃っている最中: 撃ち終わりの音を鳴らさずに止める(消音)
+		if _gun_start_player != null and _gun_start_player.playing and _gun_start_player.stream == SoundManager.stream(str(_gun["start"])):
+			_gun_start_player.stop()
+		_gun_start_player = null
+		SoundManager.set_loop_active(_gun_loop, false)
+		_gun_firing = false
+	stop_sounds()
+	for e in _enemies:
+		if e.visual != null:
+			SoundManager.set_loop_active(e.visual.get_meta(&"snd_engine", null), false)
+			SoundManager.set_loop_active(e.visual.get_meta(&"snd_gun", null), false)

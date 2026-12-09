@@ -47,6 +47,13 @@ var enabled := true
 ## true の間、書いたフレームを「まだファイルに書いていない分」にも溜める(自動保存用。`take_pending()` で取り出す)
 var keep_pending := false
 var _pending := PackedFloat64Array()
+var _pending_world: Array = []               # 自動保存の書き残し(ワールド。フレームと同じ数)
+var _pending_text := PackedStringArray()
+
+## ワールド(R4。ゲームの敵機・MSL・弾・爆発・標的・リング。`game_range.snapshot()` の配列)と、HUD のゲームの文字。
+## フレームと同じ番号で並べる(リング・バッファの位置も同じ)。ゲームなし = 空の配列・空の文字列。
+var _wbuf: Array = []
+var _tbuf := PackedStringArray()
 
 var _buf := PackedFloat64Array()
 var _head := 0            # 次に書く位置(フレーム番号)
@@ -59,6 +66,8 @@ var _cut := true          # 次のフレームを不連続とする(最初のフ
 func _init(capacity_s := CAPACITY_S) -> void:
 	capacity = maxi(2, int(capacity_s * RATE_HZ))
 	_buf.resize(capacity * STRIDE)
+	_wbuf.resize(capacity)
+	_tbuf.resize(capacity)
 
 
 ## 次のフレームを、不連続として記録する(再スタート・位置が飛んだとき)。
@@ -74,6 +83,14 @@ func take_pending() -> PackedFloat64Array:
 	return out
 
 
+## まだファイルに書いていないワールドと文字([Array, PackedStringArray])。`take_pending()` と対で呼ぶ(数がそろう)。
+func take_pending_world() -> Array:
+	var out: Array = [_pending_world, _pending_text]
+	_pending_world = []
+	_pending_text = PackedStringArray()
+	return out
+
+
 func pending_count() -> int:
 	return _pending.size() / STRIDE
 
@@ -81,6 +98,10 @@ func pending_count() -> int:
 ## 全部捨てる。
 func clear() -> void:
 	_pending = PackedFloat64Array()
+	_pending_world = []
+	_pending_text = PackedStringArray()
+	_wbuf.fill(null)
+	_tbuf.fill("")
 	_head = 0
 	_count = 0
 	_acc = interval
@@ -100,19 +121,22 @@ func duration() -> float:
 
 
 ## 物理ステップごとに呼ぶ(`flight.step()` の後)。dt の合計が interval に達するたびに、1 フレーム取る。
-## clock は TimeState.time_sec(ゲーム内の時刻)。
-func capture(dt: float, flight, clock := 0.0) -> void:
+## clock は TimeState.time_sec(ゲーム内の時刻)。world = フレームを取るときだけ呼ぶ([PackedFloat32Array, String] を返す。
+## R4 のワールドと HUD のゲームの文字。無効なら空)。戻り値 = このステップでフレームを取ったか。
+func capture(dt: float, flight, clock := 0.0, world := Callable()) -> bool:
 	if not enabled:
-		return
+		return false
 	_acc += dt
 	_t += dt
 	if _acc < interval - 1e-9:
-		return
+		return false
 	_acc = fmod(_acc, interval) if _acc < interval * 2.0 else 0.0
-	_write(flight, clock)
+	var w: Array = world.call() if world.is_valid() else [PackedFloat32Array(), ""]
+	_write(flight, clock, w[0], w[1])
+	return true
 
 
-func _write(flight, clock: float) -> void:
+func _write(flight, clock: float, world: PackedFloat32Array, text: String) -> void:
 	var o := _head * STRIDE
 	var q: Quaternion = (flight.basis as Basis).get_rotation_quaternion()
 	var vb: Vector3 = flight.to_body(flight.vel, flight.basis)
@@ -158,8 +182,12 @@ func _write(flight, clock: float) -> void:
 	_buf[o + F_FLAGS] = float(flags)
 	_buf[o + F_CLOCK] = clock
 	_buf[o + F_WHEEL] = flight.wheel_depth
+	_wbuf[_head] = world
+	_tbuf[_head] = text
 	if keep_pending:
 		_pending.append_array(_buf.slice(o, o + STRIDE))
+		_pending_world.append(world)
+		_pending_text.append(text)
 	_head = (_head + 1) % capacity
 	_count = mini(_count + 1, capacity)
 
@@ -184,6 +212,17 @@ func frames() -> PackedFloat64Array:
 	if _count > 0:
 		out[F_FLAGS] = float(int(out[F_FLAGS]) | FLAG_CUT)
 	return out
+
+
+## `frames()` と同じ順の、ワールドと文字([Array(PackedFloat32Array), PackedStringArray])。
+func world_frames() -> Array:
+	var w: Array = []
+	var t := PackedStringArray()
+	for i in _count:
+		var k := _index_of(i)
+		w.append(_wbuf[k] if _wbuf[k] != null else PackedFloat32Array())
+		t.append(_tbuf[k])
+	return [w, t]
 
 
 ## フラグから、墜落の理由(F16Flight.crash_reason の文字列)。墜落していない・不明なら ""。

@@ -21,17 +21,29 @@ var time := 0.0            # 先頭からの経過(s)
 var speed_index := DEFAULT_SPEED_INDEX
 var playing := true
 
+## R4: フレームと同じ番号の、ワールド(PackedFloat32Array。`game_range.snapshot()`)と HUD のゲームの文字。無ければ空。
+var world: Array = []
+var texts := PackedStringArray()
+## 直前の advance で、順方向に越えたフレームの範囲(crossed_from < i <= crossed_to)。爆発のイベントを出すのに使う。
+## 越えていない・逆方向・シーク・不連続では、crossed_to = crossed_from(空)。
+var crossed_from := 0
+var crossed_to := 0
+
 var _t0 := 0.0
 var _jumped := false       # シーク・不連続を越えた(外観の補間を切るため)
 
 
-## 記録を入れる。2 フレーム未満・形が合わないときは false。
-func load_frames(f: PackedFloat64Array, h := {}) -> bool:
+## 記録を入れる。2 フレーム未満・形が合わないときは false。w・t = ワールドと文字(フレームと同じ数。合わなければ使わない)。
+func load_frames(f: PackedFloat64Array, h := {}, w := [], t := PackedStringArray()) -> bool:
 	if f.size() % Recorder.STRIDE != 0 or f.size() < Recorder.STRIDE * 2:
 		return false
 	frames = f
 	header = h
 	count = f.size() / Recorder.STRIDE
+	world = w if w.size() == count else []
+	texts = t if t.size() == count else PackedStringArray()
+	crossed_from = 0
+	crossed_to = 0
 	_t0 = f[Recorder.F_T]
 	duration = f[(count - 1) * Recorder.STRIDE + Recorder.F_T] - _t0
 	time = 0.0
@@ -55,6 +67,8 @@ func slower() -> void:
 
 ## 時刻を動かす。端に着いたら止める。戻り値 = 不連続の印を越えた(またはシークした)か(外観の補間を切るため)。
 func advance(dt: float) -> bool:
+	crossed_from = 0
+	crossed_to = 0
 	if playing:
 		var before := index_at(time)
 		time += dt * speed()
@@ -76,6 +90,9 @@ func advance(dt: float) -> bool:
 				for i in range(lo, hi + 1):
 					if (int(frames[i * Recorder.STRIDE + Recorder.F_FLAGS]) & Recorder.FLAG_CUT) != 0:
 						_jumped = true
+			if after > before and hi - lo <= 8:
+				crossed_from = before             # 不連続の印を越えても、越えたフレームの爆発は出す(墜落の直前の撃墜など)。大きく跳んだときは出さない
+				crossed_to = after
 	var j := _jumped
 	_jumped = false
 	return j
@@ -154,6 +171,19 @@ func sample_at(at: float) -> PackedFloat64Array:
 	out[Recorder.F_QUAT + 2] = q.z
 	out[Recorder.F_QUAT + 3] = q.w
 	return out
+
+
+## 先頭からの秒数 at の、ワールドの補間の手がかり: [i(手前のフレーム), j(次。補間しないなら i), a(0〜1), 秒(i からの経過)]。
+func locate(at: float) -> Array:
+	var S := Recorder.STRIDE
+	at = clampf(at, 0.0, duration)
+	var i := index_at(at)
+	var ta := frames[i * S + Recorder.F_T]
+	var sec := maxf(_t0 + at - ta, 0.0)
+	if i >= count - 1 or (int(frames[(i + 1) * S + Recorder.F_FLAGS]) & Recorder.FLAG_CUT) != 0:
+		return [i, i, 0.0, 0.0]
+	var tb := frames[(i + 1) * S + Recorder.F_T]
+	return [i, i + 1, clampf(sec / maxf(tb - ta, 1e-9), 0.0, 1.0), sec]
 
 
 ## "m:ss"(秒を切り捨て)。

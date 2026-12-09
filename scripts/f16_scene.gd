@@ -18,6 +18,7 @@ const ReplayCamera = preload("res://scripts/replay_camera.gd")
 const ReplayCameraTrack = preload("res://scripts/replay_camera_track.gd")
 const ReplayBrowser = preload("res://scripts/replay_browser.gd")
 const ReplayTimeline = preload("res://scripts/replay_timeline.gd")
+const ReplayWorld = preload("res://scripts/replay_world.gd")
 const AirportScript = preload("res://scripts/airport.gd")
 const Autoland = preload("res://scripts/f16_autoland.gd")
 const TouchControlsScript = preload("res://scripts/android/touch_controls.gd")
@@ -240,6 +241,12 @@ var autosave_path_override := ""
 var _auto_path := ""
 var _auto_failed := false
 var _replay_path := ""                  # いま再生しているファイル("" = メモリ)
+var _rec_key := ""                      # 記録中の「機体|ゲームモード」。変わったら、新しいファイルにする(R4。user 指示 2026-12-09)
+## R4: 再生中の自機以外(敵機・MSL・弾・爆発・標的・リング)。_replay_range = 記録を描く人形の遊び場(GameRange の puppet)、
+## _replay_world = 記録の補間、_replay_rec = いまのフレーム(補間済み)、_replay_texts = HUD のゲームの文字(フレームごと)
+var _replay_range: GameRange = null
+var _replay_world: ReplayWorld = null
+var _replay_rec := PackedFloat32Array()
 ## リプレイの再生(R2)。再生中は、操縦・物理・武器を止め、記録した状態を機体に当てる(`_replay_physics`)。抜けると、入る前の状態から続ける
 var replay_mode := false
 var _replay: ReplayPlayer = null
@@ -364,6 +371,7 @@ func _ready() -> void:
 	game_range.enemy_fcs_provider = _enemy_fcs_for_range
 	game_range.on_player_hit = take_damage
 	add_child(game_range)
+	game_range.record_events = recorder.enabled          # 爆発を記録待ちに積む(R4。リプレイ機能の ON / OFF は _autosave_sync が合わせる)
 	aircraft_sound = AircraftSound.new()
 	aircraft_sound.name = "AircraftSound"
 	add_child(aircraft_sound)
@@ -765,6 +773,7 @@ func spawn_altitude(angle: float, axial: float, heading: float) -> float:
 func reset_to_start() -> void:
 	if replay_mode:
 		replay_stop(false)                         # 再スタートする(機体の選択・出発の変更など)ので、入る前の状態へは戻さない
+	_split_recording_if_changed()
 	recorder.mark_cut()                      # 位置が飛ぶので、次のフレームは不連続(補間しない)
 	# JP: タッチ操作(Android)のトグル(A-BRK)は、再スタート(場面に入った時・墜落・出発の選択など)で OFF に戻す(user 指示 2026-12-03)。PC では group が空で何もしない
 	get_tree().call_group(&"touch_controls", &"release_toggles")
@@ -891,7 +900,7 @@ func _physics_process(delta: float) -> void:
 		if _autoland != null:
 			_cancel_autoland("AUTOLAND 終了(墜落)")
 		game_range.step_missile(delta)     # 飛んでいるミサイルは、墜落中も進める(空中で止めない)
-		recorder.capture(delta, flight, TimeState.time_sec)     # 墜落の様子も残す
+		recorder.capture(delta, flight, TimeState.time_sec, _record_world)     # 墜落の様子も残す
 		_autosave_tick()
 		if _crash_time >= RESTART_DELAY:
 			reset_to_start()
@@ -934,8 +943,19 @@ func _physics_process(delta: float) -> void:
 	game_range.step_enemies(delta, flight.pos, not flight.crashed)
 	if flight.crashed and flight.crash_reason == "ground":
 		_rest_on_ground()
-	recorder.capture(delta, flight, TimeState.time_sec)
+	recorder.capture(delta, flight, TimeState.time_sec, _record_world)
 	_autosave_tick()
+
+
+## 記録の 1 フレームの、自機以外(R4): [game_range.snapshot(), HUD のゲームの文字]。recorder がフレームを取るときだけ呼ぶ。
+func _record_world() -> Array:
+	return [game_range.snapshot(), _game_hud_text()]
+
+
+## HUD のゲームの文字: 1 行目 = エアレースの文字(無ければ空)、2 行目から = ゲームの行(GUN・MSL の数・DMG・撃墜数・MSL の結果)。
+func _game_hud_text() -> String:
+	var lines: PackedStringArray = game_range.hud_lines(game_range.weapons_text() + " DMG %d%%" % mini(floori(damage), 100))
+	return game_range.race_text() + "\n" + "\n".join(lines)
 
 
 ## Android のみ: 接地中にスロットル 0% なら、ホイールブレーキを掛ける(ブレーキのボタンを置かないため。user 指示 2026-12-03)。戻り値はブレーキの量(0〜1)。
@@ -950,9 +970,9 @@ func _auto_wheel_brake() -> float:
 
 
 ## frames を再生する。2 フレーム未満なら断る。再生中でなければ、いまの状態を控える。
-func replay_start(frames: PackedFloat64Array, header: Dictionary, source: String) -> bool:
+func replay_start(frames: PackedFloat64Array, header: Dictionary, source: String, world := [], texts := PackedStringArray()) -> bool:
 	var player := ReplayPlayer.new()
-	if not player.load_frames(frames, header):
+	if not player.load_frames(frames, header, world, texts):
 		_replay_notice("REPLAY: 記録がまだ無い", true)
 		return false
 	if not replay_mode:
@@ -979,6 +999,7 @@ func replay_start(frames: PackedFloat64Array, header: Dictionary, source: String
 	_cam_edit_paused = false
 	_replay = player
 	_replay_source = source
+	_replay_world_begin(player)
 	replay_mode = true
 	aircraft_sound.reprime()
 	_ensure_replay_ui()
@@ -1016,6 +1037,7 @@ func replay_stop(restore := true) -> void:
 		_prev_quat = flight.basis.get_rotation_quaternion()
 		recorder.mark_cut()
 	_replay_clock_release()
+	_replay_world_end()
 	_replay = null
 	_replay_saved = {}
 	aircraft_sound.reprime()                       # 脚・墜落の音が、状態の飛びで鳴らないように
@@ -1031,11 +1053,68 @@ func _replay_physics(delta: float) -> void:
 	var jumped: bool = _replay.advance(delta * _fx_speed_now())     # 編集用の速さは advance の中、演出の速さはここで掛ける
 	_replay_last_step = 0.0 if jumped else _replay.time - before
 	_replay_apply(_replay.sample())
+	_replay_world_step(jumped)
 	if jumped:
 		aircraft_sound.reprime()                   # シーク・不連続: 脚・墜落の状態が飛ぶので、その音を鳴らさない
 		_prev_pos = flight.pos                     # 外観を補間しない
 		_prev_quat = flight.basis.get_rotation_quaternion()
 	_update_replay_ui()
+
+
+## R4: 再生に入る: いまの遊び場を隠して音を止め、人形の遊び場で記録を描く。
+func _replay_world_begin(player: ReplayPlayer) -> void:
+	_replay_world = ReplayWorld.new(player.world)
+	_replay_rec = PackedFloat32Array()
+	if _replay_range == null:
+		_replay_range = GameRange.new()
+		_replay_range.name = "ReplayRange"
+		_replay_range.puppet = true
+		_replay_range.hud = hud
+		_replay_range.camera = camera
+		_replay_range.enemy_model_path = enemy_model_path
+		add_child(_replay_range)
+	_replay_range.puppet_clear()
+	_replay_range.visible = true
+	game_range.mute_for_replay()
+	game_range.visible = false
+
+
+## R4: 再生を抜ける: 人形を消し、いまの遊び場を戻す(状態は触っていないので、そのまま続く)。
+func _replay_world_end() -> void:
+	if _replay_range != null:
+		_replay_range.puppet_clear()
+		_replay_range.update_visuals()
+		_replay_range.visible = false
+	_replay_world = null
+	_replay_rec = PackedFloat32Array()
+	game_range.visible = true
+
+
+## R4: いまの時刻の記録を、人形に当てる。順方向に越えたフレームの爆発を出す(シーク・巻き戻しでは出さない)。
+func _replay_world_step(jumped: bool) -> void:
+	if _replay_world == null or _replay_range == null:
+		return
+	if not _replay_world.has_data():
+		if not _replay_rec.is_empty() or jumped:
+			_replay_rec = PackedFloat32Array()
+			_replay_range.puppet_clear()
+		return
+	var loc: Array = _replay.locate(_replay.time)
+	_replay_rec = _replay_world.frame_at(loc)
+	_replay_range.apply_snapshot(_replay_rec, _replay_world.trails_at(int(loc[0]), _replay.world[int(loc[0])]))
+	for rec in _replay_world.frames_between(_replay.crossed_from, _replay.crossed_to):      # シーク・大きな跳びでは空
+		_replay_range.play_events(rec)
+
+
+## 再生中の HUD のゲームの文字(記録の値)。[エアレースの文字, 行の配列]。記録に無ければ空。
+func _replay_hud_text() -> Array:
+	if _replay == null or _replay.texts.is_empty():
+		return ["", PackedStringArray()]
+	var i := _replay.index_at(_replay.time)
+	var parts: PackedStringArray = _replay.texts[i].split("\n")
+	if parts.is_empty():
+		return ["", PackedStringArray()]
+	return [parts[0], parts.slice(1)]
 
 
 ## 記録の 1 フレームを、機体の状態に当てる。動翼は、`surfaces()` が記録の値になるように、指令の変数を逆算する(HUD の G・迎角が、記録のときと同じ計算になる)。
@@ -1613,7 +1692,10 @@ func _process(delta: float) -> void:
 	_update_zoom(delta)
 	_update_view()
 	_update_overlay(delta)
-	game_range.update_visuals(not flight.crashed)
+	if replay_mode and _replay_range != null:
+		_replay_range.update_visuals(not flight.crashed)
+	else:
+		game_range.update_visuals(not flight.crashed)
 
 
 ## 見回し。HAT(十字キーのボタン)とキー(E X S D)の入力を、視線の目標の角度にして、LOOK_RATE の速さで近づける。離すと正面に戻る。
@@ -1867,10 +1949,23 @@ func _autosave_sync() -> void:
 	if not want:
 		_autosave_close()
 		recorder.keep_pending = false
+		game_range.drop_recorded_events()
 	recorder.enabled = want
+	game_range.record_events = want
 	_auto_failed = false
 	if want:
 		recorder.mark_cut()                      # OFF の間の位置の飛びを、補間しない(新しいファイルの先頭も不連続)
+
+
+## 機体かゲームモードが変わったら、記録を新しいファイルに分ける(R4。user 指示 2026-12-09: 1 ファイル = 1 機体・1 ゲームモード)。
+## いまのファイルを閉じ(短ければ消える)、メモリの記録も捨てる。次の _autosave_tick が新しいファイルを始める。出発の変更・墜落の再スタートでは分けない。
+func _split_recording_if_changed() -> void:
+	var key := "%s|%d" % [SceneRouter.aircraft_type, int(UiState.game_mode)]
+	if _rec_key != "" and key != _rec_key:
+		_autosave_close()
+		recorder.clear()
+		game_range.drop_recorded_events()
+	_rec_key = key
 
 
 ## 自動保存のファイルを閉じる: 書き残しを出して、記録が短ければ(UiState.replay_min_seconds)ファイルを消す。いま再生しているファイルは消さない。
@@ -1900,7 +1995,7 @@ func _autosave_start() -> void:
 		recorder.keep_pending = false
 		return
 	var terrain = shell.terrain if shell != null else null
-	var header: Dictionary = ReplayFile.make_header(aircraft_type, terrain, PackedFloat64Array())
+	var header: Dictionary = ReplayFile.make_header(aircraft_type, terrain, PackedFloat64Array(), int(UiState.game_mode))
 	var path: String = autosave_path_override if autosave_path_override != "" else ReplayFile.default_path()
 	var err: int = ReplayFile.begin(path, header)
 	if err != OK:
@@ -1918,7 +2013,7 @@ func _autosave_start() -> void:
 func _autosave_flush() -> void:
 	if _auto_path == "" or recorder.pending_count() == 0:
 		return
-	var err: int = ReplayFile.append_chunk(_auto_path, recorder.take_pending())
+	var err: int = ReplayFile.append_chunk(_auto_path, recorder.take_pending(), recorder.take_pending_world())
 	if err != OK and not _auto_failed:
 		_auto_failed = true
 		recorder.keep_pending = false
@@ -1940,7 +2035,8 @@ func replay_toggle() -> void:
 	_replay_path = ""
 	_cam_track = ReplayCameraTrack.new()                      # 前のファイルのカット割りを持ち越さない(メモリ再生は、保存しない)
 	_cam_track_path = ""
-	replay_start(recorder.frames(), {"aircraft": aircraft_type}, "メモリ")
+	var wf: Array = recorder.world_frames()
+	replay_start(recorder.frames(), {"aircraft": aircraft_type}, "メモリ", wf[0], wf[1])
 
 
 ## F7: リプレイの選択画面を開く(もう一度で閉じる)。開いている間は、飛行・再生を止め、マウスを出す。
@@ -2022,7 +2118,7 @@ func replay_open_file(path: String, label := "", track_path := "") -> bool:
 		_cam_track.load_file(use)                        # 最新(または選んだ)トラックのコピーが、作業用になる
 	_cam_track_path = ""
 	_replay_path = path
-	if not replay_start(r["frames"], header, label + path.get_file()):
+	if not replay_start(r["frames"], header, label + path.get_file(), r["world"], r["texts"]):
 		_cam_track = old_track                           # 断られたら、いまの再生の状態を変えない
 		_cam_track_path = old_track_path
 		_replay_path = old_path
@@ -2243,8 +2339,16 @@ func _update_view() -> void:
 	if flight.crashed:
 		hud.ils_on = false
 		hud.aoa_on = false
-	hud.race_text = game_range.race_text()
-	var lines: PackedStringArray = game_range.hud_lines(game_range.weapons_text() + " DMG %d%%" % mini(floori(damage), 100))
+	var lines: PackedStringArray
+	if replay_mode:
+		var rt: Array = _replay_hud_text()                 # 記録の値(R4)
+		hud.race_text = rt[0]
+		lines = rt[1]
+		if lines.is_empty():                               # 形式 3 の記録(文字なし): 以前どおり、いまの遊び場の行
+			lines = game_range.hud_lines(game_range.weapons_text() + " DMG %d%%" % mini(floori(damage), 100))
+	else:
+		hud.race_text = game_range.race_text()
+		lines = game_range.hud_lines(game_range.weapons_text() + " DMG %d%%" % mini(floori(damage), 100))
 	if _al_msg_time > 0.0:
 		lines.append(_al_msg)
 	if not replay_mode:
@@ -2253,7 +2357,8 @@ func _update_view() -> void:
 		lines.append(_td_text)
 	hud.extra_lines = lines
 	# 着弾予想点・標的の枠・シーカー・レーダー: HUD は機軸に固定。見回しの角度を足して、景色の中の標的に重ねる
-	game_range.update_hud(flight.pos, flight.vel, flight.to_world(Vector3.RIGHT, flight.basis), flight.basis, look_yaw, look_pitch, not flight.crashed)
+	var gr: GameRange = _replay_range if replay_mode and _replay_range != null else game_range      # 再生中は、記録を描く人形(照準・標的の枠・シーカー・レーダーも記録の値)
+	gr.update_hud(flight.pos, flight.vel, flight.to_world(Vector3.RIGHT, flight.basis), flight.basis, look_yaw, look_pitch, not flight.crashed)
 
 
 ## 失速速度 (m/s) の概算。表示用で、精度より計算の軽さを優先する(式 1 つ)。
