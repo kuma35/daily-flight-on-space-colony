@@ -273,7 +273,9 @@ A に加えて、次が必要です。
 **日本国内の公開データだけ**が対象です。
 
 ```sh
-pip install -r requirements.txt     # numpy, scipy, Pillow
+python3 -m venv .venv                # 初回だけ(システムの Python を汚さない)
+source .venv/bin/activate            # 作業のたびに(しないなら .venv/bin/python tools/city.py ... と書く)
+pip install -r requirements.txt      # 初回だけ。numpy, scipy, Pillow
 python3 tools/city.py               # 引数なし: 使い方(具体例つき)
 ```
 

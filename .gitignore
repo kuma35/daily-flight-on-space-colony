@@ -7,6 +7,9 @@ export_presets.cfg
 # エディタバックアップ
 *~
 
+# Python の仮想環境(tools/ 用。numpy・scipy・Pillow)
+.venv/
+
 # Python のキャッシュ
 __pycache__/
 *.pyc

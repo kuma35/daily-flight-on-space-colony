@@ -18,6 +18,10 @@ PLATEAUの3D都市リストに載っている都市(市町村その他)を選ん
 
 ## 簡単な使い方
 
+**準備(初回だけ)**: `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`。
+作業のたびに `source .venv/bin/activate`(以下の `python3` が venv のものになる)。
+
+
 以下、 岡山市を例に使い方を説明する。
 
 ## ゲーム導入時(初回)のみ全国の PLATEAU の索引作成。

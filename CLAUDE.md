@@ -107,6 +107,7 @@ tools/snapshot.sh hud-f16 "F-16 風 HUD を追加"    # 第2引数の一行説�
 ### 開発環境
 
 - Godot 4.7.1 を `~/bin/Godot_v4.7.1-stable_linux.x86_64` にインストール済み、`~/bin/godot4` からシンボリックリンクで起動可能(PATH登録済み)。
+- **`tools/` の Python は、プロジェクトの `.venv/`(numpy・scipy・Pillow。`requirements.txt`)で動かす**(2026-12-09 user 指示。システムの Python を汚さないため)。`source .venv/bin/activate` か `.venv/bin/python tools/xxx.py`。`.venv/` は git・zip に入れない。
 - `godot4 --headless --quit-after N --path .` でエディタ無しの起動・実行時エラー確認ができる。
 - 実機確認はユーザーが `! godot4 --path .` で行う運用。
 - ユーザーデータ(`user://`。設定・チェックの PNG・ログ)は `~/.local/share/godot/app_userdata/Daily Flight on Space Colony/`。
