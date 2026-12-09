@@ -391,6 +391,9 @@ func _ready() -> void:
 	add_child(aircraft_sound)
 	reset_to_start()
 	lighting.follow(camera)
+	if SceneRouter.open_replay_browser_on_enter:              # 他の場面の F7 から来た: 場面の移動(暗転)が終わってから、選択画面を開く
+		SceneRouter.open_replay_browser_on_enter = false
+		SceneRouter.travelled.connect(replay_browser_toggle, CONNECT_ONE_SHOT)
 
 
 ## マウスのホイールか(クリックと違い、マウスを捕まえ直さない)。

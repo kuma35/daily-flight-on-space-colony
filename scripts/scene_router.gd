@@ -41,6 +41,9 @@ var busy := false
 ## メニューの機体の切り替え(ロボット・ビークル・F-16・屋内)で場面を移したとき、移ったあとに ✈ の機体の枠を開いた状態(一時停止)から始める。
 ## JP: 切り替えのあとで、出現位置などを設定してから始めたいため(user 指示 2026-11-26)。メニュー(`menu_ui.gd`)が立て、移った先のメニューが消す。
 var reopen_aircraft_menu := false
+## F-16 の場面へ入ったあと、リプレイの選択画面(F7)を開くか。
+## JP: ロボット・ビークル・屋内で F7 を押したとき立てる。f16_scene.gd が、場面の移動が終わったあとで開き、下ろす(SPECS/replay.md)。
+var open_replay_browser_on_enter := false
 var _home := {}
 var _home_loaded := false
 

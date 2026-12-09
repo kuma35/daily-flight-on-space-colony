@@ -65,6 +65,11 @@ func _build_world() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if not UiState.accepts_input():
 		return
+	# JP: F7: F-16 の場面へ移り、リプレイの選択画面を開く(リプレイは飛行の場面だけ)
+	if event.is_action_pressed(&"replay_load") and not SceneRouter.busy:
+		SceneRouter.open_replay_browser_on_enter = true
+		SceneRouter.go_f16()
+		return
 	# JP: 部屋から外・F-16 へは、メニューの機体選択(Alt+3 / Alt+4。2026-11-28 に O・B から変更)。ここで受けるのは、ホームの試行だけ
 	if SceneRouter.previewing:
 		_preview_input(event)

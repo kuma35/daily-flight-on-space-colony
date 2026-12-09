@@ -380,7 +380,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if not UiState.accepts_input():
 		return
 	# JP: ロボット ⇔ ビークルのキーは無い(ジョイスティックのボタンだけ)。部屋・F-16 へは、メニューの機体選択(Alt+1 / Alt+4。2026-11-28 に O・B から変更)
-	if event.is_action_pressed(&"swap_vehicle"):
+	if event.is_action_pressed(&"replay_load"):
+		board_f16_for_replay()
+	elif event.is_action_pressed(&"swap_vehicle"):
 		_toggle_ride()
 	elif event.is_action_pressed(&"target_next") and _range_on and not _editing():
 		game_range.weapons.select_next(_muzzle_pos())      # R: 標的の選択(ゲームの GUN・MSL が ON のとき)
@@ -395,6 +397,14 @@ func board_f16() -> void:
 		return
 	var body: CharacterBody3D = vehicle if riding else player
 	SceneRouter.go_f16_from(body.global_position, -body.global_transform.basis.z)
+
+
+## F7: F-16 の場面へ移り、リプレイの選択画面を開く(リプレイは飛行の場面だけ。移れなければ何もしない)。
+func board_f16_for_replay() -> void:
+	if SceneRouter.busy:
+		return
+	SceneRouter.open_replay_browser_on_enter = true
+	board_f16()
 
 
 ## ビークルに乗る・降りる(メニューの機体選択)。すでにその状態なら何もしない。降りる・乗る条件は `_toggle_ride`(ジョイスティックのボタン)と同じ。
