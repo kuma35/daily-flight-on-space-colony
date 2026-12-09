@@ -19,6 +19,7 @@ const ReplayCameraTrack = preload("res://scripts/replay_camera_track.gd")
 const ReplayBrowser = preload("res://scripts/replay_browser.gd")
 const ReplayTimeline = preload("res://scripts/replay_timeline.gd")
 const ReplayWorld = preload("res://scripts/replay_world.gd")
+const ReplayDebrief = preload("res://scripts/replay_debrief.gd")
 const AirportScript = preload("res://scripts/airport.gd")
 const Autoland = preload("res://scripts/f16_autoland.gd")
 const TouchControlsScript = preload("res://scripts/android/touch_controls.gd")
@@ -247,6 +248,19 @@ var _rec_key := ""                      # 記録中の「機体|ゲームモー�
 var _replay_range: GameRange = null
 var _replay_world: ReplayWorld = null
 var _replay_rec := PackedFloat32Array()
+## デブリーフィング(再生中に 8)。床から見た経路(水色)と、慣性系から見た経路(橙)の帯。再生位置の DEBRIEF_SPAN 秒前から、いままで
+const DEBRIEF_SPAN := 60.0
+const DEBRIEF_STEP := 0.2
+const DEBRIEF_WIDTH := 10.0
+const DEBRIEF_THICK := 1.5
+const DEBRIEF_FLOOR_COLOR := Color(0.35, 0.85, 1.0)
+const DEBRIEF_INERTIAL_COLOR := Color(1.0, 0.6, 0.15)
+var debrief_on := false
+var _debrief_meshes: Array[MeshInstance3D] = []
+var _debrief_label: Label = null
+var _debrief_drawn_t := -1.0
+var _debrief_drawn_ms := 0                 # 最後に描き直した時刻(ms)。再生中は DEBRIEF_REDRAW_MS ごとに間引く(1 回 数 ms かかる)
+const DEBRIEF_REDRAW_MS := 100
 ## リプレイの再生(R2)。再生中は、操縦・物理・武器を止め、記録した状態を機体に当てる(`_replay_physics`)。抜けると、入る前の状態から続ける
 var replay_mode := false
 var _replay: ReplayPlayer = null
@@ -1001,6 +1015,8 @@ func replay_start(frames: PackedFloat64Array, header: Dictionary, source: String
 	_replay_source = source
 	_replay_world_begin(player)
 	replay_mode = true
+	if debrief_on:
+		_debrief_set(true)                                 # 別のファイルに替えた: まとめと帯を作り直す
 	aircraft_sound.reprime()
 	_ensure_replay_ui()
 	_replay_ui.visible = true
@@ -1038,6 +1054,7 @@ func replay_stop(restore := true) -> void:
 		recorder.mark_cut()
 	_replay_clock_release()
 	_replay_world_end()
+	_debrief_set(false)
 	_replay = null
 	_replay_saved = {}
 	aircraft_sound.reprime()                       # 脚・墜落の音が、状態の飛びで鳴らないように
@@ -1115,6 +1132,93 @@ func _replay_hud_text() -> Array:
 	if parts.is_empty():
 		return ["", PackedStringArray()]
 	return [parts[0], parts.slice(1)]
+
+
+## デブリーフィングの ON / OFF(再生中だけ)。
+func debrief_toggle() -> void:
+	_debrief_set(not debrief_on and replay_mode)
+
+
+func _debrief_set(on: bool) -> void:
+	debrief_on = on and _replay != null
+	_debrief_drawn_t = -1.0
+	if debrief_on and _debrief_meshes.is_empty():
+		for col in [DEBRIEF_FLOOR_COLOR, DEBRIEF_INERTIAL_COLOR]:
+			var mi := MeshInstance3D.new()
+			mi.mesh = ArrayMesh.new()
+			var mat := StandardMaterial3D.new()
+			mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			mat.vertex_color_use_as_albedo = true
+			mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+			mi.material_override = mat
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.top_level = true
+			mi.extra_cull_margin = 16384.0              # 原点にある空のメッシュとして、視錐台の外に切られないように
+			add_child(mi)
+			_debrief_meshes.append(mi)
+	if debrief_on and _debrief_label == null:
+		_ensure_replay_ui()
+		_debrief_label = Label.new()
+		_debrief_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_debrief_label.position = Vector2(24.0, 200.0)       # 左側(上は通知、下は HUD の文字)
+		_debrief_label.add_theme_font_size_override("font_size", 15)
+		_debrief_label.add_theme_color_override("font_outline_color", Color.BLACK)
+		_debrief_label.add_theme_constant_override("outline_size", 5)
+		_replay_ui.add_child(_debrief_label)                 # 操作バーと同じ層(撮影では、操作バーといっしょに隠れる)
+	if debrief_on:
+		_debrief_label.text = ReplayDebrief.stats_text(ReplayDebrief.stats(_replay.frames, ColonyPhysics))
+	for mi in _debrief_meshes:
+		(mi.mesh as ArrayMesh).clear_surfaces()
+		mi.visible = debrief_on
+	if _debrief_label != null:
+		_debrief_label.visible = debrief_on
+
+
+## 帯を描き直す(再生位置が変わったときだけ)。床の帯は記録の位置。慣性系の帯は、慣性系の位置(Basis(AXIS, OMEGA·t)·p)で作り、
+## いまのコロニーに重ねる回転 Basis(AXIS, −OMEGA·t_ref) を、毎フレーム、ノードの transform に当てる(描き直しを間引いても、回転は滑らか)。
+func _debrief_update() -> void:
+	if _replay == null:
+		_debrief_set(false)
+		return
+	var t_now: float = _replay.frames[ReplayRecorder.F_T] + _replay.time
+	_debrief_meshes[1].transform = Transform3D(Basis(ColonyPhysics.AXIS, -ColonyPhysics.OMEGA * t_now), Vector3.ZERO)
+	if absf(_replay.time - _debrief_drawn_t) < 1e-6:
+		return
+	var now := Time.get_ticks_msec()
+	if _debrief_drawn_t >= 0.0 and now - _debrief_drawn_ms < DEBRIEF_REDRAW_MS and absf(_replay.time - _debrief_drawn_t) < 1.0:
+		return                                           # 再生中は間引く(シークなどの大きな跳びは、すぐ描く)
+	_debrief_drawn_ms = now
+	_debrief_drawn_t = _replay.time
+	var t0: float = _replay.frames[ReplayRecorder.F_T]
+	var t_ref: float = t0 + _replay.time
+	var segs: Array = ReplayDebrief.ribbons(_replay.frames, t_ref - DEBRIEF_SPAN, t_ref, DEBRIEF_STEP, _replay.sample())
+	var floor_m := PackedVector3Array()
+	var floor_c := PackedColorArray()
+	var in_m := PackedVector3Array()
+	var in_c := PackedColorArray()
+	for seg in segs:
+		var a: Dictionary = ReplayDebrief.ribbon_mesh(seg, DEBRIEF_WIDTH, DEBRIEF_THICK, DEBRIEF_FLOOR_COLOR)
+		floor_m.append_array(a["verts"])
+		floor_c.append_array(a["colors"])
+		# 慣性系の絶対の位置(t_ref = 0)。矢じりは、床の帯の矢じりと同じ場所に重なるので、厚くして面がちらつかないようにする
+		var b: Dictionary = ReplayDebrief.ribbon_mesh(ReplayDebrief.to_inertial(seg, 0.0, ColonyPhysics.AXIS, ColonyPhysics.OMEGA),
+			DEBRIEF_WIDTH, DEBRIEF_THICK, DEBRIEF_INERTIAL_COLOR, 25.0, 2.2, DEBRIEF_THICK * 2.0)
+		in_m.append_array(b["verts"])
+		in_c.append_array(b["colors"])
+	_debrief_draw(_debrief_meshes[0].mesh as ArrayMesh, floor_m, floor_c)
+	_debrief_draw(_debrief_meshes[1].mesh as ArrayMesh, in_m, in_c)
+
+
+## 三角形の配列を、メッシュに入れ直す(頂点を 1 つずつ足さず、配列のまま渡す)。
+func _debrief_draw(am: ArrayMesh, v: PackedVector3Array, c: PackedColorArray) -> void:
+	am.clear_surfaces()
+	if v.is_empty():
+		return
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	arr[Mesh.ARRAY_COLOR] = c
+	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 
 
 ## 記録の 1 フレームを、機体の状態に当てる。動翼は、`surfaces()` が記録の値になるように、指令の変数を逆算する(HUD の G・迎角が、記録のときと同じ計算になる)。
@@ -1522,6 +1626,8 @@ func _replay_input(event: InputEvent) -> bool:
 		_cam_clear()
 	elif _replay_mark_input(event):
 		pass
+	elif event.is_action_pressed(&"replay_debrief") and not (event is InputEventKey and (event as InputEventKey).alt_pressed):     # Alt+8 は機体の選択
+		debrief_toggle()
 	else:
 		return false
 	_replay_physics(0.0)                          # 止まっていても、シーク・速さの変更を、すぐ画面に出す
@@ -1551,7 +1657,7 @@ func _ensure_replay_ui() -> void:
 	_replay_bar = ReplayTimeline.new()
 	var help := Label.new()
 	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	help.text = "Space 再生/停止  ←→ 5 秒  ↑↓ 速さ  Home/End 先頭/末尾  F6 終了  F7 リプレイ選択\n1〜7 / F8 カメラ  ホイール ズーム  O 自動  Del いまより後を消す  F11 編集停止 ⇔ 再開  9 / 0 書き出しのイン / アウト  BS 区間を消す\n操作はトラックに記録される(編集停止中は記録しない)  ↑↓ = 編集用の速さ(保存しない)  PgUp/PgDn = 演出の速さ(記録する)\n時間軸: 色 = カメラ、O = 自動、数字 = 手動。O は手動のキーも含め全部置き換える"
+	help.text = "Space 再生/停止  ←→ 5 秒  ↑↓ 速さ  Home/End 先頭/末尾  F6 終了  F7 リプレイ選択\n1〜7 / F8 カメラ  ホイール ズーム  O 自動  Del いまより後を消す  F11 編集停止 ⇔ 再開  9 / 0 書き出しのイン / アウト  BS 区間を消す  8 デブリーフ\n操作はトラックに記録される(編集停止中は記録しない)  ↑↓ = 編集用の速さ(保存しない)  PgUp/PgDn = 演出の速さ(記録する)\n時間軸: 色 = カメラ、O = 自動、数字 = 手動。O は手動のキーも含め全部置き換える"
 	help.add_theme_font_size_override("font_size", 13)
 	box.add_child(_replay_label)
 	box.add_child(_replay_cam_label)
@@ -1692,6 +1798,8 @@ func _process(delta: float) -> void:
 	_update_zoom(delta)
 	_update_view()
 	_update_overlay(delta)
+	if debrief_on:
+		_debrief_update()
 	if replay_mode and _replay_range != null:
 		_replay_range.update_visuals(not flight.crashed)
 	else:

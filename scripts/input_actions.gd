@@ -129,6 +129,7 @@ const BINDINGS := {
 	&"replay_mark_in": [KEY_9],
 	&"replay_mark_out": [KEY_0],
 	&"replay_mark_clear": [KEY_BACKSPACE],
+	&"replay_debrief": [KEY_8],              # リプレイのデブリーフィング(床から見た経路と慣性系の経路の帯。2026-12-09 user 指示)
 	# F-16 の追尾視点のズーム(寄る / 引く)。マウスのホイール(MOUSE_BINDINGS)だけ。キーは無い
 	&"zoom_in": [],
 	&"zoom_out": [],
