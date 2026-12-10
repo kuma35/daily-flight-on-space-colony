@@ -34,6 +34,8 @@ var dir_override := ""
 
 # --- 親 ---
 var _job := {}                 # {pid, phase("render" / "convert"), avi, info, mp4}
+var _status: Label = null       # 書き出し中の表示(画面の下。終わるまで消さない)
+var _quit_dialog: ConfirmationDialog = null
 
 # --- 子 ---
 var is_child := false
@@ -62,6 +64,7 @@ func _ready() -> void:
 		_remove_override()                               # 設定は、起動のときに読み終えている。ふだんの起動へ残さない
 		_child_boot.call_deferred()
 	else:
+		get_tree().set_auto_accept_quit(false)           # 閉じる要求は、書き出し中なら確認する(`request_quit`)
 		_remove_stale_override()
 		if _job.is_empty():
 			set_process(false)                               # 親は、書き出し中だけ見張る(検査が `_initialize` で start するときは、_ready より前なので、止めない)
@@ -74,6 +77,63 @@ func _ready() -> void:
 ## 書き出し中か。
 func busy() -> bool:
 	return not _job.is_empty()
+
+
+## ゲームを終了する(メニューの「終了」・窓を閉じる)。書き出し中は、確認を出す(終了すると mp4 にならない。avi が残る)。
+func request_quit() -> void:
+	if is_child or _job.is_empty():
+		get_tree().quit()
+		return
+	if _quit_dialog == null:
+		_quit_dialog = ConfirmationDialog.new()
+		_quit_dialog.title = "書き出し中"
+		_quit_dialog.ok_button_text = "終了する"
+		_quit_dialog.cancel_button_text = "続ける"
+		_quit_dialog.confirmed.connect(func() -> void: get_tree().quit())
+		add_child(_quit_dialog)
+	_quit_dialog.dialog_text = "動画を書き出し中です(%s)。\nいま終了すると、mp4 は作られません(途中の avi が %s に残ります)。\n終了しますか?" % [_status_text(), ProjectSettings.globalize_path(FOLDER)]
+	_quit_dialog.popup_centered()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST and not is_child:
+		request_quit()
+
+
+## 書き出し中の表示の文(進捗つき)。
+func _status_text() -> String:
+	if _job.is_empty():
+		return ""
+	if _job["phase"] == "render":
+		var p: float = float(_job.get("progress", 0.0))
+		return "動画を描画中 %d%%" % int(clampf(p, 0.0, 1.0) * 100.0)
+	return "mp4 に変換中"
+
+
+## 書き出し中は、画面の下に、終わるまで表示を出す(消えない通知)。
+func _update_status() -> void:
+	if _job.is_empty():
+		if _status != null:
+			_status.get_parent().visible = false
+		return
+	if _status == null:
+		var layer := CanvasLayer.new()
+		layer.layer = 95
+		layer.add_to_group(&"replay_bar")                  # スクリーンショット・録画には写さない
+		_status = Label.new()
+		_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_status.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+		_status.grow_horizontal = Control.GROW_DIRECTION_BOTH
+		_status.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_status.offset_bottom = -12.0
+		_status.add_theme_font_size_override("font_size", 16)
+		_status.add_theme_color_override("font_color", Color(1.0, 0.9, 0.4))
+		_status.add_theme_color_override("font_outline_color", Color.BLACK)
+		_status.add_theme_constant_override("outline_size", 6)
+		layer.add_child(_status)
+		add_child(layer)
+	_status.get_parent().visible = true
+	_status.text = "書き出し中: %s(終了しないでください)" % _status_text()
 
 
 ## 書き出し中のリプレイのファイル(user:// のパス。書き出し中でなければ "")。短い記録を消す処理が、読まれている最中の元を消さないために見る。
@@ -163,6 +223,7 @@ func _process(_delta: float) -> void:
 	if is_child:
 		_child_tick()
 		return
+	_update_status()
 	if _job.is_empty():
 		set_process(false)
 		return
@@ -182,6 +243,8 @@ func _watchdog() -> void:
 		return
 	_job["checked_ms"] = now
 	var cur: float = float(_read_info(str(_job["info"])).get("progress", -1.0))
+	if cur >= 0.0 and _job["phase"] == "render":
+		_job["progress"] = cur
 	if _job["phase"] == "render" and (not _job.has("last_progress") or float(cur) != float(_job["last_progress"])):
 		_job["last_progress"] = float(cur)
 		_job["changed_ms"] = now

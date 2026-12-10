@@ -827,7 +827,7 @@ func _on_credits() -> void:
 
 
 func _on_quit() -> void:
-	get_tree().quit()
+	ReplayExport.request_quit()                  # 動画の書き出し中は、確認を出す
 
 
 ## 効果音のメニュー(F4)を作る: 左上のアイコン列の右のボタンと、全体・種類ごとの ON/OFF の枠。
