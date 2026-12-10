@@ -37,6 +37,9 @@ func _process(_delta: float) -> bool:
 		return true                                          # 途中の実行時エラーで、もう一度最初から回さない
 	_started = true
 	GameRange = load("res://scripts/game_range.gd")
+	# 人形を、自機と同じ時刻へ外挿する時間(標的を見るカメラも使う。2026-12-11)
+	_ok(is_equal_approx(GameRange.puppet_render_dt(1.0, 30), 0.0) and is_equal_approx(GameRange.puppet_render_dt(0.0, 30), -1.0 / 30.0) and is_equal_approx(GameRange.puppet_render_dt(0.25, 60), -0.75 / 60.0), "puppet_render_dt: frac = 1 で 0、frac = 0 で -1 ステップ、途中は比例")
+	_ok(is_equal_approx(GameRange.puppet_render_dt(2.0, 30), 0.0) and is_equal_approx(GameRange.puppet_render_dt(0.0, 30), GameRange.puppet_render_dt(0.0, 30)), "puppet_render_dt: frac の範囲外は 0〜1 に収める")
 	var ui = root.get_node("UiState")
 	ui.cfg_path = "user://ui_check.cfg"
 	ui.weapons_load.clear()

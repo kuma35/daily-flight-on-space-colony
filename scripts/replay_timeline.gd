@@ -9,8 +9,8 @@ extends Control
 
 const Cam = preload("res://scripts/replay_camera.gd")
 
-## カメラ別の色(Cockpit・Chase・Broad・Lead・Oval・Orbit・Fly-by・Chase L・Chase R・Free・Fixed)。図解アーティファクトと同じ。
-const COLORS := [Color("8a8a85"), Color("2b5fd9"), Color("1f9d6b"), Color("d98a1f"), Color("a24bd1"), Color("d9402b"), Color("128aa3"), Color("5b86e0"), Color("1c428f"), Color("c24f8a"), Color("e0b020")]
+## カメラ別の色(Cockpit・Chase・Broad・Lead・Oval・Orbit・Fly-by・Chase L・Chase R・Free・Fixed・(11 は空き)・From Tgt・To Tgt)。図解アーティファクトと同じ(12・13 は 2026-12-11 に足した)。
+const COLORS := [Color("8a8a85"), Color("2b5fd9"), Color("1f9d6b"), Color("d98a1f"), Color("a24bd1"), Color("d9402b"), Color("128aa3"), Color("5b86e0"), Color("1c428f"), Color("c24f8a"), Color("e0b020"), Color("555555"), Color("e8607a"), Color("7a4fd0")]
 const BAR_HEIGHT := 22.0
 const FONT_SIZE := 12
 const PAD := 4.0                         # 帯の中の、ラベルの左の余白(px)

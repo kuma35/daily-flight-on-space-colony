@@ -98,9 +98,21 @@ func _process(_delta: float) -> bool:
 	_ok(_scene._auto_path == AUTO_B and _scene.recorder.frame_count() > cnt_off, "ON に戻すと、新しいファイルへ記録")
 	_test_playback()
 	_test_camera()
+	_final_cleanup()
 	print("リプレイ場面のチェック: %s" % ("OK" if _failed == 0 else "NG %d 件" % _failed))
 	quit(0 if _failed == 0 else 1)
 	return true
+
+
+## 場面を先に片付け(`_exit_tree` の書き残しが、後始末で消したファイルを作り直すため)、検査用のファイル(-a・-b・-c と付属)を消す(2026-12-11。-b が残っていた)。
+func _final_cleanup() -> void:
+	if _scene != null and is_instance_valid(_scene):
+		root.remove_child(_scene)
+		_scene.free()
+	for p in [AUTO_A, AUTO_B, AUTO_C]:
+		_cleanup_tracks(p)
+		for q in [p, p + ".tmp"]:
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(q))
 
 
 ## 記録を捨て、新しいファイルに書き始める(再生の時刻が 0 から並ぶように)

@@ -465,17 +465,34 @@ static func frame_count(p: String) -> int:
 	return total
 
 
-## 記録が短い(min_s 秒より短い)自動保存のファイルを、閉じるときに消す(user 指示 2026-12-08)。消したら true。
-## 消さないもの: min_s <= 0・書き込みを捨てる指定(NULL_SINK)・ファイルが無い・**カメラ・トラックかコメントが付いている**(user が手を入れたもの)・読めない形式。
+## リプレイ p の長さ(秒)。読めなければ 0。
+static func duration_sec(p: String) -> float:
+	var n := frame_count(p)
+	return 0.0 if n <= 0 else float(n - 1) / Recorder.RATE_HZ
+
+
+## リプレイ p を、付属のファイル(カメラ・トラック・コメント)ごと消す。本体を消せたら true。
+static func delete_set(p: String) -> bool:
+	if p == "" or p == NULL_SINK or not FileAccess.file_exists(p):
+		return false
+	for q in companions(p):
+		if FileAccess.file_exists(q):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(q))
+	return DirAccess.remove_absolute(ProjectSettings.globalize_path(p)) == OK
+
+
+## 記録が短い(min_s 秒より短い)自動保存のファイルを、付属のファイルごと、閉じるときに消す(user 指示 2026-12-08)。消したら true。
+## 消さないもの: min_s <= 0・書き込みを捨てる指定(NULL_SINK)・ファイルが無い・読めない形式。
+## 2026-12-11: カメラ・トラック・コメントが付いていても消す(user 指示。F6 で見てカメラのキーを押すと、トラックが自動で作られ、ほぼ消えなくなっていたため)。
 static func discard_if_short(p: String, min_s: float) -> bool:
 	if min_s <= 0.0 or p == "" or p == NULL_SINK or not FileAccess.file_exists(p):
 		return false
 	var n := frame_count(p)
-	if n < 0 or not companions(p).is_empty():
+	if n < 0:
 		return false
 	if float(maxi(n - 1, 0)) / Recorder.RATE_HZ >= min_s:
 		return false
-	return DirAccess.remove_absolute(ProjectSettings.globalize_path(p)) == OK
+	return delete_set(p)
 
 
 ## 合計が limit を超えていたら、古いファイル(とカメラ・トラック)から消す。keep のパスは消さない。消した数を返す。
@@ -491,9 +508,7 @@ static func prune(limit := LIMIT_BYTES, keep := "", folder := DIR) -> int:
 		i -= 1
 		if str(e["path"]) == keep:
 			continue
-		for q in [str(e["path"])] + companions(str(e["path"])):
-			if FileAccess.file_exists(q):
-				DirAccess.remove_absolute(ProjectSettings.globalize_path(q))
+		delete_set(str(e["path"]))
 		total -= int(e["size"])
 		removed += 1
 	return removed

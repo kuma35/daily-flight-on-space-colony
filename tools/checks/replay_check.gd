@@ -100,7 +100,7 @@ func _main() -> void:
 	_ok(not FileAccess.file_exists(path + ".tmp"), "一時ファイルが残らない")
 	_ok(RFile.save(_tmp.path_join("b.dfrp"), header, PackedFloat64Array()) == ERR_INVALID_DATA, "空は保存しない")
 
-	# 4b. 短い記録を消す(user 指示 2026-12-08): 長さの判定・トラック / コメント付きは残す・0 は無効
+	# 4b. 短い記録を消す(user 指示 2026-12-08): 長さの判定・0 は無効。トラック / コメント付きも、短ければ付属ごと消す(2026-12-11 に保護をやめた)
 	var n_fr: int = fr.size() / Recorder.STRIDE
 	_ok(RFile.frame_count(path) == n_fr, "frame_count はフレーム数(%d)" % RFile.frame_count(path))
 	var span := float(n_fr - 1) / Recorder.RATE_HZ
@@ -111,14 +111,22 @@ func _main() -> void:
 	var ct := FileAccess.open(RFile.comment_path(keep_c), FileAccess.WRITE)
 	ct.store_string("メモ")
 	ct.close()
-	_ok(not RFile.discard_if_short(keep_c, span + 1000.0) and FileAccess.file_exists(keep_c), "コメント付きは、短くても消さない")
+	_ok(RFile.discard_if_short(keep_c, span + 1000.0) and not FileAccess.file_exists(keep_c) and not FileAccess.file_exists(RFile.comment_path(keep_c)), "コメント付きも、短ければ、コメントごと消える")
 	var keep_t := _tmp.path_join("keep_t.dfrp")
 	RFile.save(keep_t, header, fr)
 	var tr_path := RFile.new_track_path(keep_t)
 	var trf := FileAccess.open(tr_path, FileAccess.WRITE)
 	trf.store_string("{}")
 	trf.close()
-	_ok(not RFile.discard_if_short(keep_t, span + 1000.0) and FileAccess.file_exists(keep_t), "トラック付きは、短くても消さない")
+	_ok(RFile.discard_if_short(keep_t, span + 1000.0) and not FileAccess.file_exists(keep_t) and not FileAccess.file_exists(tr_path), "トラック付きも、短ければ、トラックごと消える")
+	var del_p := _tmp.path_join("del.dfrp")
+	RFile.save(del_p, header, fr)
+	var del_t := RFile.new_track_path(del_p)
+	var delf := FileAccess.open(del_t, FileAccess.WRITE)
+	delf.store_string("{}")
+	delf.close()
+	_ok(RFile.delete_set(del_p) and not FileAccess.file_exists(del_p) and not FileAccess.file_exists(del_t), "delete_set は、本体と付属を消す")
+	_ok(not RFile.delete_set(del_p) and not RFile.delete_set(RFile.NULL_SINK), "delete_set: 無いファイル・捨てる指定は、何もしない")
 	_ok(not RFile.discard_if_short(RFile.NULL_SINK, span + 1000.0) and not RFile.discard_if_short(_tmp.path_join("nothing.dfrp"), 10.0), "書き込みを捨てる指定・無いファイルは、何もしない")
 	var short_p := _tmp.path_join("short.dfrp")
 	RFile.save(short_p, header, fr)
@@ -126,8 +134,6 @@ func _main() -> void:
 	var empty_p := _tmp.path_join("empty.dfrp")
 	RFile.begin(empty_p, header)
 	_ok(RFile.frame_count(empty_p) == 0 and RFile.discard_if_short(empty_p, 1.0), "ヘッダだけ(0 フレーム)のファイルも消える")
-	for q in [keep_c, RFile.comment_path(keep_c), keep_t, tr_path]:
-		DirAccess.remove_absolute(ProjectSettings.globalize_path(q))
 	# 5. 壊れたファイル
 	var bad := FileAccess.open(_tmp.path_join("bad.dfrp"), FileAccess.WRITE)
 	bad.store_string("これはリプレイではない")

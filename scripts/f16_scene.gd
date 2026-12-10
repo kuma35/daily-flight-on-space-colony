@@ -392,7 +392,7 @@ func _exit_tree() -> void:
 	_replay_clock_release()                         # 再生中のまま場面を出ても、時刻を戻す(TimeState は場面より長く生きる)
 	if TimeState.driven_phase_jump.is_connected(_replay_clock_jump):
 		TimeState.driven_phase_jump.disconnect(_replay_clock_jump)
-	_autosave_close()
+	_autosave_close(true)
 	GravityState.set_source(GravityState.Source.FIXED)
 
 
@@ -1305,7 +1305,7 @@ func _debrief_build_head(t_rel: float, t_ref: float) -> void:
 	var in_m := PackedVector3Array()
 	var in_c := PackedColorArray()
 	if t_ref >= _debrief_body_t:
-		var arrow := _cam_eff_kind != ReplayCamera.COCKPIT
+		var arrow := not ReplayCamera.at_own_eye(_cam_eff_kind)
 		var head := _replay.sample_at(t_rel)
 		head[ReplayRecorder.F_T] = t_ref                          # sample_at は時刻を補間しない(直前のフレームの時刻のまま)。範囲の判定に使うので、いまに合わせる
 		var segs: Array = ReplayDebrief.ribbons(_replay.frames, _debrief_body_t, t_ref, DEBRIEF_STEP, head)
@@ -1455,14 +1455,40 @@ func _cam_fov_zoom(kind: int, zoom: float) -> float:
 func _rig_transform(kind: int, zoom: float, pos: Vector3, q: Quaternion, t: float, with_look: bool, spot := 0) -> Transform3D:
 	var scale := zoom if ReplayCamera.is_chase_like(kind) else (1.0 if ReplayCamera.zooms_by_fov(kind) else zoom) * _cam_len_scale
 	var lk := _look_now(t)
-	var xf: Transform3D = ReplayCamera.compute(kind, pos, Basis(q), t, scale, _replay, CHASE_UP, CHASE_BACK, lk.x, lk.y, _cam_track.spot_pos(spot))
-	if kind != ReplayCamera.COCKPIT and kind != ReplayCamera.FIXED:       # 固定点は、持ち上げない(屋上・低い位置を許す)
+	var tgt := _replay_target(pos) if (kind == ReplayCamera.FROM_TARGET or kind == ReplayCamera.TO_TARGET) else {}
+	var xf: Transform3D = ReplayCamera.compute(kind, pos, Basis(q), t, scale, _replay, CHASE_UP, CHASE_BACK, lk.x, lk.y, _cam_track.spot_pos(spot), tgt.get("pos", Vector3.INF), tgt.get("vel", Vector3.ZERO))
+	if not ReplayCamera.at_own_eye(kind) and kind != ReplayCamera.FIXED:       # 固定点は、持ち上げない(屋上・低い位置を許す)
 		var h: float = flight.Gear.height_above_surface_at(flight, xf.origin)
 		if h < CHASE_GROUND_MARGIN:
 			xf.origin += ColonyPhysics.up_at(xf.origin) * (CHASE_GROUND_MARGIN - h)
+			if kind == ReplayCamera.FROM_TARGET and tgt.has("pos"):          # 持ち上げたら、自機への向きを直す(向きは、持ち上げる前の位置から決めたため)
+				xf = ReplayCamera.look(xf.origin, pos, ColonyPhysics.up_at(xf.origin))
 	if with_look and kind != ReplayCamera.FREE and (kind > ReplayCamera.CHASE or _cam_following()):       # Free は、見回しで機体のまわりを回る(compute 済み)。ほかは、その場の首振り
 		xf.basis = xf.basis * Basis(Vector3.UP, deg_to_rad(lk.x)) * Basis(Vector3.RIGHT, deg_to_rad(lk.y))
 	return xf
+
+
+## 再生中に、標的を見るカメラ(9・0)が使う標的 {pos, vel}: 選んでいる標的、無ければ自機 own に最も近い、生きている標的。無ければ空。
+func _replay_target(own: Vector3) -> Dictionary:
+	if _replay_range == null:
+		return {}
+	var w = _replay_range.weapons
+	var dt := GameRange.puppet_render_dt()                      # 描かれている標的の機体と同じ時刻へ外挿する(`_puppet_update_enemies`)。しないと、カメラと機体が、のこぎり状にずれる
+	var sel: int = w.selected
+	if sel >= 0 and sel < w.targets.size() and bool(w.targets[sel].get("alive", false)):
+		var tv: Vector3 = w.targets[sel].get("vel", Vector3.ZERO)
+		return {"pos": w.targets[sel]["pos"] + tv * dt, "vel": tv}
+	var best := {}
+	var best_d := INF
+	for e in w.targets:
+		if not bool(e.get("alive", false)):
+			continue
+		var d := own.distance_squared_to(e["pos"])
+		if d < best_d:
+			best_d = d
+			var ev: Vector3 = e.get("vel", Vector3.ZERO)
+			best = {"pos": e["pos"] + ev * dt, "vel": ev}
+	return best
 
 
 ## いまの見回し(yaw, pitch。度): 見回し ON のとき、またはトラックに従っていないとき(手動)は、操作中の値。トラックに従っているときは、トラックの記録(t = 再生の時刻)。
@@ -1550,7 +1576,7 @@ func _apply_replay_camera(pos: Vector3, q: Quaternion) -> void:
 		var ev: Dictionary = _cam_track.evaluate(t)
 		var kind := int(ev["kind"])
 		_cam_eff_kind = kind
-		_cam_sync_third(kind != ReplayCamera.COCKPIT)
+		_cam_sync_third(not ReplayCamera.at_own_eye(kind))
 		var xf := _rig_transform(kind, float(ev["dist"]), pos, q, t, true, int(ev["spot"]))
 		var fz := _cam_fov_zoom(kind, float(ev["dist"]))
 		var mix := float(ev["mix"])
@@ -1628,7 +1654,7 @@ func _cam_select(kind: int, spot := -1) -> void:
 		_look_end()                                       # Free を離れる: 見回しを終える(正面へ戻す)
 	if kind == prev and (kind != ReplayCamera.FIXED or sp == prev_spot) and not _cam_edit_paused and not _cam_track.is_empty():
 		return                                            # 同じカメラ(固定点なら、同じ置き場所): キーを足さない
-	_cam_sync_third(kind != ReplayCamera.COCKPIT)
+	_cam_sync_third(not ReplayCamera.at_own_eye(kind))
 	var to_free := kind == ReplayCamera.FREE and prev != ReplayCamera.FREE       # Free を選ぶ: 見回しが ON(マウスで機体のまわりを回る)。視点の切り替えと、トラックの種まきのあとに始める
 	if _cam_edit_paused:
 		if to_free:
@@ -1898,9 +1924,9 @@ func _mark_text() -> String:
 	return "%s – %s" % [a, b]
 
 
-## 再生中の外観視点(三人称)では、HUD を消す(機体を見るため)。一人称・再生を抜けたときは、元の表示へ戻す。
+## 再生中の外観視点(三人称)では、HUD を消す(機体を見るため)。自機から標的を見るカメラ(0)も消す(HUD は機首の前方が中央の絵で、向きが合わない)。一人称・再生を抜けたときは、元の表示へ戻す。
 func _update_replay_hud() -> void:
-	var hide := replay_mode and third_person
+	var hide := replay_mode and (third_person or _cam_eff_kind == ReplayCamera.TO_TARGET)
 	if hide == _hud_hidden_by_replay:
 		return
 	_hud_hidden_by_replay = hide
@@ -1931,6 +1957,10 @@ func _replay_input(event: InputEvent) -> bool:
 		_replay.seek(_replay.duration)
 	elif _replay_cam_direct(event):
 		pass
+	elif event.is_action_pressed(&"replay_cam_from_target") and not (event is InputEventKey and (event as InputEventKey).alt_pressed):
+		_cam_select(ReplayCamera.FROM_TARGET)
+	elif event.is_action_pressed(&"replay_cam_to_target") and not (event is InputEventKey and (event as InputEventKey).alt_pressed):
+		_cam_select(ReplayCamera.TO_TARGET)
 	elif event.is_action_pressed(&"replay_cam_fixed"):
 		_fixed_press(event)
 	elif event.is_action_pressed(&"replay_fly"):
@@ -1976,7 +2006,7 @@ func _ensure_replay_ui() -> void:
 	_replay_bar = ReplayTimeline.new()
 	var help := Label.new()
 	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	help.text = "Space 再生/停止  ←→ 5 秒  Home/End 先頭/末尾  F6 終了  F7 リプレイ選択\n1〜7 カメラ(2 は押すたびに Chase → 左斜め後ろ → 右斜め後ろ → Free = 機体のまわりを回る)  ; 見回し ON / OFF(マウス。トラックに記録)  ホイール ズーム  F8 固定カメラ(Shift = いまの位置を登録 / Ctrl = 管制塔)  F5 飛行カメラ  R 自動(Round)  Del いまより後を消す  F11 編集停止 ⇔ 再開  I / O 書き出しのイン / アウト  BS 区間を消す  8 帯\n操作はトラックに記録される(編集停止中は記録しない)\n時間軸: 色 = カメラ、R = 自動、数字 = 手動。R は手動のキーも含め全部置き換える"
+	help.text = "Space 再生/停止  ←→ 5 秒  Home/End 先頭/末尾  F6 終了  F7 リプレイ選択\n1〜7 カメラ(2 は押すたびに Chase → 左斜め後ろ → 右斜め後ろ → Free = 機体のまわりを回る)  ; 見回し ON / OFF(マウス。トラックに記録)  ホイール ズーム  F8 固定カメラ(Shift = いまの位置を登録 / Ctrl = 管制塔)  9 標的から自機を見る / 0 自機から標的を見る(選んでいる標的。無ければ最も近い標的)  F5 飛行カメラ  R 自動(Round)  Del いまより後を消す  F11 編集停止 ⇔ 再開  I / O 書き出しのイン / アウト  BS 区間を消す  8 帯\n操作はトラックに記録される(編集停止中は記録しない)\n時間軸: 色 = カメラ、R = 自動、数字 = 手動。R は手動のキーも含め全部置き換える"
 	help.add_theme_font_size_override("font_size", 13)
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART     # 折り返す(長い 1 行が最小幅を押し広げ、パネルが画面の右へはみ出さないように)
 	help.custom_minimum_size = Vector2(640.0, 0.0)
@@ -2033,7 +2063,7 @@ func _make_camera_legend() -> HBoxContainer:
 	row.add_theme_constant_override("separation", 4)
 	_legend_chips.clear()
 	_legend_shown = -1
-	for i in ReplayCamera.KEY_COUNT + 1:                     # 数字キー 1〜7 のあとに、F8 Fixed
+	for i in ReplayCamera.KEY_COUNT + 3:                     # 数字キー 1〜7 のあとに、F8 Fixed・9 From Tgt・0 To Tgt
 		var chip := PanelContainer.new()
 		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		chip.add_theme_stylebox_override("panel", _legend_style(_legend_kind(i), false))
@@ -2047,10 +2077,14 @@ func _make_camera_legend() -> HBoxContainer:
 	return row
 
 
-## 凡例のチップ i の、カメラの種類(7 = Fixed)。
+## 凡例のチップ i の、カメラの種類(7 = Fixed、8 = From Tgt、9 = To Tgt)。
 func _legend_kind(i: int) -> int:
 	if i == ReplayCamera.KEY_COUNT:
 		return ReplayCamera.FIXED
+	if i == ReplayCamera.KEY_COUNT + 1:
+		return ReplayCamera.FROM_TARGET
+	if i == ReplayCamera.KEY_COUNT + 2:
+		return ReplayCamera.TO_TARGET
 	return i
 
 
@@ -2408,11 +2442,12 @@ func _split_recording_if_changed() -> void:
 
 
 ## 自動保存のファイルを閉じる: 書き残しを出して、記録が短ければ(UiState.replay_min_seconds)ファイルを消す。いま再生しているファイルは消さない。
-func _autosave_close() -> void:
+## leaving = 場面を出る(終了を含む)とき。再生中のファイルでも消す(もう読まない。2026-12-11 user 指示。F6 で見たまま終了すると、残っていた)。
+func _autosave_close(leaving := false) -> void:
 	_autosave_flush()
 	var path := _auto_path
 	_auto_path = ""
-	if path != "" and not (replay_mode and _replay_path == path) and ReplayExport.source_path() != path:         # 再生中・書き出し中のファイルは消さない
+	if path != "" and (leaving or not (replay_mode and _replay_path == path)) and ReplayExport.source_path() != path:         # 書き出し中のファイルは消さない。再生中のファイルは、場面を出るときだけ消す
 		ReplayFile.discard_if_short(path, float(UiState.replay_min_seconds))
 
 
@@ -2491,6 +2526,7 @@ func replay_browser_toggle() -> void:
 	_look_end()                                            # 見回し ON のまま開かない(書き出しは、ファイルのトラックを読む。終わりの記録を置いて書く)
 	_browser = ReplayBrowser.new()
 	_browser.current_path = _replay_path
+	_browser.protected_paths = [_auto_path, ReplayExport.source_path()]       # 記録中・書き出し中は、F7 から消せない(再生中は current_path)
 	_browser.play_requested.connect(_on_browser_play)
 	_browser.export_requested.connect(_on_browser_export)
 	_browser.track_deleted.connect(_on_browser_track_deleted)

@@ -326,7 +326,7 @@ func from_json(text: String) -> int:
 			continue
 		var ti := float(t)
 		var ki := int(kind)
-		if is_nan(ti) or is_inf(ti) or ti < 0.0 or ki < 0 or ki >= Cam.COUNT:
+		if is_nan(ti) or is_inf(ti) or ti < 0.0 or ki < 0 or ki >= Cam.COUNT or ki == 11:        # 11 は空き番号(削除した遠景カメラ。開発中のファイルに残っていれば捨てる)
 			continue
 		var sv = k.get("spot", 0)
 		var spot := int(sv) if (sv is float or sv is int) else 0

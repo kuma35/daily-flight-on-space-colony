@@ -1110,9 +1110,16 @@ func _puppet_apply_rings(rings: Array, radius: float) -> void:
 
 ## 人形の敵機を、描画の時刻へ外挿する。記録は物理ステップの時刻に置くが、自機(カメラ)は直前と今のステップの間を補って
 ## 描く(1 ステップ弱遅れる。`update_enemy_visuals` のコメント)。同じ時刻 = 今 − (1 − fraction) ステップへ、速度で戻す(近くで跳ばないように)。
+## 人形(再生中の敵機など)を、自機と同じ時刻へ外挿する時間(s。0 以下)。記録の位置は物理ステップごと(時刻 T)で、自機の描画位置は、T より (1 - frac) ステップ前なので、速度 × この値を足す。
+## JP: 標的を見るカメラ(f16_scene の `_replay_target`)も同じ値を使う(使わないと、カメラと機体がのこぎり状にずれて、標的が前後に揺れて見える。2026-12-11)。
+static func puppet_render_dt(frac := -1.0, ticks_per_second := -1) -> float:
+	var f := clampf(Engine.get_physics_interpolation_fraction() if frac < 0.0 else frac, 0.0, 1.0)
+	var tps := Engine.physics_ticks_per_second if ticks_per_second <= 0 else ticks_per_second
+	return (f - 1.0) / float(tps)
+
+
 func _puppet_update_enemies() -> void:
-	var frac := clampf(Engine.get_physics_interpolation_fraction(), 0.0, 1.0)
-	var dt := (frac - 1.0) / float(Engine.physics_ticks_per_second)
+	var dt := puppet_render_dt()
 	for node in _puppet_enemy_nodes:
 		if node.visible and node.has_meta(&"replay_pos"):
 			node.position = (node.get_meta(&"replay_pos") as Vector3) + (node.get_meta(&"replay_vel") as Vector3) * dt

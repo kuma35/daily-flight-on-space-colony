@@ -113,6 +113,8 @@ const BINDINGS := {
 	&"replay_cam_5": [KEY_5],
 	&"replay_cam_6": [KEY_6],
 	&"replay_cam_7": [KEY_7],
+	&"replay_cam_from_target": [KEY_9],      # 9 = 標的から自機を見る、0 = 自機から標的を見る(再生中。2026-12-11 user 指示。Alt つきは無視)
+	&"replay_cam_to_target": [KEY_0],
 	&"replay_look": [KEY_SEMICOLON],       # 見回し ON / OFF(再生中。マウス・E X S D。Free は機体のまわりを回る。トラックに記録する。2026-12-10 user 指示)
 	# 地面に固定したカメラ(2026-12-10 user 指示): F8 = 固定点を巡回(Shift = いまの位置を登録、Ctrl = 管制塔を登録)、F5 = 飛行カメラ(位置を決めるために、どこへでも飛ぶ。再生は止まる)
 	&"replay_cam_fixed": [KEY_F8],

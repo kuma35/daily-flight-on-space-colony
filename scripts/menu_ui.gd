@@ -287,7 +287,7 @@ func _add_main_check(check: Control) -> void:
 func _build_replay_min_row() -> void:
 	replay_min_row = HBoxContainer.new()
 	var label := Label.new()
-	label.text = "リプレイを残す最短の長さ(秒。これより短い記録は、閉じるとき消す。0 = 全部残す。トラック・コメント付きは消さない)"
+	label.text = "リプレイを残す最短の長さ(秒。これより短い記録は、トラック・コメントごと、閉じるとき消す。0 = 全部残す)"
 	replay_min_row.add_child(label)
 	replay_min_spin = SpinBox.new()
 	replay_min_spin.min_value = 0
