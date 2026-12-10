@@ -31,7 +31,7 @@ func _physics_process(_delta: float) -> bool:
 		print("[2] 上向き初速を与えた後の高さ y=%.3f (0 より大きいはず)" % _player.global_position.y)
 	elif _frames == 150:
 		print("[3] 落ちて戻った高さ y=%.3f (期待 0.000)" % _player.global_position.y)
-		_gs.set_mode(_gs.GravityMode.ZERO)
+		_gs.gravity_vector = Vector3.ZERO                    # 無重力(切り替えは削除済み。ここは直接入れる)
 		_player.velocity = Vector3(0, 1.0, 0)
 	elif _frames == 210:
 		print("[4] 無重力で1秒漂った高さ y=%.3f (慣性で 1.0 前後のはず)  weightless=%s" % [

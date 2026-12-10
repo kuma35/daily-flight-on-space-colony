@@ -164,26 +164,6 @@ text = "F-16 (Alt+4)"
 [node name="PageNote" type="Label" parent="AircraftPanel/Margin/Items"]
 text = "この機体の設定項目は、まだ無い。"
 
-[node name="IndoorPage" type="VBoxContainer" parent="AircraftPanel/Margin/Items"]
-theme_override_constants/separation = 6
-
-[node name="GravityRow" type="HBoxContainer" parent="AircraftPanel/Margin/Items/IndoorPage"]
-
-[node name="GravityLabel" type="Label" parent="AircraftPanel/Margin/Items/IndoorPage/GravityRow"]
-layout_mode = 2
-text = "重力(室内)"
-
-[node name="GravityOption" type="OptionButton" parent="AircraftPanel/Margin/Items/IndoorPage/GravityRow"]
-layout_mode = 2
-size_flags_horizontal = 3
-item_count = 3
-popup/item_0/text = "通常重力"
-popup/item_0/id = 0
-popup/item_1/text = "低重力"
-popup/item_1/id = 1
-popup/item_2/text = "無重力"
-popup/item_2/id = 2
-
 [node name="GameModeRow" type="HBoxContainer" parent="AircraftPanel/Margin/Items"]
 
 [node name="GameModeLabel" type="Label" parent="AircraftPanel/Margin/Items/GameModeRow"]

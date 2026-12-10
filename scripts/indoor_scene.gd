@@ -129,13 +129,12 @@ func _resize(mesh_node: Node, shape_node: Node, height: float) -> void:
 
 
 ## 初期位置に戻す(メニューの「初期位置に戻す」から呼ばれる)。
-## JP: 屋内の初期位置は部屋の中央寄り。重力も通常に戻す。
+## JP: 屋内の初期位置は部屋の中央寄り。
 func reset_to_start() -> void:
 	var player: CharacterBody3D = $Player
 	player.global_transform = Transform3D(Basis.IDENTITY, SceneRouter.INDOOR_SPAWN)
 	player.velocity = Vector3.ZERO
 	player.center_view()
-	GravityState.set_mode(GravityState.GravityMode.NORMAL)
 	$GuideUI.show_line("部屋の真ん中に戻った。")
 
 

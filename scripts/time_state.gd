@@ -21,8 +21,6 @@ const SUNRISE_HOUR := 6.0
 const SUNSET_HOUR := 18.0
 ## 各時間帯の開始時刻。Phase の宣言順(MORNING/DAY/EVENING/NIGHT)と対応する。
 const PHASE_STARTS := [5.0, 9.0, 16.0, 19.0]
-## デバッグ用の時間倍率の段階
-const SCALE_STEPS := [1.0, 4.0, 16.0, 60.0]
 
 var day: int = START_DAY
 var time_sec: float = START_HOUR * 3600.0
@@ -32,13 +30,13 @@ var paused: bool = false
 ## ロボット・ビークル・F-16 が、速度・重力を無視してその場に留まる(速度の表示・保持している速度はそのまま。解除すると、元の速度で動き出す)。
 ## 時間の経過(昼夜・時計)・見回し・メニュー・選択モード・敵や弾は止めない。コース作成などの、精密な狙いのため。各コントローラが見て、動きの更新を飛ばす。
 var hold: bool = false
+## 時間の倍率。キー(- ^)は 2026-12-10 に削除したので、検査・計測が代入する(常に 1)。
 var time_scale: float = 1.0
 ## 外部(リプレイの再生。`f16_scene.gd`)が時刻を決めている間 true。自分では進まず、T は `driven_phase_jump` を出す(2026-12-09 user 指示: 記録した時刻で再生する)。
 var driven: bool = false
 ## `driven` の間の T(次の時間帯へ)。リプレイが、時刻のずらしとして受ける。
 signal driven_phase_jump
 
-var _scale_index: int = 0
 var _last_minute: int = -1
 var _phase: Phase = Phase.NIGHT
 
@@ -65,10 +63,6 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif driven:
 		if event.is_action_pressed(&"time_next_phase"):
 			driven_phase_jump.emit()                    # リプレイの再生中: 時刻は記録が決める。T は、リプレイ側のずらしになる(倍率は無効)
-	elif event.is_action_pressed(&"time_slower"):
-		_shift_scale(-1)
-	elif event.is_action_pressed(&"time_faster"):
-		_shift_scale(1)
 	elif event.is_action_pressed(&"time_next_phase"):
 		jump_to_next_phase()
 
@@ -154,11 +148,6 @@ func phase_at_hour(h: float) -> Phase:
 func is_daylight() -> bool:
 	var h := hour_float()
 	return h >= SUNRISE_HOUR and h < SUNSET_HOUR
-
-
-func _shift_scale(step: int) -> void:
-	_scale_index = clampi(_scale_index + step, 0, SCALE_STEPS.size() - 1)
-	time_scale = SCALE_STEPS[_scale_index]
 
 
 ## 変化があったぶんだけシグナルを発火する。時刻は「分」が変わった時のみ。

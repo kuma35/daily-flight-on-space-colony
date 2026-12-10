@@ -37,8 +37,6 @@ var _extra_enabled: Array[bool] = []          # 追加の機種ごとの、デ�
 @onready var page_note: Label = $AircraftPanel/Margin/Items/PageNote
 ## ゲームモード(通常飛行・エアレース・射撃練習・対戦)の行。飛行機とロボット・ビークルで共通(屋内では隠す。user 指示 2026-12-03。前は F-16 のページの「F-16 のモード」)
 @onready var game_mode_row: Control = $AircraftPanel/Margin/Items/GameModeRow
-@onready var indoor_page: VBoxContainer = $AircraftPanel/Margin/Items/IndoorPage
-@onready var gravity_option: OptionButton = $AircraftPanel/Margin/Items/IndoorPage/GravityRow/GravityOption
 @onready var f16_page: VBoxContainer = $AircraftPanel/Margin/Items/F16Page
 @onready var edit_note: Label = $EditPanel/Margin/Items/EditNote
 @onready var help_check: CheckBox = $Panel/Margin/Items/HelpCheck
@@ -155,7 +153,6 @@ func _ready() -> void:
 	edit_button.pressed.connect(func() -> void: _toggle_panel(PANEL_EDIT))
 	aircraft_jump_button.pressed.connect(func() -> void: _show_panel(PANEL_AIRCRAFT))
 	edit_jump_button.pressed.connect(func() -> void: _show_panel(PANEL_EDIT))
-	gravity_option.item_selected.connect(func(i: int) -> void: GravityState.set_mode(i as GravityState.GravityMode))
 	_build_extra_toggles()
 	_build_heli_check()
 	_build_replay_enabled_check()
@@ -609,9 +606,6 @@ func _select_vehicle(index: int) -> void:
 		heli_speed_check.set_pressed_no_signal(UiState.heli_signed_speed)
 	aircraft_row.visible = index == VEHICLE_F16           # 外観の選択は F-16 用(追加の機種は、機種ごとの外観)
 	var indoor := index == VEHICLE_INDOOR
-	indoor_page.visible = indoor
-	if indoor:
-		gravity_option.select(GravityState.current_mode)
 	game_mode_row.visible = not indoor
 	if msl_load_row != null:
 		_msl_page_id = _vehicle_page_id(index)

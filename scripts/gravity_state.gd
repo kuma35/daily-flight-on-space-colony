@@ -3,49 +3,25 @@ extends Node
 ##
 ## JP: 重力を「問い合わせ形式」で提供する Autoload シングルトン。
 ##
-## 屋内(FIXED)は Phase 1 からのデバッグ機能そのままで、メニューで重力ベクトルを切り替える。
+## 屋内(FIXED)は通常重力で一定。
 ## 屋外(COLONY)は場所ごとに重力の向きも強さも変わるので、定数では表せない。
 ## そこで利用側は gravity_vector を直接見るのではなく get_acceleration() / get_up() を
 ## 呼ぶようにし、屋内・屋外で同じコントローラが使えるようにしている(元プロジェクトの SPEC.md 8.5)。
-
-signal gravity_changed(gravity_vector: Vector3)
 
 ## 重力の供給元。
 ## JP: FIXED は一定の重力ベクトル、COLONY は ColonyPhysics の回転由来の計算。
 enum Source { FIXED, COLONY }
 
-enum GravityMode { NORMAL, LOW, ZERO }
-
 const NORMAL_GRAVITY := Vector3(0, -9.8, 0)
-const LOW_GRAVITY := Vector3(0, -2.0, 0)
-const ZERO_GRAVITY := Vector3.ZERO
 
 var source: Source = Source.FIXED
-var current_mode: GravityMode = GravityMode.NORMAL
+## 屋内(FIXED)の重力。常に通常(通常 / 低 / 無重力の切り替えは 2026-12-10 に削除。user 指示)。無重力・低重力は、屋外の中心軸付近にロボットを置いて使う。
 var gravity_vector: Vector3 = NORMAL_GRAVITY
 
-
-## JP: 重力の切り替え(通常 / 低 / 無重力)は、キーを廃止し(2026-11-21)、✈ メニューの「室内」の項目(`menu_ui.gd`)から `set_mode` を呼ぶ。屋外では回転が重力を決める。
 
 ## 重力の供給元を切り替える。シーン遷移時に呼ぶ。
 func set_source(new_source: Source) -> void:
 	source = new_source
-	if source == Source.FIXED:
-		set_mode(current_mode)
-	else:
-		gravity_changed.emit(Vector3.ZERO)
-
-
-func set_mode(mode: GravityMode) -> void:
-	current_mode = mode
-	match mode:
-		GravityMode.NORMAL:
-			gravity_vector = NORMAL_GRAVITY
-		GravityMode.LOW:
-			gravity_vector = LOW_GRAVITY
-		GravityMode.ZERO:
-			gravity_vector = ZERO_GRAVITY
-	gravity_changed.emit(gravity_vector)
 
 
 ## その場所・その速度で受ける加速度(m/s^2)。
