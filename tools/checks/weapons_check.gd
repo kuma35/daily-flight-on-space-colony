@@ -11,6 +11,7 @@ extends SceneTree
 ##  5. 射撃練習の場面: バルーン 12 個、HUD の表示、被弾(開発用の F9 は削除済み。同じ呼び出し)のダメージ・赤フラッシュ、100 % で暗転 → 初期位置・0 %
 
 const Weapons = preload("res://scripts/f16_weapons.gd")
+const Flight = preload("res://scripts/f16_flight.gd")
 const DT := 1.0 / 60.0
 
 var _failed := 0
@@ -93,9 +94,9 @@ func _test_hit() -> void:
 	_expect("reset で標的も弾も戻る", [w.alive_count(), w.ammo], [2, Weapons.AMMO_MAX])
 
 
-## 三人称視点: 曳光弾は砲口(機体の中心からのずれ)から出て、約 MUZZLE_CONVERGE m 先で、中心から撃った弾の道筋と交わる(描画だけ。当たり判定は変えない)。
+## 曳光弾は砲口(機体の中心からのずれ)から出て、機軸と平行に飛ぶ(収束させない。描画だけ。当たり判定は変えない)。
 func _test_muzzle_offset() -> void:
-	print("-- 砲口の位置(三人称) --")
+	print("-- 砲口の位置 --")
 	var pl := _plane()
 	var off := Vector3(-0.7, 0.0, -2.5)
 	var c = Weapons.new()                                               # 中心から
@@ -107,12 +108,14 @@ func _test_muzzle_offset() -> void:
 	_expect("曳光弾が出ている", c.bullet_pos.size() > 0 and m.bullet_pos.size() == c.bullet_pos.size(), true)
 	_expect("砲口から出る(始点 = 機体の位置 + ずれ)", (m.bullet_pos[0] as Vector3).is_equal_approx(pl["pos"] + off), true)
 	_expect("中心から撃った弾は、機体の位置から(既定は変わらない)", (c.bullet_pos[0] as Vector3).is_equal_approx(pl["pos"]), true)
-	var t0 := Weapons.MUZZLE_CONVERGE / Weapons.MUZZLE_SPEED
-	var steps := int(round(t0 / DT))
-	for _k in steps:
-		c.advance_bullets(DT, physics)
-		m.advance_bullets(DT, physics)
-	_expect("約 %d m 先で、中心から撃った弾の道筋と交わる(3 m 以内)" % int(Weapons.MUZZLE_CONVERGE), (m.bullet_pos[0] as Vector3).distance_to(c.bullet_pos[0]) < 3.0, true)
+	_expect("砲口の弾の速度は、中心の弾と同じ(機軸と平行)", (m.bullet_vel[0] as Vector3).is_equal_approx(c.bullet_vel[0]), true)
+	# 砲口の定数は、Godot の局所軸(x 右・y 上・z 後ろ)。機体軸(x 前・y 右・z 下)に直して、前方・左側・中心より下か確かめる(2026-12-11 に軸を取り違えて、右の翼の前縁から出た)
+	var fl = Flight.new()
+	var scene_script: Script = load("res://scripts/f16_scene.gd")       # preload だと、起動前の自動読み込み(ColonyPhysics)が無くてコンパイルできない
+	var b: Vector3 = fl.to_body(scene_script.get_script_constant_map()["GUN_MUZZLE_BODY"])
+	_expect("砲口は機体の中心より前(%.2f m)" % b.x, b.x > 0.0, true)
+	_expect("砲口は左側(%.2f m)" % b.y, b.y < 0.0, true)
+	_expect("砲口は中心より下(%.2f m)" % b.z, b.z > 0.0, true)
 
 
 func _test_tracers() -> void:

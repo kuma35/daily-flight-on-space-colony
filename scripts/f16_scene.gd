@@ -159,9 +159,12 @@ const APPROACH_RING_COLOR_OTHER := Color(0.3, 1.0, 0.4, 0.25)
 const FLASH_ALPHA := 0.45
 const FLASH_FADE := 1.5
 const BLACKOUT_TIME := 0.4
-## ガンの砲口の位置(機体の座標。機体の中心から。x = 右、y = 上、z = 後ろ。m)。F-16 の M61A1 は、左側の主翼の付け根の前(機首から約 5 m)。
-## 三人称視点のときだけ、曳光弾がここから出る(一人称では、カメラ = 機体の中心から)。外観モデルの大きさ(全長 15.06 m)に対する近似で、モデルごとには合わせない。
-const GUN_MUZZLE_BODY := Vector3(-0.7, 0.0, -2.5)
+## ガンの砲口の位置(Godot の局所軸。機体の中心から。x = 右、y = 上、z = 後ろ。m。`flight.basis` で世界へ回す。機体軸(x 前・y 右・z 下)ではない)。F-16 の M61A1 は、左側の主翼の付け根の前(機首から約 5 m)。
+## 曳光弾は、視点によらずここから出る(2026-12-11 に、三人称だけから変更。リプレイは弾の位置を記録するので、一人称で撮ったものが、追尾で見ると中心から出て見えたため)。モデルごとには合わせない。
+## 2026-12-11: 外観モデル k_f16 の、砲口の楕円(胴体 Object_24 の左側)の前端に合わせた(user が Blender で指定)。全長 15.06 m に拡大(約 4.54 倍)・中心を原点にした値。
+## 左 0.61 m・中心の下 0.52 m・前 2.63 m。以前は (-0.7, 0.0, -2.5)(近似)。
+## 2026-12-11: 機体軸(x 前)と取り違えて (2.63, -0.61, 0.52) にしたら、右の翼の前縁から出た。この値が正しい。「風防のてっぺん」に見えたのは、一人称で撮ったリプレイの弾が中心から出ていたため(軸ではない)。
+const GUN_MUZZLE_BODY := Vector3(-0.61, -0.52, -2.63)
 ## 追尾視点(三人称)のカメラの位置(機体の後方・上。m)。見回し(E X S D)は、機体のまわりを回る。
 const CHASE_BACK := 26.0
 const CHASE_UP := 5.0
@@ -979,7 +982,7 @@ func _physics_process(delta: float) -> void:
 		game_range.race_update(p_before, flight.pos)
 		var nose: Vector3 = flight.to_world(Vector3.RIGHT, flight.basis)
 		game_range.step_fire(delta, flight.pos, flight.vel, nose, InputActions.pressed(&"fire_gun"), InputActions.pressed(&"fire_missile"),
-			flight.basis * GUN_MUZZLE_BODY if third_person else Vector3.ZERO)      # 三人称のとき、曳光弾は砲口から(描画だけ)
+			flight.basis * GUN_MUZZLE_BODY)      # 曳光弾は、視点によらず砲口から(描画だけ。リプレイに弾の位置が記録されるので、一人称で撮っても、追尾で見たとき砲口から出る)
 	else:
 		game_range.drop_seeker()
 	game_range.advance_bullets(delta)
