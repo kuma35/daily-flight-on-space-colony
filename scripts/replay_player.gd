@@ -4,12 +4,10 @@ extends RefCounted
 ## JP: リプレイの再生(SPECS/replay.md R2)。記録したフレーム列を、時刻のカーソルでなぞる。
 ## 物理は再計算しない。`sample()` が、いまの時刻のフレーム(隣り合う 2 つの間を補間)を返す。
 ## 不連続の印(`FLAG_CUT`)の手前とのあいだは補間せず、手前のフレームを保つ(再スタート・位置の飛びで、機体が飛ばないように)。
-## 速さは SPEEDS の中から選ぶ(負 = 巻き戻し)。端に着くと止まる(再生の向きの端)。
+## 速さは等倍だけ(↑↓の速さ変更・巻き戻しは 2026-12-10 に削除。user 指示。SPECS/removed-features.md)。末尾に着くと止まる。進む・戻るは ←→(シーク)。
 
 const Recorder = preload("res://scripts/replay_recorder.gd")
 
-const SPEEDS := [-4.0, -2.0, -1.0, -0.5, 0.25, 0.5, 1.0, 2.0, 4.0, 8.0]
-const DEFAULT_SPEED_INDEX := 6
 ## シーク(←→)の秒数。
 const SEEK_S := 5.0
 
@@ -18,7 +16,6 @@ var header := {}
 var count := 0
 var duration := 0.0        # 先頭から末尾までの長さ(s)
 var time := 0.0            # 先頭からの経過(s)
-var speed_index := DEFAULT_SPEED_INDEX
 var playing := true
 
 ## R4: フレームと同じ番号の、ワールド(PackedFloat32Array。`game_range.snapshot()`)と HUD のゲームの文字。無ければ空。
@@ -47,22 +44,9 @@ func load_frames(f: PackedFloat64Array, h := {}, w := [], t := PackedStringArray
 	_t0 = f[Recorder.F_T]
 	duration = f[(count - 1) * Recorder.STRIDE + Recorder.F_T] - _t0
 	time = 0.0
-	speed_index = DEFAULT_SPEED_INDEX
 	playing = true
 	_jumped = true
 	return true
-
-
-func speed() -> float:
-	return SPEEDS[speed_index]
-
-
-func faster() -> void:
-	speed_index = mini(speed_index + 1, SPEEDS.size() - 1)
-
-
-func slower() -> void:
-	speed_index = maxi(speed_index - 1, 0)
 
 
 ## 時刻を動かす。端に着いたら止める。戻り値 = 不連続の印を越えた(またはシークした)か(外観の補間を切るため)。
@@ -71,15 +55,10 @@ func advance(dt: float) -> bool:
 	crossed_to = 0
 	if playing:
 		var before := index_at(time)
-		time += dt * speed()
+		time += dt
 		if time >= duration:
 			time = duration
-			if speed() > 0.0:
-				playing = false                   # 再生の向きの端に着いたときだけ止める(向きと逆の端にいるだけなら、止めない)
-		elif time <= 0.0:
-			time = 0.0
-			if speed() < 0.0:
-				playing = false
+			playing = false
 		var after := index_at(time)
 		if before != after:
 			var lo := mini(before, after) + 1
@@ -108,13 +87,11 @@ func seek_by(dt: float) -> void:
 	seek(time + dt)
 
 
-## 再生 / 停止。末尾で止まっているとき(再生の向きが前)は、先頭から。先頭で止まっているとき(向きが後ろ)は、末尾から。
+## 再生 / 停止。末尾で止まっているときは、先頭から。
 func toggle_play() -> void:
 	if not playing:
-		if speed() > 0.0 and time >= duration:
+		if time >= duration:
 			seek(0.0)
-		elif speed() < 0.0 and time <= 0.0:
-			seek(duration)
 	playing = not playing
 
 

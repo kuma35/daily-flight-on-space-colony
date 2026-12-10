@@ -180,6 +180,11 @@ func to_local(angle: float, axial: float) -> Vector2:
 	return Vector2(-s, -t) if reverse else Vector2(s, t)
 
 
+## 管制塔の管制室の高さの位置(固定カメラ用。ワールド)。
+func tower_eye() -> Vector3:
+	return to_pos(TOWER_S, TOWER_T, 28.0)
+
+
 ## 局所座標 (s, t)・床からの高さ alt の、ワールドの位置。
 func to_pos(s: float, t: float, alt := 0.0) -> Vector3:
 	var w := to_world(s, t)
@@ -546,8 +551,8 @@ func boxes() -> Array:
 	var apron_far := TAXIWAY_OFFSET + TAXIWAY_WIDTH * 0.5 + APRON_DEPTH
 	for sc in [-300.0, -100.0, 100.0, 300.0]:                                                  # 格納庫
 		out.append({"s": sc, "t": apron_far + 20.0, "ds": 80.0, "dt": 40.0, "h": 18.0, "y0": 0.0, "color": COLOR_HANGAR, "solid": true})
-	out.append({"s": TOWER_S, "t": TOWER_T, "ds": 10.0, "dt": 10.0, "h": 27.0, "y0": 0.0, "color": COLOR_TOWER, "solid": true})       # 管制塔(柱)
-	out.append({"s": TOWER_S, "t": TOWER_T, "ds": 14.0, "dt": 14.0, "h": 5.0, "y0": 22.0, "color": COLOR_CAB, "solid": false})       # 管制塔(管制室)
+	out.append({"s": TOWER_S, "t": TOWER_T, "ds": 10.0, "dt": 10.0, "h": 27.0, "y0": 0.0, "color": COLOR_TOWER, "solid": true, "tower": true})       # 管制塔(柱)
+	out.append({"s": TOWER_S, "t": TOWER_T, "ds": 14.0, "dt": 14.0, "h": 5.0, "y0": 22.0, "color": COLOR_CAB, "solid": false, "tower": true})       # 管制塔(管制室)
 	return out
 
 
@@ -669,7 +674,7 @@ func build_nodes(parent: Node3D) -> Node3D:
 		var z := right.cross(up)                          # 右手系(行列式 > 0)にする
 		var basis := Basis(right * float(b["ds"]), up * float(b["h"]), z * float(b["dt"]))
 		var mi := MeshInstance3D.new()
-		mi.name = "Box%d" % n
+		mi.name = ("Tower%d" if b.get("tower", false) else "Box%d") % n        # 管制塔は名前で探せる(固定カメラが管制塔の中のとき、隠す。f16_scene.gd)
 		var bm := BoxMesh.new()
 		bm.size = Vector3.ONE
 		mi.mesh = bm

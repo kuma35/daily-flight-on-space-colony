@@ -1,16 +1,16 @@
 extends Control
-## Replay camera timeline: colored bands per camera cut, playhead, in/out range, origin labels (O = auto, digit = manual).
+## Replay camera timeline: colored bands per camera cut, playhead, in/out range, origin labels (R = auto, digit = manual).
 ##
 ## JP: リプレイの操作バーの時間軸(SPECS/replay.md R3。user のメモ 2026-12-08。図解アーティファクト「リプレイのカメラ・トラック 図解」の模型と同じ見かた)。
-## 横軸 = 0〜duration。トラックのキーごとに、カメラ別の色の帯を描き、帯に由来のラベルを書く: O 由来のカットは「O」、手動で選んだカットはカメラ番号(1〜7)。
-## 帯の幅に合わせて、入る最初のラベルを選ぶ: 「O Chase」→「O 2」→「O」(手動は「3 Lead」→「3」)→ なし(色だけ)。
+## 横軸 = 0〜duration。トラックのキーごとに、カメラ別の色の帯を描き、帯に由来のラベルを書く: O 由来のカットは「R」、手動で選んだカットはカメラ番号(1〜7)。
+## 帯の幅に合わせて、入る最初のラベルを選ぶ: 「R Chase」→「R 2」→「R」(手動は「3 Lead」→「3」)→ なし(色だけ)。
 ## 再生ヘッド(縦線)・書き出しの区間(イン/アウト。区間の外は暗く)。トラックが空 = 手動の 1 本の帯、編集停止中(F11)= 帯を暗くして「停止中」。
 ## 描くだけで、マウスは受けない。状態は `set_state` で渡す(毎フレーム呼んでよい。変わったときだけ描き直す)。
 
 const Cam = preload("res://scripts/replay_camera.gd")
 
-## カメラ別の色(Cockpit・Chase・Broad・Lead・Oval・Orbit・Fly-by・Chase L・Chase R・Free)。図解アーティファクトと同じ。
-const COLORS := [Color("8a8a85"), Color("2b5fd9"), Color("1f9d6b"), Color("d98a1f"), Color("a24bd1"), Color("d9402b"), Color("128aa3"), Color("5b86e0"), Color("1c428f"), Color("c24f8a")]
+## カメラ別の色(Cockpit・Chase・Broad・Lead・Oval・Orbit・Fly-by・Chase L・Chase R・Free・Fixed)。図解アーティファクトと同じ。
+const COLORS := [Color("8a8a85"), Color("2b5fd9"), Color("1f9d6b"), Color("d98a1f"), Color("a24bd1"), Color("d9402b"), Color("128aa3"), Color("5b86e0"), Color("1c428f"), Color("c24f8a"), Color("e0b020")]
 const BAR_HEIGHT := 22.0
 const FONT_SIZE := 12
 const PAD := 4.0                         # 帯の中の、ラベルの左の余白(px)
@@ -51,7 +51,7 @@ static func label_candidates(kind: int, auto: bool) -> PackedStringArray:
 	var n := Cam.key_text(kind)
 	var name := Cam.name_of(kind)
 	if auto:
-		return PackedStringArray(["O %s" % name, "O %s" % n, "O"])
+		return PackedStringArray(["R %s" % name, "R %s" % n, "R"])
 	return PackedStringArray(["%s %s" % [n, name], n])
 
 

@@ -1,13 +1,13 @@
 extends RefCounted
 ## Replay debrief: flight path seen from the rotating floor and from the inertial frame, as ribbons.
 ##
-## JP: リプレイのデブリーフィング(SPECS/replay.md の「デブリーフィング」)。記録した自機の経路を、
-## - 床から見た経路(回転座標系。記録の位置そのまま)と、
+## JP: リプレイの帯(旧称デブリーフィング。SPECS/replay.md の「帯」)。記録した自機の経路を、
+## - 地面から見た経路(回転座標系。記録の位置そのまま)と、
 ## - 慣性系(コロニーの外)から見た経路(コロニーの回転を差し引いたもの)
 ## の 2 本の帯にする。帯の幅の向き = 各時刻の機体の翼の向き(ロールで帯がねじれる)、先頭に矢じり。
 ## 描画のノードに依らない(三角形の頂点と色を返す)ので、headless で検査できる。
 ##
-## 慣性系の位置: p_in(t) = Basis(AXIS, OMEGA·t) · p_rot(t)(床は、慣性系に対して SPIN = OMEGA·AXIS で回る)。
+## 慣性系の位置: p_in(t) = Basis(AXIS, OMEGA·t) · p_rot(t)(地面は、慣性系に対して SPIN = OMEGA·AXIS で回る)。
 ## いまの再生位置 t_ref のコロニーに重ねて描くので、p_draw(t) = Basis(AXIS, OMEGA·(t − t_ref)) · p_rot(t)。
 ## t = t_ref で、2 本は機体の位置で接する。向き(翼・上・機首)にも同じ回転を掛ける。
 ## 機体の局所軸(Godot): 機首 = −Z、右翼 = +X、上 = +Y(f16_flight.gd の to_world)。
@@ -20,7 +20,7 @@ const M_TO_FT := 3.280840
 
 ## 記録 frames の、絶対時刻(F_T)t_from〜t_to の帯の点の列。step_s 秒ごとに間引き、不連続の印(FLAG_CUT)で区切る。
 ## head = 先頭に足す、いまの時刻(t_to)の補間したフレーム(空なら足さない)。戻り値 = 区間ごとの配列。
-## 点 = {t, pos, wing, up, nose}(回転座標系 = 床から見たもの)。
+## 点 = {t, pos, wing, up, nose}(回転座標系 = 地面から見たもの)。
 static func ribbons(frames: PackedFloat64Array, t_from: float, t_to: float, step_s: float, head := PackedFloat64Array()) -> Array:
 	var S := Recorder.STRIDE
 	var n := frames.size() / S
@@ -106,7 +106,7 @@ static func point_of(fr: PackedFloat64Array) -> Dictionary:
 		"wing": b.x, "up": b.y, "nose": -b.z}
 
 
-## 床から見た帯を、慣性系から見た帯(いまの時刻 t_ref のコロニーに重ねる)にする。axis = 回転軸、omega = 角速度(rad/s)。
+## 地面から見た帯を、慣性系から見た帯(いまの時刻 t_ref のコロニーに重ねる)にする。axis = 回転軸、omega = 角速度(rad/s)。
 static func to_inertial(seg: Array, t_ref: float, axis: Vector3, omega: float) -> Array:
 	var out: Array = []
 	for p in seg:
@@ -175,7 +175,7 @@ static func _quad(v: PackedVector3Array, c: PackedColorArray, a: Vector3, b: Vec
 
 ## 記録全体のまとめ。physics = ColonyPhysics(高度・回転)。速度は kt、高度は ft、距離は km。
 ## 飛行時間・距離・最大速度・高度は、墜落していない間だけ(墜落中・残骸を除く)。
-## 慣性系の速さ = 床に対する速度 + 床の回転の速度(SPIN × 位置)。
+## 慣性系の速さ = 地面に対する速度 + 地面の回転の速度(SPIN × 位置)。
 static func stats(frames: PackedFloat64Array, physics) -> Dictionary:
 	var S := Recorder.STRIDE
 	var n := frames.size() / S
@@ -200,7 +200,7 @@ static func stats(frames: PackedFloat64Array, physics) -> Dictionary:
 		var flags := int(frames[o + Recorder.F_FLAGS])
 		var p_in := Basis(axis, omega * t) * p
 		var crashed := (flags & Recorder.FLAG_CRASHED) != 0
-		if i > 0 and (flags & Recorder.FLAG_CUT) == 0 and not crashed and not prev_crashed:      # 飛んでいる間だけ(墜落中・残骸は数えない。床で止まった残骸も、慣性系では床の回転の速さで動くため)
+		if i > 0 and (flags & Recorder.FLAG_CUT) == 0 and not crashed and not prev_crashed:      # 飛んでいる間だけ(墜落中・残骸は数えない。地面で止まった残骸も、慣性系では地面の回転の速さで動くため)
 			r["time_s"] += t - prev_t
 			r["dist_floor_km"] += p.distance_to(prev_p) / 1000.0
 			r["dist_inertial_km"] += p_in.distance_to(prev_in) / 1000.0
@@ -227,10 +227,10 @@ static func stats_text(s: Dictionary, mode_name := "") -> String:
 	return "\n".join([
 		"DEBRIEF  8 で切り替え(%s)" % mode_name if mode_name != "" else "DEBRIEF  8 で切り替え",
 		"飛行 %s  墜落 %d 回" % [_clock(float(s["time_s"])), int(s["crashes"])],
-		"最大速度 %d kt(床から)/ %d kt(慣性系)" % [roundi(s["max_speed_kt"]), roundi(s["max_inertial_kt"])],
+		"最大速度 %d kt(地面から)/ %d kt(慣性系)" % [roundi(s["max_speed_kt"]), roundi(s["max_inertial_kt"])],
 		"高度 %d〜%d ft" % [roundi(s["min_alt_ft"]), roundi(s["max_alt_ft"])],
-		"距離 %.1f km(床から)/ %.1f km(慣性系)" % [s["dist_floor_km"], s["dist_inertial_km"]],
-		"水色 = 床から見た経路  橙 = 慣性系(コロニーの外)から見た経路",
+		"距離 %.1f km(地面から)/ %.1f km(慣性系)" % [s["dist_floor_km"], s["dist_inertial_km"]],
+		"水色 = 地面から見た経路  橙 = 慣性系(コロニーの外)から見た経路",
 	])
 
 

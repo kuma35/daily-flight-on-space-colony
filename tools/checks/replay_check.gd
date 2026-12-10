@@ -329,22 +329,6 @@ func _main() -> void:
 	_ok(pl.time == pl.duration and not pl.playing, "末尾で止まる")
 	pl.toggle_play()
 	_ok(pl.playing and pl.time == 0.0, "末尾で再生を押すと先頭から")
-	# 巻き戻し
-	pl.seek(3.0)
-	pl.speed_index = 2                          # -1.0
-	_ok(pl.speed() == -1.0, "速さの表の -1.0")
-	pl.advance(1.0)
-	_ok(absf(pl.time - 2.0) < 1e-9, "巻き戻しで時刻が減る")
-	pl.advance(5.0)
-	_ok(pl.time == 0.0 and not pl.playing, "先頭で止まる")
-	pl.faster()
-	_ok(pl.speed_index == 3, "速くすると、表の次")
-	for i in 20:
-		pl.faster()
-	_ok(pl.speed() == 8.0, "最速で止まる")
-	for i in 20:
-		pl.slower()
-	_ok(pl.speed() == -4.0, "最遅(最大の巻き戻し)で止まる")
 	pl.seek(-5.0)
 	_ok(pl.time == 0.0, "範囲外のシークは収める")
 	pl.seek(99.0)

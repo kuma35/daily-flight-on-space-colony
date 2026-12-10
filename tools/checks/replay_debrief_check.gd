@@ -1,11 +1,11 @@
 extends SceneTree
-## JP: リプレイのデブリーフィング(scripts/replay_debrief.gd・f16_scene.gd。SPECS/replay.md の「デブリーフィング」)の検査(headless で動く)。
+## JP: リプレイの帯(旧称デブリーフィング。scripts/replay_debrief.gd・f16_scene.gd。SPECS/replay.md の「帯」)の検査(headless で動く)。
 ##
 ##   godot4 --headless --path . --script res://tools/checks/replay_debrief_check.gd
 ##
 ## 確かめること(合成のフレーム):
-##  1. 床に静止した点は、慣性系では、半径 r・角速度 OMEGA の円を描く(向きは SPIN の向き)
-##  2. いまの時刻 t_ref で、床の帯と慣性系の帯の先頭が同じ点
+##  1. 地面に静止した点は、慣性系では、半径 r・角速度 OMEGA の円を描く(向きは SPIN の向き)
+##  2. いまの時刻 t_ref で、地面の帯と慣性系の帯の先頭が同じ点
 ##  3. 不連続の印で、帯が分かれる。帯は、いまの時刻まで(それより先の点が無い)
 ##  4. ロールした記録で、帯の幅の向き = 翼の向き。矢じりが先頭の機首の向きにある
 ##  5. まとめ(速度 kt・高度 ft・距離・墜落の回数)
@@ -52,7 +52,7 @@ func _process(_delta: float) -> bool:
 	var cp = root.get_node("ColonyPhysics")
 	var omega: float = cp.OMEGA
 	var axis: Vector3 = cp.AXIS
-	# 1. 床に静止した点(半径 r の床から 100 m 上)。t_ref = 0 で重ねると、t の点は角度 OMEGA·t だけ回る
+	# 1. 地面に静止した点(半径 r の地面から 100 m 上)。t_ref = 0 で重ねると、t の点は角度 OMEGA·t だけ回る
 	var p0 := Vector3(0.0, -(cp.RADIUS - 100.0), 0.0)
 	var frames := PackedFloat64Array()
 	for i in 301:
@@ -63,11 +63,11 @@ func _process(_delta: float) -> bool:
 	var last: Dictionary = inert[inert.size() - 1]
 	var t_last := float(last["t"])
 	var expect := Basis(axis, omega * t_last) * p0
-	_ok((last["pos"] as Vector3).distance_to(expect) < 0.01, "床に静止した点の慣性系の位置 = 回転した位置")
+	_ok((last["pos"] as Vector3).distance_to(expect) < 0.01, "地面に静止した点の慣性系の位置 = 回転した位置")
 	_ok(absf((last["pos"] as Vector3).length() - p0.length()) < 0.01, "半径が変わらない(円)")
 	var ang := (last["pos"] as Vector3).angle_to(p0)
 	_ok(absf(ang - omega * t_last) < 1e-4, "回った角度 = OMEGA·t(%.4f / %.4f)" % [ang, omega * t_last])
-	# 回る向き: 床の点の速度(慣性系)= SPIN × p と同じ向きに進む
+	# 回る向き: 地面の点の速度(慣性系)= SPIN × p と同じ向きに進む
 	var step_dir: Vector3 = ((inert[1]["pos"] as Vector3) - (inert[0]["pos"] as Vector3)).normalized()
 	_ok(step_dir.dot((cp.SPIN as Vector3).cross(p0).normalized()) > 0.99, "回る向きが SPIN の向き")
 	# 2. t_ref で、2 本の先頭が同じ点
@@ -75,7 +75,7 @@ func _process(_delta: float) -> bool:
 	var in2: Array = Debrief.to_inertial(segs2[0], 5.0, axis, omega)
 	var fl_last: Dictionary = segs2[0][segs2[0].size() - 1]
 	_ok(absf(float(fl_last["t"]) - 5.0) < 1e-6, "帯は、いまの時刻まで(先の点が無い。最後 %.3f)" % float(fl_last["t"]))
-	_ok((in2[in2.size() - 1]["pos"] as Vector3).distance_to(fl_last["pos"]) < 1e-6, "いまの時刻で、床と慣性系の帯の先頭が同じ点")
+	_ok((in2[in2.size() - 1]["pos"] as Vector3).distance_to(fl_last["pos"]) < 1e-6, "いまの時刻で、地面と慣性系の帯の先頭が同じ点")
 	# 3. 不連続の印で分かれる
 	var cut := frames.duplicate()
 	cut[150 * Recorder.STRIDE + Recorder.F_FLAGS] = float(Recorder.FLAG_CUT)
@@ -131,14 +131,14 @@ func _process(_delta: float) -> bool:
 	_ok(absf(float(st["time_s"]) - (30.0 - 21.0 / 30.0)) < 0.01, "飛行時間 = 30 秒 − 墜落中の 21 区間(%.2f)" % float(st["time_s"]))
 	_ok(absf(float(st["max_speed_kt"]) - 150.0 * Debrief.MS_TO_KT) < 0.5, "最大速度(%.1f kt)" % float(st["max_speed_kt"]))
 	_ok(absf(float(st["max_alt_ft"]) - 300.0 * Debrief.M_TO_FT) < 1.0, "高度(%.1f ft)" % float(st["max_alt_ft"]))
-	_ok(absf(float(st["dist_floor_km"]) - (4.5 - 21.0 * 0.005)) < 0.001, "床から見た距離 = 4.5 km − 墜落中(%.3f)" % float(st["dist_floor_km"]))
-	_ok(float(st["dist_inertial_km"]) > float(st["dist_floor_km"]), "慣性系の距離は、床の回転のぶん長い(%.2f km)" % float(st["dist_inertial_km"]))
-	_ok(float(st["max_inertial_kt"]) > float(st["max_speed_kt"]), "慣性系の速さは、床の回転の速さが足される(%.0f kt)" % float(st["max_inertial_kt"]))
+	_ok(absf(float(st["dist_floor_km"]) - (4.5 - 21.0 * 0.005)) < 0.001, "地面から見た距離 = 4.5 km − 墜落中(%.3f)" % float(st["dist_floor_km"]))
+	_ok(float(st["dist_inertial_km"]) > float(st["dist_floor_km"]), "慣性系の距離は、地面の回転のぶん長い(%.2f km)" % float(st["dist_inertial_km"]))
+	_ok(float(st["max_inertial_kt"]) > float(st["max_speed_kt"]), "慣性系の速さは、地面の回転の速さが足される(%.0f kt)" % float(st["max_inertial_kt"]))
 	_ok(int(st["crashes"]) == 1, "墜落 1 回")
 	_ok(Debrief.stats_text(st).contains("DEBRIEF"), "まとめの文")
 	# 6. 場面
 	_test_scene()
-	print("デブリーフィングのチェック: %s" % ("OK" if _failed == 0 else "NG %d 件" % _failed))
+	print("帯のチェック: %s" % ("OK" if _failed == 0 else "NG %d 件" % _failed))
 	quit(0 if _failed == 0 else 1)
 	return true
 
@@ -173,7 +173,7 @@ func _test_scene() -> void:
 	var meshes: Array = sc._debrief_meshes
 	_ok(meshes.size() == 2 and meshes[0].visible and (meshes[0].mesh as ArrayMesh).get_surface_count() > 0 and (meshes[1].mesh as ArrayMesh).get_surface_count() > 0, "帯が 2 本描かれる")
 	_ok(sc._debrief_label != null and sc._debrief_label.visible and sc._debrief_label.text.contains("DEBRIEF"), "まとめのパネル")
-	# 慣性系の帯は、ノードの回転でいまのコロニーに重なる(先頭 = 床の帯の先頭 = 機体)
+	# 慣性系の帯は、ノードの回転でいまのコロニーに重なる(先頭 = 地面の帯の先頭 = 機体)
 	var t_now: float = sc._replay.frames[Recorder.F_T] + sc._replay_render_time()
 	_ok(meshes[1].transform.basis.is_equal_approx(Basis(root.get_node("ColonyPhysics").AXIS, -root.get_node("ColonyPhysics").OMEGA * t_now)), "慣性系の帯のノードが、いまの時刻の分だけ回る")
 	# 別の記録に替えると、まとめと帯を作り直す
@@ -189,7 +189,7 @@ func _test_scene() -> void:
 	var heads: Array = sc._debrief_heads
 	_ok(sc.debrief_mode == 1 and heads.size() == 2 and heads[0].visible and heads[1].visible, "最初の 8 は「両方」(本体と先頭)")
 	sc._unhandled_input(ev)
-	_ok(sc.debrief_mode == 2 and meshes[0].visible and heads[0].visible and not meshes[1].visible and not heads[1].visible and sc._debrief_label.visible, "次は「床から見た帯だけ」")
+	_ok(sc.debrief_mode == 2 and meshes[0].visible and heads[0].visible and not meshes[1].visible and not heads[1].visible and sc._debrief_label.visible, "次は「地面から見た帯だけ」")
 	sc._unhandled_input(ev)
 	_ok(sc.debrief_mode == 3 and not meshes[0].visible and not heads[0].visible and meshes[1].visible and heads[1].visible, "次は「慣性系の帯だけ」")
 	sc._unhandled_input(ev)

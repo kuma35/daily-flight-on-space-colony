@@ -39,9 +39,6 @@ const BINDINGS := {
 	&"msl_select": [KEY_F],
 	# 標的を近い順に 1 つずつ送って選ぶ(F-16 のターゲット選択。TD ボックスが移る)
 	&"target_next": [KEY_R],
-	# 開発用: 被弾のダメージ表示を試す(F9 = 敵機のガン 1 発ぶん(設定 enemy_gun_damage。既定 3 %)、F10 = 敵機のミサイル 1 発ぶん(enemy_missile_damage。既定 30 %))。敵機が入るまでの代わり
-	&"debug_hit_gun": [KEY_F9],
-	&"debug_hit_missile": [KEY_F10],
 	# エアブレーキ: 押している間だけ ON(開度は固定)(ジョイスティックのボタンは既定 JOY_BUTTON_AIRBRAKE、メニューで変更)
 	&"airbrake": [KEY_H],
 	# 脚の上げ下げ = G、フラップの手動の切り替え(実機の ALT FLAPS)= L(F-16 の場面。G は屋外のビークルの走行⇔飛行、L は他の場面では未使用。場面が別。空港 段階 2。SPECS/airport.md)
@@ -98,21 +95,16 @@ const BINDINGS := {
 	&"screenshot": [KEY_F12],
 	# リプレイ(SPECS/replay.md): 飛行は自動で記録・保存される(scripts/replay_recorder.gd・replay_file.gd)。F5 は空き(保存キーは不要になった。2026-12-06 user 指示)
 	# リプレイの再生(R2。F-16 の場面): F6 = いまの記録(メモリ)を再生 / 再生をやめて操縦へ戻る、F7 = リプレイの選択画面(記録・カメラ・トラックを選んで再生。コメント・キーの一覧)。
-	# 再生中だけ: Space = 再生 / 停止、← → = 5 秒 戻る / 進む、↑ ↓ = 速く / 遅く(負の速さ = 巻き戻し)、Home / End = 先頭 / 末尾。矢印・Space は操縦桿・ゲームの GUN と同じキー(再生中は操縦しないので、場面のモードが別)
+	# 再生中だけ: Space = 再生 / 停止、← → = 5 秒 戻る / 進む、Home / End = 先頭 / 末尾。矢印・Space は操縦桿・ゲームの GUN と同じキー(再生中は操縦しないので、場面のモードが別)
 	&"replay_toggle": [KEY_F6],
 	&"replay_load": [KEY_F7],
 	&"replay_play": [KEY_SPACE],
 	&"replay_back": [KEY_LEFT],
 	&"replay_fwd": [KEY_RIGHT],
-	&"replay_faster": [KEY_UP],
-	&"replay_slower": [KEY_DOWN],
 	&"replay_home": [KEY_HOME],
 	&"replay_end": [KEY_END],
 	# リプレイのカメラワーク(R3): O = 自動でカメラ・トラックを作る、F11 = 編集停止中(カメラ操作を記録しない)⇔ 編集中(既定。操作はトラックに記録される)、
 	# Delete = いまより後のキーを消す。ホイール = ズーム(カメラごと)、マウス・E X S D = 見回し(トラックが空か、編集停止中のとき)
-	# PageUp/PageDown = 演出の速さ(スロー・早送り。編集中だけ。トラックのキーになり、書き出しにも効く)。↑↓ は編集用の速さ(保存しない)
-	&"replay_fx_slower": [KEY_PAGEDOWN],
-	&"replay_fx_faster": [KEY_PAGEUP],
 	# 1〜7 = カメラを直接選ぶ(Cockpit・Chase・Broad・Lead・Oval・Orbit・Fly-by。再生中だけ。Alt + 数字は機体選択なので、Alt つきは無視する)
 	&"replay_cam_1": [KEY_1],
 	&"replay_cam_2": [KEY_2],
@@ -122,21 +114,29 @@ const BINDINGS := {
 	&"replay_cam_6": [KEY_6],
 	&"replay_cam_7": [KEY_7],
 	&"replay_look": [KEY_SEMICOLON],       # 見回し ON / OFF(再生中。マウス・E X S D。Free は機体のまわりを回る。トラックに記録する。2026-12-10 user 指示)
+	# 地面に固定したカメラ(2026-12-10 user 指示): F8 = 固定点を巡回(Shift = いまの位置を登録、Ctrl = 管制塔を登録)、F5 = 飛行カメラ(位置を決めるために、どこへでも飛ぶ。再生は止まる)
+	&"replay_cam_fixed": [KEY_F8],
+	&"replay_fly": [KEY_F5],
+	&"replay_fly_fwd": [KEY_W],
+	&"replay_fly_back": [KEY_S],
+	&"replay_fly_left": [KEY_A],
+	&"replay_fly_right": [KEY_D],
+	&"replay_fly_up": [KEY_E],
+	&"replay_fly_down": [KEY_Q],
+	&"replay_fly_fast": [KEY_SHIFT],
 	&"replay_cam_pause": [KEY_F11],
-	&"replay_cam_auto": [KEY_O],
+	&"replay_cam_auto": [KEY_R],               # R = Round(自動でカメラを作る。2026-12-10 user 指示。旧 O)
 	&"replay_cam_clear": [KEY_DELETE],
-	# 書き出し(R6)の区間: 9 = イン点、0 = アウト点をいまの時刻に置く(トラックに保存)、Backspace = 区間を消す。F7 の「書き出し」で、この区間を動画にする(Alt + 数字は機体選択なので、Alt つきは無視する)
-	&"replay_mark_in": [KEY_9],
-	&"replay_mark_out": [KEY_0],
+	# 書き出し(R6)の区間: I = イン点、O = アウト点(旧 9・0。2026-12-10 user 指示)をいまの時刻に置く(トラックに保存)、Backspace = 区間を消す。F7 の「書き出し」で、この区間を動画にする(Alt + 数字は機体選択なので、Alt つきは無視する)
+	&"replay_mark_in": [KEY_I],
+	&"replay_mark_out": [KEY_O],
 	&"replay_mark_clear": [KEY_BACKSPACE],
-	&"replay_debrief": [KEY_8],              # リプレイのデブリーフィング(床から見た経路と慣性系の経路の帯。2026-12-09 user 指示)
+	&"replay_debrief": [KEY_8],              # リプレイの帯(地面から見た経路と慣性系の経路。旧称デブリーフィング。2026-12-09 user 指示。2026-12-10 に名称を「帯」に変更)
 	# F-16 の追尾視点のズーム(寄る / 引く)。マウスのホイール(MOUSE_BINDINGS)だけ。キーは無い
 	&"zoom_in": [],
 	&"zoom_out": [],
-	# 時間(, . はペダルに使うので、- ^ に移した。2026-11-21。物理キーで、^ は US 配列の = の位置(JIS 配列の ^ キー)。Shift を押さずに使える)
+	# 時間: P = その場に静止、T = 次の時間帯。(時間の速さ - ^ は 2026-12-10 に削除。user 指示。SPECS/removed-features.md)
 	&"time_pause": [KEY_P],
-	&"time_slower": [KEY_MINUS],
-	&"time_faster": [KEY_EQUAL],
 	&"time_next_phase": [KEY_T],
 }
 

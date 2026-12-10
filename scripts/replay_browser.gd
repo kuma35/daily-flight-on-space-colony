@@ -4,7 +4,7 @@ extends CanvasLayer
 ## JP: リプレイの選択画面(F7。SPECS/replay.md R7 の最小版。2026-12-07 user 指示)。
 ##   左: リプレイの一覧(新しい順)と、そのコメント(1 行)。
 ##   中: 選んだリプレイのカメラ・トラックの一覧(新しい順)と、そのコメント(1 行)。
-##   下: 選んだトラックのキーの一覧(時刻・カメラ・距離・ブレンド・演出の速さ)。
+##   下: 選んだトラックのキーの一覧(時刻・カメラ・距離・ブレンド)。
 ## 「再生」で、選んだ記録を、選んだトラックのコピーで始める(`play_requested`)。
 ## コメントは、Enter か、欄を離れたときに保存する(リプレイは `.dfrp.txt`、トラックは `.cam` の中)。
 ## 開いている間の時間の停止・マウスの表示は、呼び出し側(f16_scene.gd)が行う。
@@ -113,7 +113,7 @@ func _ready() -> void:
 	buttons.add_child(_del_btn)
 	_export_btn = Button.new()
 	_export_btn.text = "書き出し(動画)"
-	_export_btn.tooltip_text = "選んだトラックの区間(9 / 0 キーで指定。無ければ全体)を、別のゲームの窓で描いて、mp4 にする(ffmpeg が無ければ avi)"
+	_export_btn.tooltip_text = "選んだトラックの区間(I / O キーで指定。無ければ全体)を、別のゲームの窓で描いて、mp4 にする(ffmpeg が無ければ avi)"
 	_export_btn.pressed.connect(_on_export)
 	buttons.add_child(_export_btn)
 	var close_btn := Button.new()
@@ -320,7 +320,7 @@ func _fill_keys() -> void:
 		_key_list.add_item("(読めない)")
 		return
 	for k in t.keys:
-		_key_list.add_item("%6.1f s   %-8s  距離 x%.2f   ブレンド %.1f s   演出 x%.2f" % [float(k["t"]), ReplayCamera.name_of(int(k["kind"])), float(k["dist"]), float(k["blend"]), float(k.get("speed", 1.0))])
+		_key_list.add_item("%6.1f s   %-8s  距離 x%.2f   ブレンド %.1f s" % [float(k["t"]), ReplayCamera.name_of(int(k["kind"])), float(k["dist"]), float(k["blend"])])
 	if t.keys.is_empty():
 		_key_list.add_item("(キーは無い)")
 

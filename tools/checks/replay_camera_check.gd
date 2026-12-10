@@ -40,15 +40,15 @@ func _main() -> void:
 	_test_flyby_cut()
 	_test_zoom_blend()
 	_test_track()
-	_test_fx_speed()
 	_test_json()
 	_test_looks()
+	_test_spots()
 	_test_generate()
 	print("カメラワークのチェック: %s" % ("OK" if _failed == 0 else "NG %d 件" % _failed))
 	quit(0 if _failed == 0 else 1)
 
 
-## 直線飛行する記録(x 方向 100 m/s。コロニーの床の上 50 m)。events: 関数 (t, フレーム) → フレームのフラグ・角速度を書き換える
+## 直線飛行する記録(x 方向 100 m/s。コロニーの地面の上 50 m)。events: 関数 (t, フレーム) → フレームのフラグ・角速度を書き換える
 func _straight_player(duration: float, events := Callable()) -> Player:
 	var f := PackedFloat64Array()
 	var n := int(duration * 30.0) + 1
@@ -101,7 +101,7 @@ func _test_rigs() -> void:
 		_ok(((pos - cx.origin).normalized()).dot(-cx.basis.z) > 0.95, "Chase L / R は機体の方を向く")
 	_ok(Cam.key_of(Cam.CHASE_L) == 2 and Cam.key_of(Cam.CHASE_R) == 2 and Cam.key_of(Cam.FLYBY) == 7 and Cam.key_of(Cam.COCKPIT) == 1, "数字キーの番号(Chase L / R は 2)")
 	_ok(Cam.next_chase(Cam.CHASE) == Cam.CHASE_L and Cam.next_chase(Cam.CHASE_L) == Cam.CHASE_R and Cam.next_chase(Cam.CHASE_R) == Cam.FREE and Cam.next_chase(Cam.FREE) == Cam.CHASE and Cam.next_chase(Cam.BROAD) == Cam.CHASE, "2 のキーの巡回: Chase → L → R → Free → Chase。ほかからは Chase")
-	_ok(Cam.COUNT == 10 and Cam.KEY_COUNT == 7 and Cam.NAMES.size() == Cam.COUNT, "種類の数")
+	_ok(Cam.COUNT == 11 and Cam.KEY_COUNT == 7 and Cam.NAMES.size() == Cam.COUNT, "種類の数")
 	for kind in [Cam.BROAD, Cam.LEAD, Cam.OVAL, Cam.ORBIT]:
 		var x := Cam.compute(kind, pos, b, 3.0, 1.0)
 		var to_ac := (pos - x.origin).normalized()
@@ -215,31 +215,6 @@ func _test_track() -> void:
 	_ok(z.keys.size() == 2 and float(z.keys[1]["blend"]) < 1.0, "離れていれば新しいキー(短いブレンド)")
 
 
-## 演出の速さ(スロー・早送り)。キーの speed。編集用の速さとは別(トラックにだけ入る)
-func _test_fx_speed() -> void:
-	var t := Track.new()
-	_ok(float(t.evaluate(1.0)["speed"]) == 1.0, "空のトラックは 1 倍")
-	t.set_key(0.0, Cam.CHASE, 1.0, 0.0)
-	t.set_speed(5.0, Cam.CHASE, 1.0, 0.5)
-	_ok(t.keys.size() == 2 and float(t.keys[1]["speed"]) == 0.5 and float(t.keys[1]["blend"]) > 0.0, "離れた時刻には、速さだけ違う新しいキー")
-	_ok(float(t.evaluate(4.0)["speed"]) == 1.0 and float(t.evaluate(8.0)["speed"]) == 0.5, "速さは、キーの時刻から変わる")
-	var mid := float(t.evaluate(5.2)["speed"])
-	_ok(mid < 1.0 and mid > 0.5, "速さは、ブレンドの間に移る(%.2f)" % mid)
-	t.set_speed(5.1, Cam.CHASE, 1.0, 2.0)
-	_ok(t.keys.size() == 2 and float(t.keys[1]["speed"]) == 2.0, "近いキーは、速さだけ変わる")
-	t.set_speed(9.0, Cam.CHASE, 1.0, 100.0)
-	_ok(float(t.keys[2]["speed"]) == Track.FX_MAX, "範囲(FX_MAX)に収める")
-	var u := Track.new()
-	_ok(u.from_json(t.to_json()) == 3 and u.keys == t.keys, "速さも JSON の往復で残る")
-	var old := Track.new()
-	old.from_json("{\"format\": 1, \"keys\": [{\"t\": 0, \"kind\": 1}]}")
-	_ok(float(old.keys[0]["speed"]) == 1.0, "speed の無い古いキーは 1 倍")
-	var z := Track.new()
-	z.set_key(0.0, Cam.BROAD, 1.0, 0.0, 0.5)
-	z.set_zoom(6.0, Cam.BROAD, 1.5)
-	_ok(float(z.keys[1]["speed"]) == 0.5, "ズームで足したキーは、その時の速さを引き継ぐ")
-
-
 func _test_json() -> void:
 	var t := Track.new()
 	t.set_key(1.0, Cam.BROAD, 1.5, 1.0)
@@ -280,7 +255,7 @@ func _test_json() -> void:
 	var at := Track.new()
 	at.keys = Track.generate(_straight_player(30.0))
 	_ok(at.keys.size() >= 2 and at.auto_count() == at.keys.size(), "generate のキーは全部 O 由来(%d 個)" % at.keys.size())
-	_ok(at.auto_ordinal(0) == 1 and at.auto_ordinal(1) == 2 and at.auto_ordinal(99) == 0, "O 由来の通し番号は 1 始まり")
+	_ok(at.auto_ordinal(0) == 1 and at.auto_ordinal(1) == 2 and at.auto_ordinal(99) == 0, "R 由来の通し番号は 1 始まり")
 	var at2 := Track.new()
 	_ok(at2.from_json(at.to_json()) == at.keys.size() and at2.auto_count() == at.keys.size(), "auto は JSON の往復で残る")
 	_ok(bool(at2.evaluate(0.1)["auto"]) and int(at2.evaluate(0.1)["index"]) == 0, "evaluate が、いまのキーの由来と番号を返す")
@@ -294,15 +269,14 @@ func _test_json() -> void:
 	var mid_t := float(az.keys[0]["t"]) + 1.0
 	var mid_kind := int(az.evaluate(mid_t)["kind"])
 	az.set_zoom(mid_t, mid_kind, 2.0)
-	az.set_speed(mid_t + 0.5, mid_kind, 2.0, 0.5)
-	_ok(az.auto_count() == az.keys.size() and az.keys.size() > 2, "O のカットの途中のズーム・演出の速さは、O 由来のまま(キー %d 個)" % az.keys.size())
+	_ok(az.auto_count() == az.keys.size() and az.keys.size() > 2, "R のカットの途中のズームは、R 由来のまま(キー %d 個)" % az.keys.size())
 	at3.set_zoom(0.0, 1, 2.0)
 	_ok(at3.auto_count() == 0 and not Track.new().evaluate(1.0)["auto"] and int(Track.new().evaluate(1.0)["index"]) == -1, "空のトラックの評価は手動・番号 -1")
 	var tl_script := preload("res://scripts/replay_timeline.gd")
 	var fw := func(text: String) -> float: return float(text.length()) * 7.0
-	_ok(tl_script.pick_label(1, true, 200.0, fw) == "O Chase" and tl_script.pick_label(3, false, 200.0, fw) == "4 Lead", "ラベル: 広い帯は、由来 + 番号 + 名前")
-	_ok(tl_script.pick_label(1, true, 55.0, fw) == "O 2" and tl_script.pick_label(3, false, 40.0, fw) == "4", "ラベル: 狭くなると、番号だけ(O は「O 番号」)に省略(番号は 1 始まり)")
-	_ok(tl_script.pick_label(1, true, 20.0, fw) == "O" and tl_script.pick_label(1, true, 10.0, fw) == "", "ラベル: さらに狭いと「O」だけ、入らなければ無し")
+	_ok(tl_script.pick_label(1, true, 200.0, fw) == "R Chase" and tl_script.pick_label(3, false, 200.0, fw) == "4 Lead", "ラベル: 広い帯は、由来 + 番号 + 名前")
+	_ok(tl_script.pick_label(1, true, 55.0, fw) == "R 2" and tl_script.pick_label(3, false, 40.0, fw) == "4", "ラベル: 狭くなると、番号だけ(R は「R 番号」)に省略(番号は 1 始まり)")
+	_ok(tl_script.pick_label(1, true, 20.0, fw) == "R" and tl_script.pick_label(1, true, 10.0, fw) == "", "ラベル: さらに狭いと「R」だけ、入らなければ無し")
 	_ok(Cam.cuts_instead_of_blending(Cam.COCKPIT, Cam.CHASE) and Cam.cuts_instead_of_blending(Cam.BROAD, Cam.COCKPIT) and not Cam.cuts_instead_of_blending(Cam.CHASE, Cam.BROAD), "一人称との切り替えはカット(機体の内部を通らない)。それ以外は、なめらかに混ぜる")
 	# 時刻のずらし(2026-12-09): 往復・互換・clear・範囲
 	var ck := Track.new()
@@ -388,6 +362,52 @@ func _test_looks() -> void:
 	_ok((-f90.basis.z).dot((pos - f90.origin).normalized()) > 0.9, "回っても、機体の方を向く")
 	_ok(Cam.is_chase_like(Cam.FREE) and Cam.in_chase_group(Cam.FREE), "Free は距離を Chase と共有し、2 のキーの巡回に入る")
 	_ok(Cam.key_text(Cam.FREE) == "2" and Cam.chip_of(Cam.FREE) == 1 and Cam.chip_of(Cam.CHASE_R) == 1 and Cam.chip_of(Cam.FLYBY) == 6, "凡例のチップの番号")
+
+
+func _test_spots() -> void:
+	var d = Track.new()
+	var s0: int = d.add_spot(Vector3(100.0, -2500.0, 5.0))
+	var s1: int = d.add_spot(Vector3(2000.0, 0.0, -2900.0))
+	_ok(s0 == 0 and s1 == 1 and d.add_spot(Vector3(100.3, -2500.0, 5.0)) == 0 and d.spots.size() == 2, "固定点を足す(1 m 以内は同じ点)")
+	d.set_key(0.0, Cam.CHASE, 1.0, 0.0)
+	d.set_key(10.0, Cam.FIXED, 1.0, 0.0, 1.0, 1)
+	d.set_key(20.0, Cam.FIXED, 1.0, 0.0, 1.0, 0)
+	d.set_key(30.0, Cam.BROAD, 1.0, 0.0)
+	_ok(int(d.evaluate(12.0)["spot"]) == 1 and int(d.evaluate(25.0)["spot"]) == 0 and not d.keys[0].has("spot") and not d.keys[3].has("spot"), "固定カメラのキーだけ、置き場所の番号を持つ")
+	d.set_zoom(10.1, Cam.FIXED, 0.5)
+	_ok(is_equal_approx(float(d.evaluate(10.5)["dist"]), 0.5) and int(d.evaluate(10.5)["spot"]) == 1, "ズームしても、置き場所を保つ")
+	d.set_zoom(15.0, Cam.FIXED, 0.7)
+	_ok(int(d.evaluate(15.5)["spot"]) == 1, "ズームのために足したキーも、置き場所を引き継ぐ")
+	d.set_key(22.0, Cam.FIXED, 1.0, 1.0, 1.0, 1)
+	var ev: Dictionary = d.evaluate(22.5)
+	_ok(int(ev["from_spot"]) == 0 and int(ev["spot"]) == 1, "切り替えの最中は、前の置き場所も返す")
+	var e = Track.new()
+	_ok(e.from_json(d.to_json()) == d.keys.size() and e.spots.size() == 2 and e.spot_pos(1).is_equal_approx(Vector3(2000.0, 0.0, -2900.0)) and int(e.evaluate(12.0)["spot"]) == 1, "JSON の往復(spots と、キーの spot)")
+	var bad = Track.new()
+	_ok(bad.from_json('{"format":1,"keys":[{"t":0,"kind":10,"spot":3},{"t":5,"kind":1}],"spots":[[1,2,3]]}') == 1, "置き場所が無い固定カメラのキーは捨てる")
+	_ok(bad.from_json('{"format":1,"keys":[{"t":0,"kind":10,"spot":1}],"spots":[[1,2,"x"],[4,5,6]]}') == 1 and bad.spot_pos(0) == Vector3.ZERO and bad.spot_pos(1) == Vector3(4, 5, 6), "壊れた固定点は原点にし、番号を保つ")
+	var old = Track.new()
+	_ok(old.from_json('{"format":1,"keys":[{"t":0,"kind":1}]}') == 1 and old.spots.is_empty(), "spots の無い古いファイルも読める")
+	d.clear()
+	_ok(d.spots.is_empty(), "clear は固定点も消す")
+	# compute
+	var pos := Vector3(500.0, 2950.0, 0.0)
+	var fp := Vector3(0.0, 0.0, -2990.0)
+	var fx := Cam.compute(Cam.FIXED, pos, _basis_x(), 0.0, 1.0, null, 5.0, 26.0, 0.0, 0.0, fp)
+	_ok(fx.origin.is_equal_approx(fp) and (-fx.basis.z).dot((pos - fp).normalized()) > 0.999, "Fixed: 固定点から、機体を見る")
+	_ok(Cam.cuts_instead_of_blending(Cam.CHASE, Cam.FIXED) and Cam.cuts_instead_of_blending(Cam.BROAD, Cam.FIXED) and not Cam.cuts_instead_of_blending(Cam.CHASE, Cam.BROAD), "固定点との切り替えはカット")
+	_ok(Cam.zooms_by_fov(Cam.FIXED) and not Cam.is_chase_like(Cam.FIXED), "Fixed は画角でズーム")
+	_ok(Cam.chip_of(Cam.FIXED) == 7 and Cam.key_text(Cam.FIXED) == "F8", "凡例のチップと、キーの表示")
+	# ワイヤーフレーム
+	var W = preload("res://scripts/colony_wireframe.gd")
+	var ln: Dictionary = W.lines(3000.0, 30000.0)
+	var nv: int = ln["verts"].size()
+	_ok(nv == (21 * W.SEGMENTS + 24) * 2 and ln["colors"].size() == nv, "ワイヤーフレームの線の数(リング 21 本 + 縦線 24 本)")
+	var on_cyl := true
+	for v in ln["verts"]:
+		if absf(Vector2(v.y, v.z).length() - 3000.0) > 0.01 or absf(v.x) > 15000.001:
+			on_cyl = false
+	_ok(on_cyl, "線は、円筒の面の上にある")
 
 
 func _test_generate() -> void:

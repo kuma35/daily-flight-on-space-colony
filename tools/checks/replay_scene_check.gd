@@ -125,6 +125,16 @@ func _list() -> PackedStringArray:
 	return DirAccess.get_files_at(d)
 
 
+func _key_f8(shift := false, ctrl := false) -> void:
+	var ev := InputEventKey.new()
+	ev.keycode = KEY_F8
+	ev.physical_keycode = KEY_F8
+	ev.pressed = true
+	ev.shift_pressed = shift
+	ev.ctrl_pressed = ctrl
+	_scene._unhandled_input(ev)
+
+
 func _key(action: StringName) -> void:
 	var ev := InputEventAction.new()
 	ev.action = action
@@ -189,8 +199,6 @@ func _test_playback() -> void:
 	_key(&"replay_play")
 	_key(&"replay_end")
 	_ok(sc._replay.time == sc._replay.duration, "End で末尾")
-	_key(&"replay_faster")
-	_ok(sc._replay.speed_index == ReplayPlayerRef.DEFAULT_SPEED_INDEX + 1, "↑ で速くなる")
 	# 再生中の外観視点(三人称)では、HUD が消える。一人称へ戻す・再生を抜けると、元の表示へ戻る
 	_ok(sc.hud_layer.visible, "再生中の一人称では、HUD が出ている")
 	sc.toggle_third_person()
@@ -242,7 +250,7 @@ func _test_playback() -> void:
 	_ok(not sc.replay_mode, "再スタートで再生を抜ける")
 
 
-## カメラワーク(R3): 編集停止中(F11)の手動のカメラ・種類ごとのズーム・見回し / 編集中は操作がトラックに記録される(最初の編集で新しい .cam ができる。いじらなければ作らない)・自動生成・開き直し(最新のトラックのコピー)・Delete(後ろだけ消す)・演出の速さ・抜けると視点が戻る
+## カメラワーク(R3): 編集停止中(F11)の手動のカメラ・種類ごとのズーム・見回し / 編集中は操作がトラックに記録される(最初の編集で新しい .cam ができる。いじらなければ作らない)・自動生成・開き直し(最新のトラックのコピー)・Delete(後ろだけ消す)・抜けると視点が戻る
 func _test_camera() -> void:
 	var sc = _scene
 	var Cam = load("res://scripts/replay_camera.gd")
@@ -311,22 +319,21 @@ func _test_camera() -> void:
 	sc.look_yaw = 0.0
 	_key(&"replay_cam_auto")
 	_key(&"replay_cam_clear")
-	_key(&"replay_fx_slower")
-	_ok(sc._cam_track.is_empty() and RFile.track_files(AUTO_C).is_empty(), "編集停止中は、O・Delete・演出の速さも断られる")
+	_ok(sc._cam_track.is_empty() and RFile.track_files(AUTO_C).is_empty(), "編集停止中は、O・Delete も断られる")
 	_key(&"replay_cam_pause")
 	_ok(not sc._cam_edit_paused, "もう一度 F11 で編集を再開")
 	sc._update_replay_ui()
 	_ok(not sc._rec_badge.visible, "再開すると、表示が消える")
 	# --- 編集中: 操作がトラックになる ---
 	_key(&"replay_cam_auto")
-	_ok(not sc._cam_track.is_empty(), "O で自動のトラック(%d キー)" % sc._cam_track.keys.size())
+	_ok(not sc._cam_track.is_empty(), "R で自動のトラック(%d キー)" % sc._cam_track.keys.size())
 	var made: Array = RFile.track_files(AUTO_C)
 	_ok(made.size() == 1 and sc._cam_track_path == made[0] and str(made[0]).begins_with(AUTO_C + ".") and str(made[0]).ends_with(".cam"), "最初の編集で、新しいトラックのファイル(<名前>.dfrp.<日時>.cam)ができる")
 	sc._physics_process(DT)
 	sc._process(0.016)
 	var ev: Dictionary = sc._cam_track.evaluate(sc._replay_render_time())
 	_ok(sc._cam_eff_kind == int(ev["kind"]), "トラックに従って、種類が決まる(%s)" % Cam.name_of(sc._cam_eff_kind))
-	_ok(sc._cam_track.auto_count() == sc._cam_track.keys.size() and sc._cam_origin_text().begins_with("O·"), "O のキーは由来が O(CAM 行 = %s)。時間軸も、状態を受けて落ちない" % sc._cam_origin_text())
+	_ok(sc._cam_track.auto_count() == sc._cam_track.keys.size() and sc._cam_origin_text().begins_with("R·"), "R のキーは由来が R(CAM 行 = %s)。時間軸も、状態を受けて落ちない" % sc._cam_origin_text())
 	_ok(sc._replay_bar != null and sc._replay_bar.get_script() != null, "操作バーの時間軸(replay_timeline.gd)がある")
 	var panel_ctl := sc._replay_bar.get_parent().get_parent() as Control
 	sc._process(0.016)
@@ -408,6 +415,30 @@ func _test_camera() -> void:
 	_ok(sc._cam_eff_kind == Cam.FREE and sc._cam_origin_text().begins_with("手動 2·Free"), "CAM 行は「手動 2·Free」(%s)" % sc._cam_origin_text())
 	sc._cam_select(Cam.CHASE)
 	_ok(not sc._look_on, "Free から替えると、見回しが OFF")
+	# 固定カメラ(F8)・飛行カメラ(F5)
+	var n_spots: int = sc._cam_track.spots.size()
+	_key_f8()
+	_ok(sc._cam_shown_kind() == Cam.FIXED and sc._cam_track.spots.size() == n_spots + 1, "F8: 固定点が無ければ、登録して選ぶ(この検査の地形には空港が無いので、いまの位置)")
+	var spot_a: int = sc._cam_shown_spot()
+	sc._process(0.016)
+	sc._physics_process(DT)
+	_ok(sc.camera.global_position.distance_to(sc._cam_track.spot_pos(spot_a)) < 0.5, "固定カメラの位置は、登録した固定点")
+	_ok(sc._cam_origin_text().begins_with("手動 F8·Fixed"), "CAM 行は「手動 F8·Fixed」(%s)" % sc._cam_origin_text())
+	sc._fly_toggle()
+	_ok(sc._fly_on and not sc._replay.playing, "F5: 飛行カメラ ON。再生は止まる")
+	sc._fly_pos += Vector3(0.0, 0.0, 40.0)
+	sc._process(0.016)
+	_key_f8(true)
+	_ok(not sc._fly_on and sc._cam_track.spots.size() == n_spots + 2 and sc._cam_shown_spot() == n_spots + 1, "Shift+F8: 飛行カメラの位置を、新しい固定点に登録して選ぶ(飛行カメラは OFF)")
+	_key_f8()
+	_ok(sc._cam_shown_spot() == n_spots, "F8: 次の固定点へ(巡回)")
+	sc._replay.seek(5.0)
+	_key(&"replay_cam_2")
+	sc._replay_physics(0.0)
+	sc._process(0.016)
+	_ok(not sc._tower_hidden, "固定カメラを離れると、管制塔は隠さない")
+	var reloaded = preload("res://scripts/replay_camera_track.gd").new()
+	_ok(reloaded.from_json(sc._cam_track.to_json()) == sc._cam_track.keys.size() and reloaded.spots.size() == sc._cam_track.spots.size(), "固定点つきのトラックが、JSON で往復する")
 	# 保存した最新のトラックのコピーで、開き直す。いじらなければ、新しいファイルは作らない
 	var saved_keys: int = sc._cam_track.keys.size()
 	_ok(sc.replay_open_file(sc._replay_path), "ファイルを開き直せる")
@@ -441,7 +472,7 @@ func _test_camera() -> void:
 	_key(&"replay_mark_in")
 	sc._replay.seek(1.8)
 	_key(&"replay_mark_out")
-	_ok(is_equal_approx(sc._cam_track.in_t, 1.0) and is_equal_approx(sc._cam_track.out_t, 1.8), "9 / 0 で、書き出しの区間がトラックに入る(%.1f–%.1f)" % [sc._cam_track.in_t, sc._cam_track.out_t])
+	_ok(is_equal_approx(sc._cam_track.in_t, 1.0) and is_equal_approx(sc._cam_track.out_t, 1.8), "I / O で、書き出しの区間がトラックに入る(%.1f–%.1f)" % [sc._cam_track.in_t, sc._cam_track.out_t])
 	var rinfo: Dictionary = RFile.track_info(sc._cam_track_path)
 	_ok(is_equal_approx(float(rinfo["in"]), 1.0) and is_equal_approx(float(rinfo["out"]), 1.8), "区間はトラックのファイルへ保存される")
 	_ok(RFile.track_files(AUTO_C).size() == 2, "区間の指定は、新しいファイルを足さない")
@@ -481,19 +512,6 @@ func _test_camera() -> void:
 	_ts.driven_phase_jump.emit()
 	_ok(sc._cam_track.clock_offset == off_paused, "編集停止中は、T のずらしを断る")
 	_key(&"replay_cam_pause")
-	# 演出の速さ: 編集中は、トラックのキーに記録され、時間の進みに効く(編集用の速さとは別)
-	var edit_sp: float = sc._replay.speed()
-	sc._replay.seek(1.0)
-	sc._replay_physics(0.0)
-	_key(&"replay_fx_slower")
-	_ok(absf(float(sc._cam_track.evaluate(1.6)["speed"]) - 0.5) < 1e-6 and sc._replay.speed() == edit_sp, "PageDown で演出が 0.5 倍(編集用の速さは変わらない)")
-	sc._replay.seek(1.6)
-	sc._replay_physics(0.0)
-	var t1: float = sc._replay.time
-	sc._replay.playing = true
-	sc._replay_physics(1.0)
-	_ok(absf(sc._replay.time - t1 - 0.5 * edit_sp) < 0.12, "時間は演出の速さで進む(%.2f)" % (sc._replay.time - t1))
-	sc._replay.playing = false
 	# コメント(トラック)
 	sc._cam_track.comment = "離陸から着陸まで"
 	sc._cam_touched()

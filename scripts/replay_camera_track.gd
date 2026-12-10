@@ -10,8 +10,8 @@ const Recorder = preload("res://scripts/replay_recorder.gd")
 
 const FORMAT := 1
 const DEFAULT_BLEND := 1.0
-## 演出の速さ(スロー・早送り。キーに持たせ、書き出しにも効く)。編集用の速さ(replay_player の speed。保存しない)とは別。
-const FX_SPEEDS := [0.25, 0.5, 1.0, 2.0, 4.0]
+## キーの `speed`(演出の速さ。スロー・早送り)は、2026-12-10 に機能ごと削除した(user 指示。使わなかったため)。
+## 古いトラックとの互換のため、項目は残す(読み書きする。再生・書き出しには効かない。常に 1)。復活: SPECS/removed-features.md
 const FX_MIN := 0.1
 const FX_MAX := 4.0
 const COALESCE_S := 0.25         # これより近いキーは、置き換える
@@ -25,6 +25,9 @@ var keys: Array = []             # [{t, kind, dist, blend}] を t の昇順
 ## 見回し(マウス・キーで首を振る / 機体のまわりを回る向き。2026-12-10 user 指示)。[[t(先頭からの秒), yaw(度。+ = 左), pitch(度。+ = 上)]] を t の昇順。
 ## キーとは別の系列。カメラの種類ごとに、その場の首振り(Cockpit・Chase・Broad…)か、機体のまわりを回る向き(Free)として使う。書き出しにも効く。
 var looks: Array = []
+## 固定カメラ(FIXED)の置き場所。[[x, y, z]](地面の座標。2026-12-10 user 指示)。キーの `spot` が、この番号。
+var spots: Array = []
+const SPOT_MAX := 64
 const LOOK_STEP := 0.1           # 記録する最短の間隔(秒)
 const LOOK_AHEAD := 0.5          # 記録するとき、先の何秒ぶんを上書きするか
 const LOOK_EASE_S := 0.4         # 見回しを終えるとき、正面へ戻す秒
@@ -44,6 +47,7 @@ func is_empty() -> bool:
 func clear() -> void:
 	keys.clear()
 	looks.clear()
+	spots.clear()
 	comment = ""
 	in_t = -1.0
 	out_t = -1.0
@@ -62,10 +66,13 @@ func export_range(duration: float) -> Vector2:
 	return Vector2(a, maxf(a, b))
 
 
-## t にキーを置く。近いキー(COALESCE_S 以内)は、置き換える(置き換えたキーは、O 由来の印(auto)が外れ、手動になる)。
-func set_key(t: float, kind: int, dist: float, blend := DEFAULT_BLEND, speed := 1.0) -> void:
+## t にキーを置く。近いキー(COALESCE_S 以内)は、置き換える(置き換えたキーは、R 由来の印(auto)が外れ、手動になる)。
+func set_key(t: float, kind: int, dist: float, blend := DEFAULT_BLEND, speed := 1.0, spot := 0) -> void:
 	keys = keys.filter(func(k): return absf(float(k["t"]) - t) >= COALESCE_S)
-	keys.append({"t": t, "kind": kind, "dist": dist, "blend": blend, "speed": speed})
+	var key := {"t": t, "kind": kind, "dist": dist, "blend": blend, "speed": speed}
+	if kind == Cam.FIXED:
+		key["spot"] = spot                                  # 固定カメラのキーだけ、置き場所の番号を持つ
+	keys.append(key)
 	keys.sort_custom(func(a, b): return float(a["t"]) < float(b["t"]))
 
 
@@ -76,28 +83,16 @@ func set_zoom(t: float, kind: int, dist: float) -> void:
 			k["dist"] = dist
 			return
 	var ev := evaluate(t)
-	set_key(t, kind, dist, 0.4, float(ev["speed"]))
+	set_key(t, kind, dist, 0.4, float(ev["speed"]), int(ev["spot"]))
 	_keep_auto(t, ev, kind)
 
 
-## ズーム・演出の速さの調整で足したキー(t)は、調整の前のカットが O 由来で同じ種類なら、O 由来のままにする(カメラを選び直したのではないので、手動にしない)。
+## ズームの調整で足したキー(t)は、調整の前のカットが R 由来で同じ種類なら、R 由来のままにする(カメラを選び直したのではないので、手動にしない)。
 func _keep_auto(t: float, before: Dictionary, kind: int) -> void:
 	if bool(before["auto"]) and int(before["kind"]) == kind:
 		for k in keys:
 			if absf(float(k["t"]) - t) < 0.0001:
 				k["auto"] = true
-
-
-## 演出の速さの変更。近くにキーがあればその speed だけ変える。無ければ、いまの種類・距離のまま、速さだけ違うキーを置く(速さは 0.4 秒かけて移る)。
-func set_speed(t: float, kind: int, dist: float, speed: float) -> void:
-	speed = clampf(speed, FX_MIN, FX_MAX)
-	for k in keys:
-		if absf(float(k["t"]) - t) < COALESCE_S:
-			k["speed"] = speed
-			return
-	var ev := evaluate(t)
-	set_key(t, kind, dist, 0.4, speed)
-	_keep_auto(t, ev, kind)
 
 
 ## t より後のキーを取り除いて返す(Delete。後ろのカット割りを消す)。見回しも、t より後を消す。
@@ -108,6 +103,24 @@ func take_after(t: float) -> Array:
 	if not looks.is_empty() and (float(looks[looks.size() - 1][1]) != 0.0 or float(looks[looks.size() - 1][2]) != 0.0):
 		looks.append([t + LOOK_EASE_S, 0.0, 0.0])      # 向いたまま、末尾まで保たない(正面へ戻す)
 	return after
+
+
+## 固定カメラの置き場所を足して、その番号を返す(同じ場所(1 m 以内)があれば、それ)。満杯なら -1。
+func add_spot(p: Vector3) -> int:
+	for i in spots.size():
+		if (Vector3(float(spots[i][0]), float(spots[i][1]), float(spots[i][2])) - p).length() < 1.0:
+			return i
+	if spots.size() >= SPOT_MAX:
+		return -1
+	spots.append([snappedf(p.x, 0.01), snappedf(p.y, 0.01), snappedf(p.z, 0.01)])
+	return spots.size() - 1
+
+
+## 固定点 i の位置(番号が無ければ、原点)。
+func spot_pos(i: int) -> Vector3:
+	if i < 0 or i >= spots.size():
+		return Vector3.ZERO
+	return Vector3(float(spots[i][0]), float(spots[i][1]), float(spots[i][2]))
 
 
 ## 見回しの向きを t に記録する。t の少し手前から先 LOOK_AHEAD 秒の、前の記録を消して置く(上書きして記録する)。
@@ -149,7 +162,7 @@ func look_at(t: float) -> Vector2:
 	return Vector2(rad_to_deg(lerp_angle(deg_to_rad(float(a[1])), deg_to_rad(float(b[1])), f)), lerpf(float(a[2]), float(b[2]), f))
 
 
-## O 由来(auto)のキーの数。
+## R 由来(auto)のキーの数。
 func auto_count() -> int:
 	var n := 0
 	for k in keys:
@@ -158,7 +171,7 @@ func auto_count() -> int:
 	return n
 
 
-## キー i が、O 由来のキーの何番目か(1 始まり)。O 由来でなければ 0。
+## キー i が、R 由来のキーの何番目か(1 始まり)。R 由来でなければ 0。
 func auto_ordinal(i: int) -> int:
 	if i < 0 or i >= keys.size() or not bool(keys[i].get("auto", false)):
 		return 0
@@ -170,21 +183,22 @@ func auto_ordinal(i: int) -> int:
 
 
 ## 時刻 t のカメラ: {kind, dist, from_kind, from_dist, mix, speed, index, auto}。mix < 1 の間は、from から kind へ移っている最中。
-## index = いまのキーの番号(キーが無ければ -1)、auto = そのキーが O 由来か(表示用)。
+## index = いまのキーの番号(キーが無ければ -1)、auto = そのキーが R 由来か(表示用)。
 func evaluate(t: float) -> Dictionary:
 	if keys.is_empty():
-		return {"kind": Cam.CHASE, "dist": 1.0, "from_kind": Cam.CHASE, "from_dist": 1.0, "mix": 1.0, "speed": 1.0, "index": -1, "auto": false}
+		return {"kind": Cam.CHASE, "dist": 1.0, "from_kind": Cam.CHASE, "from_dist": 1.0, "mix": 1.0, "speed": 1.0, "index": -1, "auto": false, "spot": 0, "from_spot": 0}
 	var i := 0
 	for n in keys.size():
 		if float(keys[n]["t"]) <= t:
 			i = n
 	var cur: Dictionary = keys[i]
-	var out := {"kind": int(cur["kind"]), "dist": float(cur["dist"]), "from_kind": int(cur["kind"]), "from_dist": float(cur["dist"]), "mix": 1.0, "speed": float(cur.get("speed", 1.0)), "index": i, "auto": bool(cur.get("auto", false))}
+	var out := {"kind": int(cur["kind"]), "dist": float(cur["dist"]), "from_kind": int(cur["kind"]), "from_dist": float(cur["dist"]), "mix": 1.0, "speed": float(cur.get("speed", 1.0)), "index": i, "auto": bool(cur.get("auto", false)), "spot": int(cur.get("spot", 0)), "from_spot": int(cur.get("spot", 0))}
 	var blend := float(cur["blend"])
 	if i > 0 and blend > 0.0 and t - float(cur["t"]) < blend:
 		var prev: Dictionary = keys[i - 1]
 		out["from_kind"] = int(prev["kind"])
 		out["from_dist"] = float(prev["dist"])
+		out["from_spot"] = int(prev.get("spot", 0))
 		out["mix"] = clampf((t - float(cur["t"])) / blend, 0.0, 1.0)
 		out["speed"] = lerpf(float(prev.get("speed", 1.0)), float(cur.get("speed", 1.0)), float(out["mix"]))
 	return out
@@ -273,6 +287,8 @@ func to_json() -> String:
 	var d := {"format": FORMAT, "keys": keys}
 	if comment != "":
 		d["comment"] = comment
+	if not spots.is_empty():
+		d["spots"] = spots
 	if not looks.is_empty():
 		d["looks"] = looks.map(func(l): return [snappedf(float(l[0]), 0.001), snappedf(float(l[1]), 0.1), snappedf(float(l[2]), 0.1)])
 	if in_t >= 0.0:
@@ -299,6 +315,7 @@ func from_json(text: String) -> int:
 	var co = data.get("clock_offset")
 	clock_offset = fposmod(float(co), 86400.0) if ((co is float or co is int) and not is_nan(float(co)) and not is_inf(float(co))) else 0.0
 	looks = _looks_from(data.get("looks"))
+	spots = _spots_from(data.get("spots"))
 	var ok: Array = []
 	for k in data["keys"]:
 		if not (k is Dictionary) or not (k.has("t") and k.has("kind")):
@@ -311,18 +328,43 @@ func from_json(text: String) -> int:
 		var ki := int(kind)
 		if is_nan(ti) or is_inf(ti) or ti < 0.0 or ki < 0 or ki >= Cam.COUNT:
 			continue
+		var sv = k.get("spot", 0)
+		var spot := int(sv) if (sv is float or sv is int) else 0
+		if ki == Cam.FIXED and (spot < 0 or spot >= spots.size()):
+			continue                                                # 置き場所が無い固定カメラのキーは捨てる
 		var d = k.get("dist", 1.0)
 		var b = k.get("blend", DEFAULT_BLEND)
 		var sp = k.get("speed", 1.0)
 		ok.append({"t": ti, "kind": ki, "dist": clampf(float(d) if (d is float or d is int) else 1.0, 0.2, 6.0),
 			"blend": clampf(float(b) if (b is float or b is int) else DEFAULT_BLEND, 0.0, 10.0),
 			"speed": clampf(float(sp) if (sp is float or sp is int) else 1.0, FX_MIN, FX_MAX)})
+		if ki == Cam.FIXED:
+			ok[ok.size() - 1]["spot"] = spot
 		var au = k.get("auto")
 		if au is bool and au:
-			ok[ok.size() - 1]["auto"] = true                       # O 由来の印(無ければ手動)
+			ok[ok.size() - 1]["auto"] = true                       # R 由来の印(無ければ手動)
 	ok.sort_custom(func(a, b): return float(a["t"]) < float(b["t"]))
 	keys = ok
 	return ok.size()
+
+
+## JSON の固定点(`[[x, y, z], …]`)を読む。形が壊れた項目は、番号がずれないよう原点に置き換える(壊れるのは、ファイルを手で触ったときだけ)。
+static func _spots_from(v) -> Array:
+	var out: Array = []
+	if not (v is Array):
+		return out
+	for s in v:
+		if not (s is Array) or s.size() < 3:
+			out.append([0.0, 0.0, 0.0])                                 # 番号を保つため、壊れた項目は原点に置き換える
+			continue
+		var ok := true
+		for x in s.slice(0, 3):
+			if not ((x is float or x is int) and not is_nan(float(x)) and not is_inf(float(x))):
+				ok = false
+		out.append([float(s[0]), float(s[1]), float(s[2])] if ok else [0.0, 0.0, 0.0])
+		if out.size() >= SPOT_MAX:
+			break
+	return out
 
 
 ## JSON の見回し(`[[t, yaw, pitch], …]`)を読む。形が壊れた項目は捨てる。

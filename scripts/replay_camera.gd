@@ -30,10 +30,13 @@ const CHASE_L := 7
 const CHASE_R := 8
 ## 機体中心の自由カメラ(2026-12-10 user 指示)。機体のまわりを、マウスの見回し(トラックの見回し = yaw・pitch)で回る。数字キーは持たず、2 の巡回の最後(選ぶと見回しが ON になる)。
 const FREE := 9
-const COUNT := 10
+## 地面に固定した視点(2026-12-10 user 指示)。位置 = トラックの `spots` の 1 つ(キーの `spot`)。機体を見る。F8(数字キーは持たない)。
+const FIXED := 10
+## (円筒の外の遠景 = 種類 11 は、2026-12-10 に user 指示で削除。コロニーの外を作るときに、あらためて足す。番号 11 は空けておく)
+const COUNT := 11
 ## 数字キーで直接選べる種類の数(1〜7)。CHASE_L・CHASE_R は 2 のキーの繰り返しで選ぶ。
 const KEY_COUNT := 7
-const NAMES := ["Cockpit", "Chase", "Broad", "Lead", "Oval", "Orbit", "Fly-by", "Chase L", "Chase R", "Free"]
+const NAMES := ["Cockpit", "Chase", "Broad", "Lead", "Oval", "Orbit", "Fly-by", "Chase L", "Chase R", "Free", "Fixed"]
 ## 2 のキーで巡回する種類(真後ろ → 左斜め後ろ → 右斜め後ろ → Free)。
 const CHASE_GROUP := [CHASE, CHASE_L, CHASE_R, FREE]
 ## 左右の斜め後ろの、真後ろからの振れ角(度)。機体の上向きの軸のまわり。
@@ -42,7 +45,7 @@ const CHASE_SIDE_DEG := 35.0
 ## 距離の基準にした全長(m。F-16)。機体の全長 / BASE_LEN が、距離の倍率に掛かる
 const BASE_LEN := 15.0
 ## ズームのしかた: Cockpit・Fly-by は画角(寄ると狭くなる)、それ以外は距離(寄ると近くなる)
-const ZOOM_BY_FOV := [COCKPIT, FLYBY]
+const ZOOM_BY_FOV := [COCKPIT, FLYBY, FIXED]
 const ZOOM_DIST_MIN := 0.25
 const ZOOM_DIST_MAX := 3.0
 const ZOOM_FOV_MIN := 0.15
@@ -97,13 +100,17 @@ static func in_chase_group(kind: int) -> bool:
 	return CHASE_GROUP.has(kind)
 
 
-## 操作バーの凡例のチップの番号(0 始まり。2 のキーの種類は 1)。
+## 操作バーの凡例のチップの番号(0 始まり。2 のキーの種類は 1。FIXED は、数字キーのチップのあと)。
 static func chip_of(kind: int) -> int:
+	if kind == FIXED:
+		return KEY_COUNT
 	return key_of(kind) - 1
 
 
 ## 数字キーの表示。
 static func key_text(kind: int) -> String:
+	if kind == FIXED:
+		return "F8"
 	return str(key_of(kind))
 
 
@@ -135,7 +142,7 @@ static func look(cam_pos: Vector3, target: Vector3, up: Vector3) -> Transform3D:
 ## カメラの位置・向き。pos・basis = 機体(Godot の軸: 機首 = -z、右 = x、上 = y)。t = 再生の時刻(s)。scale = 距離の倍率(dist × 機体の大きさの比)。
 ## player = 経路を調べる ReplayPlayer(フライバイだけが使う。null ならその場の機体の先)。chase_up・chase_back = 追尾の位置(機体の局所。m)。
 ## look_yaw・look_pitch(度)= 見回し。FREE だけが使う(機体のまわりを回る)。ほかの種類は、呼ぶ側が、その場の首振りとして重ねる。
-static func compute(kind: int, pos: Vector3, basis: Basis, t: float, scale: float, player = null, chase_up := 3.5, chase_back := 13.0, look_yaw := 0.0, look_pitch := 0.0) -> Transform3D:
+static func compute(kind: int, pos: Vector3, basis: Basis, t: float, scale: float, player = null, chase_up := 3.5, chase_back := 13.0, look_yaw := 0.0, look_pitch := 0.0, fixed_pos := Vector3.ZERO) -> Transform3D:
 	var up: Vector3 = physics.up_at(pos)
 	var nose := -basis.z
 	var f := heading(nose, up, basis.y)
@@ -153,6 +160,8 @@ static func compute(kind: int, pos: Vector3, basis: Basis, t: float, scale: floa
 			# 通常の追尾と同じ式(f16_scene.gd の _update_view): 見回しの向きに合わせて、機体のまわりを回る
 			var lk := basis * Basis(Vector3.UP, deg_to_rad(look_yaw)) * Basis(Vector3.RIGHT, deg_to_rad(look_pitch))
 			return Transform3D(lk, pos + lk * Vector3(0.0, chase_up, chase_back) * scale)
+		FIXED:
+			return look(fixed_pos, pos, physics.up_at(fixed_pos))
 		BROAD:
 			var c := pos + r * (BROAD_SIDE * scale) + up * (BROAD_UP * scale)
 			return look(c, pos, up)
@@ -198,6 +207,8 @@ static func flyby_anchor(player, t: float, scale: float, pos: Vector3, up: Vecto
 ## from → to の切り替えを、なめらかに混ぜず、カットにするか。**一人称(Cockpit)が片方にあるとき**は、カットにする。
 ## JP: 一人称のカメラは機体の中(操縦席)にあり、位置を直線で混ぜると、機体の外観モデルの内部を通って、内側が写る(user の報告 2026-12-08)。
 static func cuts_instead_of_blending(from_kind: int, to_kind: int) -> bool:
+	if from_kind == FIXED or to_kind == FIXED:
+		return true                                      # 固定点(地面)との切り替えは、数 km 離れうるので、混ぜずにカット
 	return from_kind == COCKPIT or to_kind == COCKPIT
 
 
