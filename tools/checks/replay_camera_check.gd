@@ -88,6 +88,19 @@ func _test_rigs() -> void:
 	_ok((ch.origin - pos).dot(nose) < -25.0 and (ch.origin - pos).dot(up) > 4.0, "Chase は後ろ・上")
 	var chz := Cam.compute(Cam.CHASE, pos, b, 0.0, 0.5, null, 5.0, 26.0)
 	_ok(absf((chz.origin - pos).length() - 0.5 * (ch.origin - pos).length()) < 1e-3, "Chase の距離は倍率に比例")
+	# Chase の左斜め後ろ・右斜め後ろ: 距離は Chase と同じ、機体の上向きの軸のまわりに ±CHASE_SIDE_DEG 振れる
+	var cl := Cam.compute(Cam.CHASE_L, pos, b, 0.0, 1.0, null, 5.0, 26.0)
+	var cr := Cam.compute(Cam.CHASE_R, pos, b, 0.0, 1.0, null, 5.0, 26.0)
+	_ok(absf((cl.origin - pos).length() - (ch.origin - pos).length()) < 1e-3 and absf((cr.origin - pos).length() - (ch.origin - pos).length()) < 1e-3, "Chase L / R は、Chase と同じ距離")
+	var side_l := (cl.origin - pos).dot(basis_right(b))
+	var side_r := (cr.origin - pos).dot(basis_right(b))
+	_ok(side_l < -5.0 and side_r > 5.0 and absf(side_l + side_r) < 1e-3, "Chase L は機体の左、R は右(%.1f / %.1f m)" % [side_l, side_r])
+	_ok((cl.origin - pos).dot(nose) < -20.0 and (cr.origin - pos).dot(nose) < -20.0 and (cl.origin - pos).dot(up) > 4.0, "どちらも後ろ・上")
+	for cx in [cl, cr]:
+		_ok(((pos - cx.origin).normalized()).dot(-cx.basis.z) > 0.95, "Chase L / R は機体の方を向く")
+	_ok(Cam.key_of(Cam.CHASE_L) == 2 and Cam.key_of(Cam.CHASE_R) == 2 and Cam.key_of(Cam.FLYBY) == 7 and Cam.key_of(Cam.COCKPIT) == 1, "数字キーの番号(Chase L / R は 2)")
+	_ok(Cam.next_chase(Cam.CHASE) == Cam.CHASE_L and Cam.next_chase(Cam.CHASE_L) == Cam.CHASE_R and Cam.next_chase(Cam.CHASE_R) == Cam.CHASE and Cam.next_chase(Cam.BROAD) == Cam.CHASE, "2 のキーの巡回: Chase → L → R → Chase。ほかからは Chase")
+	_ok(Cam.COUNT == 9 and Cam.KEY_COUNT == 7 and Cam.NAMES.size() == Cam.COUNT, "種類の数")
 	for kind in [Cam.BROAD, Cam.LEAD, Cam.OVAL, Cam.ORBIT]:
 		var x := Cam.compute(kind, pos, b, 3.0, 1.0)
 		var to_ac := (pos - x.origin).normalized()
@@ -365,3 +378,7 @@ func _has_kind_in(keys: Array, kind: int, a: float, b: float) -> bool:
 		if int(k["kind"]) == kind and float(k["t"]) >= a and float(k["t"]) <= b:
 			return true
 	return false
+
+
+func basis_right(b: Basis) -> Vector3:
+	return b.x

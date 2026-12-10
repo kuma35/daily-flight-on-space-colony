@@ -24,8 +24,18 @@ const LEAD := 3
 const OVAL := 4
 const ORBIT := 5
 const FLYBY := 6
-const COUNT := 7
-const NAMES := ["Cockpit", "Chase", "Broad", "Lead", "Oval", "Orbit", "Fly-by"]
+## 左斜め後ろ・右斜め後ろの Chase(2026-12-10 user 指示)。数字キーは持たない(2 を押すたびに Chase → 左 → 右。F8 の巡回にも入る)。
+## 番号は、既存のトラックの種類の番号を変えないよう、末尾に足す。
+const CHASE_L := 7
+const CHASE_R := 8
+const COUNT := 9
+## 数字キーで直接選べる種類の数(1〜7)。CHASE_L・CHASE_R は 2 のキーの繰り返しで選ぶ。
+const KEY_COUNT := 7
+const NAMES := ["Cockpit", "Chase", "Broad", "Lead", "Oval", "Orbit", "Fly-by", "Chase L", "Chase R"]
+## 2 のキーで巡回する種類(真後ろ → 左斜め後ろ → 右斜め後ろ)。
+const CHASE_GROUP := [CHASE, CHASE_L, CHASE_R]
+## 左右の斜め後ろの、真後ろからの振れ角(度)。機体の上向きの軸のまわり。
+const CHASE_SIDE_DEG := 35.0
 
 ## 距離の基準にした全長(m。F-16)。機体の全長 / BASE_LEN が、距離の倍率に掛かる
 const BASE_LEN := 15.0
@@ -62,6 +72,22 @@ static func zooms_by_fov(kind: int) -> bool:
 
 static func zoom_limits(kind: int) -> Vector2:
 	return Vector2(ZOOM_FOV_MIN, ZOOM_FOV_MAX) if zooms_by_fov(kind) else Vector2(ZOOM_DIST_MIN, ZOOM_DIST_MAX)
+
+
+## 種類 kind を選ぶ数字キーの番号(1 始まり。CHASE_L・CHASE_R は 2)。
+static func key_of(kind: int) -> int:
+	return CHASE + 1 if (kind == CHASE_L or kind == CHASE_R) else kind + 1
+
+
+## 2 のキーを押したときの次の種類: Chase 系なら Chase → 左 → 右 → Chase、それ以外なら Chase。
+static func next_chase(current: int) -> int:
+	var i: int = CHASE_GROUP.find(current)
+	return CHASE if i < 0 else CHASE_GROUP[(i + 1) % CHASE_GROUP.size()]
+
+
+## 一人称以外で、追尾の距離(機体の大きさに依らない固定の距離)を使う種類か。
+static func is_chase_like(kind: int) -> bool:
+	return CHASE_GROUP.has(kind)
 
 
 static func name_of(kind: int) -> String:
@@ -101,6 +127,10 @@ static func compute(kind: int, pos: Vector3, basis: Basis, t: float, scale: floa
 			return Transform3D(basis, pos)
 		CHASE:
 			return Transform3D(basis, pos + basis * Vector3(0.0, chase_up, chase_back) * scale)
+		CHASE_L, CHASE_R:
+			# 追尾の位置を、機体の上向きの軸のまわりに振る(左 = −、右 = +)。向きも同じだけ振るので、機体を見る角度は Chase と同じ
+			var bb := basis * Basis(Vector3.UP, deg_to_rad(CHASE_SIDE_DEG) * (-1.0 if kind == CHASE_L else 1.0))
+			return Transform3D(bb, pos + bb * Vector3(0.0, chase_up, chase_back) * scale)
 		BROAD:
 			var c := pos + r * (BROAD_SIDE * scale) + up * (BROAD_UP * scale)
 			return look(c, pos, up)

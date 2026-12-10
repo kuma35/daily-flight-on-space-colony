@@ -1374,25 +1374,25 @@ func _zoom_input(notches: float) -> void:
 		return
 	if _cam_following():
 		var kind := _cam_shown_kind()
-		var lim: Vector2 = Vector2(_zoom_min(), 1.0) if kind == ReplayCamera.CHASE else ReplayCamera.zoom_limits(kind)     # Chase は従来のズームの範囲(F11 で手動へ移っても飛ばない)
+		var lim: Vector2 = Vector2(_zoom_min(), 1.0) if ReplayCamera.is_chase_like(kind) else ReplayCamera.zoom_limits(kind)     # Chase(と、左右の斜め後ろ)は従来のズームの範囲(F11 で手動へ移っても飛ばない)
 		var cur := float(_cam_track.evaluate(_replay.time)["dist"])
 		_cam_track.set_zoom(_replay.time, kind, clampf(cur * pow(ZOOM_STEP, notches), lim.x, lim.y))
 		_cam_touched()
 		return
-	if _cam_kind == ReplayCamera.CHASE:
+	if ReplayCamera.is_chase_like(_cam_kind):
 		apply_zoom(notches)
 	else:
 		var lim2: Vector2 = ReplayCamera.zoom_limits(_cam_kind)
 		_cam_zoom[_cam_kind] = clampf(_cam_zoom_of(_cam_kind) * pow(ZOOM_STEP, notches), lim2.x, lim2.y)
 	if not _cam_edit_paused:
 		_cam_seed_track()
-		var z := _zoom_target if _cam_kind == ReplayCamera.CHASE else _cam_zoom_of(_cam_kind)
+		var z := _zoom_target if ReplayCamera.is_chase_like(_cam_kind) else _cam_zoom_of(_cam_kind)
 		_cam_track.set_zoom(_replay.time, _cam_kind, z)
 		_cam_touched()
 
 
 func _cam_zoom_of(kind: int) -> float:
-	return chase_zoom if kind == ReplayCamera.CHASE else float(_cam_zoom.get(kind, 1.0))
+	return chase_zoom if ReplayCamera.is_chase_like(kind) else float(_cam_zoom.get(kind, 1.0))      # Chase 系は、距離を共有する(2 で替えても、距離が飛ばない)
 
 
 func _cam_sync_third(want: bool) -> void:
@@ -1417,7 +1417,7 @@ func _cam_fov_zoom(kind: int, zoom: float) -> float:
 
 ## 種類 kind のカメラの位置・向き。zoom = その種類のズーム。with_look = 見回し(手動のとき)を重ねる。
 func _rig_transform(kind: int, zoom: float, pos: Vector3, q: Quaternion, t: float, with_look: bool) -> Transform3D:
-	var scale := zoom if kind == ReplayCamera.CHASE else (1.0 if ReplayCamera.zooms_by_fov(kind) else zoom) * _cam_len_scale
+	var scale := zoom if ReplayCamera.is_chase_like(kind) else (1.0 if ReplayCamera.zooms_by_fov(kind) else zoom) * _cam_len_scale
 	var xf: Transform3D = ReplayCamera.compute(kind, pos, Basis(q), t, scale, _replay, CHASE_UP, CHASE_BACK)
 	if kind != ReplayCamera.COCKPIT:
 		var h: float = flight.Gear.height_above_surface_at(flight, xf.origin)
@@ -1508,13 +1508,13 @@ func _cam_fx_step(dir: int) -> void:
 	_cam_touched()
 
 
-## 数字キー 1〜7 でカメラを直接選ぶ。Alt つき(機体選択)は無視。選んだら true。
+## 数字キー 1〜7 でカメラを直接選ぶ。Alt つき(機体選択)は無視。選んだら true。2 は押すたびに Chase → 左斜め後ろ → 右斜め後ろ。
 func _replay_cam_direct(event: InputEvent) -> bool:
 	if event is InputEventKey and (event as InputEventKey).alt_pressed:
 		return false
-	for i in ReplayCamera.COUNT:
+	for i in ReplayCamera.KEY_COUNT:
 		if event.is_action_pressed(StringName("replay_cam_%d" % (i + 1))):
-			_cam_select(i)
+			_cam_select(ReplayCamera.next_chase(_cam_shown_kind()) if i == ReplayCamera.CHASE else i)
 			return true
 	return false
 
@@ -1548,7 +1548,7 @@ func _cam_pause_toggle() -> void:
 	if _cam_following():                                  # 停止した瞬間の映像から、手動で続ける
 		_cam_kind = _cam_shown_kind()
 		var z := _cam_shown_zoom()
-		if _cam_kind == ReplayCamera.CHASE:
+		if ReplayCamera.is_chase_like(_cam_kind):
 			_zoom_target = clampf(z, _zoom_min(), 1.0)
 			chase_zoom = _zoom_target
 		else:
@@ -1739,7 +1739,7 @@ func _ensure_replay_ui() -> void:
 	_replay_bar = ReplayTimeline.new()
 	var help := Label.new()
 	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	help.text = "Space 再生/停止  ←→ 5 秒  ↑↓ 速さ  Home/End 先頭/末尾  F6 終了  F7 リプレイ選択\n1〜7 / F8 カメラ  ホイール ズーム  O 自動  Del いまより後を消す  F11 編集停止 ⇔ 再開  9 / 0 書き出しのイン / アウト  BS 区間を消す  8 デブリーフ\n操作はトラックに記録される(編集停止中は記録しない)  ↑↓ = 編集用の速さ(保存しない)  PgUp/PgDn = 演出の速さ(記録する)\n時間軸: 色 = カメラ、O = 自動、数字 = 手動。O は手動のキーも含め全部置き換える"
+	help.text = "Space 再生/停止  ←→ 5 秒  ↑↓ 速さ  Home/End 先頭/末尾  F6 終了  F7 リプレイ選択\n1〜7 / F8 カメラ(2 は押すたびに Chase → 左斜め後ろ → 右斜め後ろ)  ホイール ズーム  O 自動  Del いまより後を消す  F11 編集停止 ⇔ 再開  9 / 0 書き出しのイン / アウト  BS 区間を消す  8 デブリーフ\n操作はトラックに記録される(編集停止中は記録しない)  ↑↓ = 編集用の速さ(保存しない)  PgUp/PgDn = 演出の速さ(記録する)\n時間軸: 色 = カメラ、O = 自動、数字 = 手動。O は手動のキーも含め全部置き換える"
 	help.add_theme_font_size_override("font_size", 13)
 	box.add_child(_replay_label)
 	box.add_child(_replay_cam_label)
@@ -1781,7 +1781,9 @@ func _update_replay_ui() -> void:
 		_replay_cam_label.text = cam_text
 	if _legend_shown != _cam_eff_kind and not _legend_chips.is_empty():
 		for i in _legend_chips.size():
-			(_legend_chips[i] as PanelContainer).add_theme_stylebox_override("panel", _legend_style(i, i == _cam_eff_kind))
+			(_legend_chips[i] as PanelContainer).add_theme_stylebox_override("panel", _legend_style(i, i == ReplayCamera.key_of(_cam_eff_kind) - 1))
+		var chase_chip := _legend_chips[ReplayCamera.CHASE] as PanelContainer          # 2 のチップには、いまの Chase 系の名前を出す
+		(chase_chip.get_child(0) as Label).text = "2 %s" % ReplayCamera.name_of(_cam_eff_kind if ReplayCamera.is_chase_like(_cam_eff_kind) else ReplayCamera.CHASE)
 		_legend_shown = _cam_eff_kind
 	var rng_in: float = _cam_track.in_t
 	var rng_out: float = _cam_track.out_t
@@ -1795,7 +1797,7 @@ func _make_camera_legend() -> HBoxContainer:
 	row.add_theme_constant_override("separation", 4)
 	_legend_chips.clear()
 	_legend_shown = -1
-	for i in ReplayCamera.COUNT:
+	for i in ReplayCamera.KEY_COUNT:
 		var chip := PanelContainer.new()
 		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		chip.add_theme_stylebox_override("panel", _legend_style(i, false))
@@ -1811,6 +1813,8 @@ func _make_camera_legend() -> HBoxContainer:
 
 func _legend_style(kind: int, active: bool) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
+	if kind == ReplayCamera.CHASE and ReplayCamera.is_chase_like(_cam_eff_kind):
+		kind = _cam_eff_kind                              # 2 のチップは、いまの Chase 系の色(時間軸の帯と合わせる)
 	sb.bg_color = ReplayTimeline.COLORS[clampi(kind, 0, ReplayTimeline.COLORS.size() - 1)]
 	sb.set_content_margin_all(2.0)
 	sb.content_margin_left = 6.0
@@ -1829,7 +1833,7 @@ func _cam_origin_text() -> String:
 		kind = int(ev["kind"])                                # 種類・由来・番号を、同じ時刻の評価で揃える
 		if bool(ev["auto"]):
 			return "O·%s (O のカット %d/%d)" % [ReplayCamera.name_of(kind), _cam_track.auto_ordinal(int(ev["index"])), _cam_track.auto_count()]
-	return "手動 %d·%s" % [kind + 1, ReplayCamera.name_of(kind)]
+	return "手動 %d·%s" % [ReplayCamera.key_of(kind), ReplayCamera.name_of(kind)]
 
 
 ## 空港での補給(空港 段階 4。2026-11-28 ユーザー指示): 空港の敷地(舗装・芝)で、接地して停止した(速さ < 0.5 m/s)時点で、弾薬(GUN)・ミサイル(MSL)の数が初期値に戻る。

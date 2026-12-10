@@ -233,6 +233,7 @@ Alt+F12 は、設定に関わらず全部消す。実装は、バーの CanvasLa
 
 - コード: `scripts/replay_camera.gd`(リグ 7 種の幾何)・`replay_camera_track.gd`(カメラ・トラック)・`f16_scene.gd`(統合)。検査 `tools/checks/replay_camera_check.gd`・`replay_scene_check.gd`。
 - 種類: Cockpit / Chase / Broad(真横)/ Lead(前)/ Oval(楕円で周回)/ Orbit(進行軸まわり)/ Fly-by(区間ごとに先へ置いて見送る)。
+- **Chase L・Chase R(2026-12-10 user 指示。実装済み・実機確認待ち)**: Chase の**左斜め後ろ・右斜め後ろ**(種類 7・8。既存の番号は変えない)。位置 = Chase と同じ距離(26 m 後ろ・5 m 上 × 倍率)を、機体の上向きの軸のまわりに ±35°(`CHASE_SIDE_DEG`)振る。向きも同じだけ振る(機体を見る角度は Chase と同じ)。**数字キーは 2 のまま、押すたびに Chase → 左 → 右 → Chase**(ほかのカメラからは Chase)。F8 の巡回には 9 種類とも入る。凡例の 2 のチップは、いまの名前(「2 Chase L」)を出し、時間軸の色は Chase の青の明るい / 暗い版。ズーム(距離)は、Chase・L・R で**共有**(`chase_zoom`。2 で替えても距離が飛ばない。範囲も Chase と同じ)。見回し(マウス)は、手動のとき、Broad などと同じく、**その場の首振り**(Chase のように機体のまわりを回らない。回るのは、段階 3 の「機体中心の自由カメラ」)。手動の L / R で V を押すと Cockpit になり、もう一度で Chase(真後ろ)へ戻る(L / R へは戻らない)。古いトラックはそのまま読める(番号を足しただけ)。
 - キー(**2026-12-07 に、下の「複数トラック」の節のとおり変更**): 1〜7 カメラを直接選ぶ(Cockpit・Chase・Broad・Lead・Oval・Orbit・Fly-by。Alt つきは機体選択なので無視)/ F8 次のカメラ / O 自動でトラックを作る / F11 編集停止中 ⇔ 編集中 / Delete いまの時刻より後のキーを消す。Backspace(トラック ⇔ 手動)は廃止。
 - ズーム(ホイール)は**カメラごと**。Cockpit・Fly-by は画角、ほかは距離(Chase は従来の `chase_zoom`)。見回し(マウス・E X S D)は手動のとき、Chase 以外のリグにも効く。REC 中のズーム・切り替えがキーになる。
 - カメラ・トラック = キー列 `{t, kind, dist, blend, speed}`。飛行の記録とは別ファイル `<名前>.dfrp.cam`(JSON)。自動保存(変えるたび)、ファイルを開くと読む。
