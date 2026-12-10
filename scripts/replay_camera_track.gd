@@ -22,6 +22,13 @@ const ROLL_RATE := 2.0           # 自動: この角速度(rad/s)以上のロー
 const CYCLE := [Cam.CHASE, Cam.OVAL, Cam.BROAD, Cam.LEAD, Cam.FLYBY]
 
 var keys: Array = []             # [{t, kind, dist, blend}] を t の昇順
+## 見回し(マウス・キーで首を振る / 機体のまわりを回る向き。2026-12-10 user 指示)。[[t(先頭からの秒), yaw(度。+ = 左), pitch(度。+ = 上)]] を t の昇順。
+## キーとは別の系列。カメラの種類ごとに、その場の首振り(Cockpit・Chase・Broad…)か、機体のまわりを回る向き(Free)として使う。書き出しにも効く。
+var looks: Array = []
+const LOOK_STEP := 0.1           # 記録する最短の間隔(秒)
+const LOOK_AHEAD := 0.5          # 記録するとき、先の何秒ぶんを上書きするか
+const LOOK_EASE_S := 0.4         # 見回しを終えるとき、正面へ戻す秒
+const LOOK_MAX := 100000
 var comment := ""                # 1 行のコメント(どういう場面のトラックか。user 指示 2026-12-07)
 ## 書き出し(R6)の区間。先頭からの秒。< 0 = 未指定(イン = 先頭、アウト = 末尾)。キーとは別に、トラックと一緒に保存する。
 var in_t := -1.0
@@ -36,6 +43,7 @@ func is_empty() -> bool:
 
 func clear() -> void:
 	keys.clear()
+	looks.clear()
 	comment = ""
 	in_t = -1.0
 	out_t = -1.0
@@ -92,11 +100,53 @@ func set_speed(t: float, kind: int, dist: float, speed: float) -> void:
 	_keep_auto(t, ev, kind)
 
 
-## t より後のキーを取り除いて返す(Delete。後ろのカット割りを消す)。
+## t より後のキーを取り除いて返す(Delete。後ろのカット割りを消す)。見回しも、t より後を消す。
 func take_after(t: float) -> Array:
 	var after := keys.filter(func(k): return float(k["t"]) > t)
 	keys = keys.filter(func(k): return float(k["t"]) <= t)
+	looks = looks.filter(func(l): return float(l[0]) <= t)
+	if not looks.is_empty() and (float(looks[looks.size() - 1][1]) != 0.0 or float(looks[looks.size() - 1][2]) != 0.0):
+		looks.append([t + LOOK_EASE_S, 0.0, 0.0])      # 向いたまま、末尾まで保たない(正面へ戻す)
 	return after
+
+
+## 見回しの向きを t に記録する。t の少し手前から先 LOOK_AHEAD 秒の、前の記録を消して置く(上書きして記録する)。
+func set_look(t: float, yaw: float, pitch: float) -> void:
+	looks = looks.filter(func(l): return float(l[0]) < t - LOOK_STEP * 0.5 or float(l[0]) > t + LOOK_AHEAD)
+	looks.append([t, wrapf(yaw, -180.0, 180.0), clampf(pitch, -90.0, 90.0)])
+	looks.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+	if looks.size() > LOOK_MAX:
+		looks = looks.slice(looks.size() - LOOK_MAX)
+
+
+## 見回しを終える: t で、いまの向きを置き、LOOK_EASE_S 秒かけて正面(0, 0)へ戻す。先の記録は消す(上書き)。
+func end_look(t: float, yaw: float, pitch: float) -> void:
+	looks = looks.filter(func(l): return float(l[0]) < t - LOOK_STEP * 0.5 or float(l[0]) > t + LOOK_EASE_S + LOOK_AHEAD)
+	looks.append([t, wrapf(yaw, -180.0, 180.0), clampf(pitch, -90.0, 90.0)])
+	looks.append([t + LOOK_EASE_S, 0.0, 0.0])
+	looks.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+
+
+## 時刻 t の見回し(yaw, pitch。度)。最初の記録より前は 0、最後の記録より後は最後の値。間は、線形に補間する(yaw は短い方の向きへ)。
+func look_at(t: float) -> Vector2:
+	var n := looks.size()
+	if n == 0 or t < float(looks[0][0]):
+		return Vector2.ZERO
+	var lo := 0
+	var hi := n - 1                                  # 二分探索: t 以下の最後の記録(毎フレーム呼ぶので、長い記録でも軽く)
+	while lo < hi:
+		var mid := (lo + hi + 1) / 2
+		if float(looks[mid][0]) <= t:
+			lo = mid
+		else:
+			hi = mid - 1
+	var i := lo
+	var a: Array = looks[i]
+	if i >= n - 1:
+		return Vector2(float(a[1]), float(a[2]))
+	var b: Array = looks[i + 1]
+	var f := clampf((t - float(a[0])) / maxf(float(b[0]) - float(a[0]), 1e-6), 0.0, 1.0)
+	return Vector2(rad_to_deg(lerp_angle(deg_to_rad(float(a[1])), deg_to_rad(float(b[1])), f)), lerpf(float(a[2]), float(b[2]), f))
 
 
 ## O 由来(auto)のキーの数。
@@ -223,6 +273,8 @@ func to_json() -> String:
 	var d := {"format": FORMAT, "keys": keys}
 	if comment != "":
 		d["comment"] = comment
+	if not looks.is_empty():
+		d["looks"] = looks.map(func(l): return [snappedf(float(l[0]), 0.001), snappedf(float(l[1]), 0.1), snappedf(float(l[2]), 0.1)])
 	if in_t >= 0.0:
 		d["in"] = in_t
 	if out_t >= 0.0:
@@ -246,6 +298,7 @@ func from_json(text: String) -> int:
 	out_t = _time_or_unset(data.get("out"))
 	var co = data.get("clock_offset")
 	clock_offset = fposmod(float(co), 86400.0) if ((co is float or co is int) and not is_nan(float(co)) and not is_inf(float(co))) else 0.0
+	looks = _looks_from(data.get("looks"))
 	var ok: Array = []
 	for k in data["keys"]:
 		if not (k is Dictionary) or not (k.has("t") and k.has("kind")):
@@ -270,6 +323,27 @@ func from_json(text: String) -> int:
 	ok.sort_custom(func(a, b): return float(a["t"]) < float(b["t"]))
 	keys = ok
 	return ok.size()
+
+
+## JSON の見回し(`[[t, yaw, pitch], …]`)を読む。形が壊れた項目は捨てる。
+static func _looks_from(v) -> Array:
+	var out: Array = []
+	if not (v is Array):
+		return out
+	for l in v:
+		if not (l is Array) or l.size() < 3:
+			continue
+		var ok := true
+		for x in l.slice(0, 3):
+			if not ((x is float or x is int) and not is_nan(float(x)) and not is_inf(float(x))):
+				ok = false
+		if not ok or float(l[0]) < 0.0:
+			continue
+		out.append([float(l[0]), wrapf(float(l[1]), -180.0, 180.0), clampf(float(l[2]), -90.0, 90.0)])
+		if out.size() >= LOOK_MAX:
+			break
+	out.sort_custom(func(a, b): return float(a[0]) < float(b[0]))
+	return out
 
 
 ## 区間の秒(数で、有限で、0 以上)。それ以外は未指定(-1)。

@@ -280,6 +280,12 @@ var _replay_source := ""                 # 表示用: "メモリ" か、ファ�
 var _replay_ui: CanvasLayer = null
 var _replay_label: Label = null
 var _legend_chips: Array = []                   # カメラの凡例のチップ(PanelContainer。番号順)
+## 見回し(2026-12-10 user 指示): ON の間、マウス・E X S D で、いまのカメラの向きを変える(Free は、機体のまわりを回る)。編集中なら、トラックの見回しに記録する(書き出しにも効く)。
+## OFF のときは、トラックに従っている間は、記録した見回しを再生する。2 キーの巡回で Free を選ぶと ON になり、Free から替えると OFF になる。
+var _look_on := false
+var _look_last_t := -1.0e9                      # 最後に記録した再生の時刻
+var _look_dirty := false                        # 記録したが、まだファイルに書いていない
+var _look_persist_ms := 0
 var _legend_shown := -1                         # いま枠を付けているチップの番号
 var _replay_bar: Control = null                  # 時間軸(replay_timeline.gd)
 var _replay_text_cache := ""
@@ -479,8 +485,8 @@ func apply_touch_zoom(ratio: float) -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and event.device == InputEvent.DEVICE_ID_EMULATION and OS.has_feature("android"):
 		return                                   # タッチから作られたマウスの動き(Android)。見回しは apply_touch_look で受ける
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and third_person and UiState.accepts_input():
-		# JP: 追尾視点のとき、マウスで機体のまわりを見回す(右へ動かすと右、上へ動かすと上)。キー・HAT が優先で、離すと正面へ戻る(マウスの向きも)
+	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and (third_person or (replay_mode and _look_on)) and UiState.accepts_input():
+		# JP: 追尾視点のとき(再生中は、見回しが ON のとき)、マウスで機体のまわりを見回す(右へ動かすと右、上へ動かすと上)。キー・HAT が優先で、離すと正面へ戻る(マウスの向きも)
 		apply_mouse_look(event.relative)
 		return
 	if not UiState.accepts_input():
@@ -1003,6 +1009,12 @@ func replay_start(frames: PackedFloat64Array, header: Dictionary, source: String
 	if not player.load_frames(frames, header, world, texts):
 		_replay_notice("REPLAY: 記録がまだ無い", true)
 		return false
+	_look_on = false                                       # 別の記録へ替える: 見回しは OFF から(終わりの記録は、替える前に置く = replay_open_file・replay_toggle)
+	_look_dirty = false
+	look_yaw = 0.0
+	look_pitch = 0.0
+	_mouse_yaw = 0.0
+	_mouse_pitch = 0.0
 	if not replay_mode:
 		if _autoland != null:
 			_cancel_autoland("AUTOLAND 解除(リプレイ)")
@@ -1045,6 +1057,7 @@ func replay_stop(restore := true) -> void:
 	if not replay_mode:
 		return
 	_close_browser()
+	_look_end()                                            # 見回しを終える(記録を書く)
 	replay_mode = false
 	camera.fov = _replay_saved.get("fov", camera.fov)
 	chase_zoom = _replay_saved.get("chase_zoom", chase_zoom)
@@ -1418,32 +1431,106 @@ func _cam_fov_zoom(kind: int, zoom: float) -> float:
 ## 種類 kind のカメラの位置・向き。zoom = その種類のズーム。with_look = 見回し(手動のとき)を重ねる。
 func _rig_transform(kind: int, zoom: float, pos: Vector3, q: Quaternion, t: float, with_look: bool) -> Transform3D:
 	var scale := zoom if ReplayCamera.is_chase_like(kind) else (1.0 if ReplayCamera.zooms_by_fov(kind) else zoom) * _cam_len_scale
-	var xf: Transform3D = ReplayCamera.compute(kind, pos, Basis(q), t, scale, _replay, CHASE_UP, CHASE_BACK)
+	var lk := _look_now(t)
+	var xf: Transform3D = ReplayCamera.compute(kind, pos, Basis(q), t, scale, _replay, CHASE_UP, CHASE_BACK, lk.x, lk.y)
 	if kind != ReplayCamera.COCKPIT:
 		var h: float = flight.Gear.height_above_surface_at(flight, xf.origin)
 		if h < CHASE_GROUND_MARGIN:
 			xf.origin += ColonyPhysics.up_at(xf.origin) * (CHASE_GROUND_MARGIN - h)
-	if with_look and kind > ReplayCamera.CHASE:
-		xf.basis = xf.basis * Basis(Vector3.UP, deg_to_rad(look_yaw)) * Basis(Vector3.RIGHT, deg_to_rad(look_pitch))
+	if with_look and kind != ReplayCamera.FREE and (kind > ReplayCamera.CHASE or _cam_following()):       # Free は、見回しで機体のまわりを回る(compute 済み)。ほかは、その場の首振り
+		xf.basis = xf.basis * Basis(Vector3.UP, deg_to_rad(lk.x)) * Basis(Vector3.RIGHT, deg_to_rad(lk.y))
 	return xf
+
+
+## いまの見回し(yaw, pitch。度): 見回し ON のとき、またはトラックに従っていないとき(手動)は、操作中の値。トラックに従っているときは、トラックの記録(t = 再生の時刻)。
+func _look_now(t: float) -> Vector2:
+	if _look_on or not _cam_following():
+		return Vector2(look_yaw, look_pitch)
+	return _cam_track.look_at(t)
+
+
+## 見回しを始める: いまの向きから(跳ばない)。編集中なら、トラックを用意する(空なら、いまのカメラのキーを置く)。
+func _look_begin() -> void:
+	if _look_on or _replay == null:
+		return
+	var cur := _look_now(_replay.time)
+	_look_on = true
+	look_yaw = cur.x
+	look_pitch = cur.y
+	_mouse_yaw = cur.x
+	_mouse_pitch = cur.y
+	_look_last_t = -1.0e9
+	if not _cam_edit_paused:
+		_cam_seed_track()
+
+
+## 見回しを終える: 編集中なら、いまの向きから正面へ、LOOK_EASE_S 秒かけて戻す記録を置く。
+func _look_end() -> void:
+	if not _look_on:
+		return
+	_look_on = false
+	if _replay != null and not _cam_edit_paused:
+		_cam_track.end_look(_replay.time, look_yaw, look_pitch)
+		_look_dirty = true
+		_look_flush(true)
+	look_yaw = 0.0
+	look_pitch = 0.0
+	_mouse_yaw = 0.0
+	_mouse_pitch = 0.0
+
+
+## 見回しを、キーの間隔(LOOK_STEP)ごとにトラックへ記録する(ON で、編集中のとき)。止まっていても、同じ向きを置く(先の古い記録を上書きするため)。
+func _look_record() -> void:
+	if not _look_on or _cam_edit_paused or _replay == null:
+		return
+	var t: float = _replay.time
+	if absf(t - _look_last_t) < ReplayCameraTrack.LOOK_STEP:
+		return
+	_look_last_t = t
+	_cam_track.set_look(t, look_yaw, look_pitch)
+	_look_dirty = true
+	_look_flush(false)
+
+
+## 記録した見回しを、ファイルに書く(動いている間は 3 秒に 1 回まで。トラック全体を書き直すため。force = すぐ)。
+func _look_flush(force: bool) -> void:
+	if not _look_dirty:
+		return
+	var now := Time.get_ticks_msec()
+	if not force and now - _look_persist_ms < 3000:
+		return
+	_look_persist_ms = now
+	_look_dirty = false
+	_cam_touched()
+
+
+## 見回しキー(;): ON ⇔ OFF。
+func _look_toggle() -> void:
+	if _look_on:
+		_look_end()
+		_replay_notice("REPLAY: 見回し OFF(正面へ戻る。ここまでの向きはトラックに記録した)")
+	else:
+		_look_begin()
+		_replay_notice("REPLAY: 見回し ON(マウス・E X S D。Free は機体のまわりを回る。編集中はトラックに記録する)" if not _cam_edit_paused else "REPLAY: 見回し ON(編集停止中なので記録しない)")
 
 
 ## 再生中のカメラ(`_update_view` から)。トラックに従う: トラックの種類(切り替えの間は、前の種類となめらかに混ぜる)。手動: 選んだ種類(追尾・一人称は従来の視点)。
 func _apply_replay_camera(pos: Vector3, q: Quaternion) -> void:
 	if _replay == null:
 		return
+	_look_record()
 	var t := _replay_render_time()
 	if _cam_following():
 		var ev: Dictionary = _cam_track.evaluate(t)
 		var kind := int(ev["kind"])
 		_cam_eff_kind = kind
 		_cam_sync_third(kind != ReplayCamera.COCKPIT)
-		var xf := _rig_transform(kind, float(ev["dist"]), pos, q, t, false)
+		var xf := _rig_transform(kind, float(ev["dist"]), pos, q, t, true)
 		var fz := _cam_fov_zoom(kind, float(ev["dist"]))
 		var mix := float(ev["mix"])
 		if mix < 1.0 and not ReplayCamera.cuts_instead_of_blending(int(ev["from_kind"]), kind):          # 一人称との切り替えはカット(混ぜると、機体の内部が写る)
 			var fk := int(ev["from_kind"])
-			xf = ReplayCamera.blend(_rig_transform(fk, float(ev["from_dist"]), pos, q, t, false), xf, mix)
+			xf = ReplayCamera.blend(_rig_transform(fk, float(ev["from_dist"]), pos, q, t, true), xf, mix)
 			fz = lerpf(_cam_fov_zoom(fk, float(ev["from_dist"])), fz, mix)
 		camera.global_transform = xf
 		camera.fov = _cam_fov(fz)
@@ -1524,19 +1611,22 @@ func _cam_select(kind: int) -> void:
 	var prev := _cam_shown_kind()
 	var prev_zoom := _cam_shown_zoom()
 	_cam_kind = kind                                      # 手動の表示(トラックが空か、編集停止中のときに使う)の種類
+	if prev == ReplayCamera.FREE and kind != ReplayCamera.FREE:
+		_look_end()                                       # Free を離れる: 見回しを終える(正面へ戻す)
 	if kind == prev and not _cam_edit_paused and not _cam_track.is_empty():
 		return                                            # 同じカメラ: キーを足さない
 	_cam_sync_third(kind != ReplayCamera.COCKPIT)
+	var to_free := kind == ReplayCamera.FREE and prev != ReplayCamera.FREE       # Free を選ぶ: 見回しが ON(マウスで機体のまわりを回る)。視点の切り替えと、トラックの種まきのあとに始める
 	if _cam_edit_paused:
+		if to_free:
+			_look_begin()
 		return
 	if _cam_track.is_empty():
 		_cam_track.set_key(0.0, prev, prev_zoom, 0.0, 1.0)
 	_cam_track.set_key(_replay.time, kind, _cam_zoom_of(kind), ReplayCameraTrack.DEFAULT_BLEND, float(_cam_track.evaluate(_replay.time)["speed"]))
 	_cam_touched()
-
-
-func _cam_next() -> void:
-	_cam_select((_cam_shown_kind() + 1) % ReplayCamera.COUNT)
+	if to_free:
+		_look_begin()
 
 
 ## F11: 編集停止中(カメラ操作を見るだけにして、記録しない)⇔ 編集中。
@@ -1545,6 +1635,7 @@ func _cam_pause_toggle() -> void:
 		_cam_edit_paused = false
 		_replay_notice("REPLAY: 編集を再開(カメラ操作はトラックに記録される)")
 		return
+	_look_end()                                           # 見回し ON のまま止めない: 終わりの記録を置いて、ファイルに書く(手動の見回しは、正面から)
 	if _cam_following():                                  # 停止した瞬間の映像から、手動で続ける
 		_cam_kind = _cam_shown_kind()
 		var z := _cam_shown_zoom()
@@ -1567,6 +1658,7 @@ func _cam_auto() -> void:
 		_replay_notice("REPLAY: 自動のカメラを作れない(記録が短い)", true)
 		return
 	_cam_track.keys = keys
+	_cam_track.looks.clear()                              # O は、手動のキーも見回しも、全部置き換える
 	_cam_touched()
 	_replay_notice("REPLAY: 自動のカメラ %d カット" % keys.size())
 
@@ -1698,10 +1790,10 @@ func _replay_input(event: InputEvent) -> bool:
 		_cam_fx_step(-1)
 	elif _replay_cam_direct(event):
 		pass
-	elif event.is_action_pressed(&"replay_cam_next"):
-		_cam_next()
 	elif event.is_action_pressed(&"replay_cam_pause"):
 		_cam_pause_toggle()
+	elif event.is_action_pressed(&"replay_look"):
+		_look_toggle()
 	elif event.is_action_pressed(&"replay_cam_auto"):
 		_cam_auto()
 	elif event.is_action_pressed(&"replay_cam_clear"):
@@ -1739,8 +1831,10 @@ func _ensure_replay_ui() -> void:
 	_replay_bar = ReplayTimeline.new()
 	var help := Label.new()
 	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	help.text = "Space 再生/停止  ←→ 5 秒  ↑↓ 速さ  Home/End 先頭/末尾  F6 終了  F7 リプレイ選択\n1〜7 / F8 カメラ(2 は押すたびに Chase → 左斜め後ろ → 右斜め後ろ)  ホイール ズーム  O 自動  Del いまより後を消す  F11 編集停止 ⇔ 再開  9 / 0 書き出しのイン / アウト  BS 区間を消す  8 デブリーフ\n操作はトラックに記録される(編集停止中は記録しない)  ↑↓ = 編集用の速さ(保存しない)  PgUp/PgDn = 演出の速さ(記録する)\n時間軸: 色 = カメラ、O = 自動、数字 = 手動。O は手動のキーも含め全部置き換える"
+	help.text = "Space 再生/停止  ←→ 5 秒  ↑↓ 速さ  Home/End 先頭/末尾  F6 終了  F7 リプレイ選択\n1〜7 カメラ(2 は押すたびに Chase → 左斜め後ろ → 右斜め後ろ → Free = 機体のまわりを回る)  ; 見回し ON / OFF(マウス。トラックに記録)  ホイール ズーム  O 自動  Del いまより後を消す  F11 編集停止 ⇔ 再開  9 / 0 書き出しのイン / アウト  BS 区間を消す  8 デブリーフ\n操作はトラックに記録される(編集停止中は記録しない)  ↑↓ = 編集用の速さ(保存しない)  PgUp/PgDn = 演出の速さ(記録する)\n時間軸: 色 = カメラ、O = 自動、数字 = 手動。O は手動のキーも含め全部置き換える"
 	help.add_theme_font_size_override("font_size", 13)
+	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART     # 折り返す(長い 1 行が最小幅を押し広げ、パネルが画面の右へはみ出さないように)
+	help.custom_minimum_size = Vector2(640.0, 0.0)
 	box.add_child(_replay_label)
 	box.add_child(_replay_cam_label)
 	box.add_child(_replay_bar)
@@ -1781,9 +1875,9 @@ func _update_replay_ui() -> void:
 		_replay_cam_label.text = cam_text
 	if _legend_shown != _cam_eff_kind and not _legend_chips.is_empty():
 		for i in _legend_chips.size():
-			(_legend_chips[i] as PanelContainer).add_theme_stylebox_override("panel", _legend_style(i, i == ReplayCamera.key_of(_cam_eff_kind) - 1))
+			(_legend_chips[i] as PanelContainer).add_theme_stylebox_override("panel", _legend_style(i, i == ReplayCamera.chip_of(_cam_eff_kind)))
 		var chase_chip := _legend_chips[ReplayCamera.CHASE] as PanelContainer          # 2 のチップには、いまの Chase 系の名前を出す
-		(chase_chip.get_child(0) as Label).text = "2 %s" % ReplayCamera.name_of(_cam_eff_kind if ReplayCamera.is_chase_like(_cam_eff_kind) else ReplayCamera.CHASE)
+		(chase_chip.get_child(0) as Label).text = "2 %s" % ReplayCamera.name_of(_cam_eff_kind if ReplayCamera.in_chase_group(_cam_eff_kind) else ReplayCamera.CHASE)
 		_legend_shown = _cam_eff_kind
 	var rng_in: float = _cam_track.in_t
 	var rng_out: float = _cam_track.out_t
@@ -1813,7 +1907,7 @@ func _make_camera_legend() -> HBoxContainer:
 
 func _legend_style(kind: int, active: bool) -> StyleBoxFlat:
 	var sb := StyleBoxFlat.new()
-	if kind == ReplayCamera.CHASE and ReplayCamera.is_chase_like(_cam_eff_kind):
+	if kind == ReplayCamera.CHASE and ReplayCamera.in_chase_group(_cam_eff_kind):
 		kind = _cam_eff_kind                              # 2 のチップは、いまの Chase 系の色(時間軸の帯と合わせる)
 	sb.bg_color = ReplayTimeline.COLORS[clampi(kind, 0, ReplayTimeline.COLORS.size() - 1)]
 	sb.set_content_margin_all(2.0)
@@ -1832,8 +1926,8 @@ func _cam_origin_text() -> String:
 		var ev: Dictionary = _cam_track.evaluate(_replay.time)
 		kind = int(ev["kind"])                                # 種類・由来・番号を、同じ時刻の評価で揃える
 		if bool(ev["auto"]):
-			return "O·%s (O のカット %d/%d)" % [ReplayCamera.name_of(kind), _cam_track.auto_ordinal(int(ev["index"])), _cam_track.auto_count()]
-	return "手動 %d·%s" % [ReplayCamera.key_of(kind), ReplayCamera.name_of(kind)]
+			return "O·%s (O のカット %d/%d)%s" % [ReplayCamera.name_of(kind), _cam_track.auto_ordinal(int(ev["index"])), _cam_track.auto_count(), "  見回し ON" if _look_on else ""]
+	return "手動 %s·%s%s" % [ReplayCamera.key_text(kind), ReplayCamera.name_of(kind), "  見回し ON" if _look_on else ""]
 
 
 ## 空港での補給(空港 段階 4。2026-11-28 ユーザー指示): 空港の敷地(舗装・芝)で、接地して停止した(速さ < 0.5 m/s)時点で、弾薬(GUN)・ミサイル(MSL)の数が初期値に戻る。
@@ -1923,10 +2017,11 @@ func _rest_on_ground() -> void:
 ## 追尾視点(三人称)と一人称を切り替える。切り替えると、自機の外観を出す・隠す。
 func toggle_third_person() -> void:
 	third_person = not third_person
-	_mouse_yaw = 0.0                     # 視点を切り替えたら、見回しは正面にする(一人称で、後ろ向きの視線が残らないように)
-	_mouse_pitch = 0.0
-	look_yaw = 0.0
-	look_pitch = 0.0
+	if not (replay_mode and _look_on):   # 再生の見回し(;)の最中は、向きを保つ(トラックが一人称と追尾の境を越えても、操作中の向きが跳ばない)
+		_mouse_yaw = 0.0                 # 視点を切り替えたら、見回しは正面にする(一人称で、後ろ向きの視線が残らないように)
+		_mouse_pitch = 0.0
+		look_yaw = 0.0
+		look_pitch = 0.0
 	if third_person:
 		_refresh_own_visual()            # 初めて追尾視点にしたときに、モデルを読む(一人称のままなら読まない)
 	if _own_visual != null:
@@ -2227,6 +2322,7 @@ func replay_toggle() -> void:
 		if replay_open_file(_auto_path):
 			return
 	_replay_path = ""
+	_look_end()
 	_cam_track = ReplayCameraTrack.new()                      # 前のファイルのカット割りを持ち越さない(メモリ再生は、保存しない)
 	_cam_track_path = ""
 	var wf: Array = recorder.world_frames()
@@ -2242,6 +2338,7 @@ func replay_browser_toggle() -> void:
 		_replay_notice("REPLAY: リプレイ機能が OFF(F1 のメニューで ON にできる)", true)
 		return
 	_autosave_flush()
+	_look_end()                                            # 見回し ON のまま開かない(書き出しは、ファイルのトラックを読む。終わりの記録を置いて書く)
 	_browser = ReplayBrowser.new()
 	_browser.current_path = _replay_path
 	_browser.play_requested.connect(_on_browser_play)
@@ -2290,6 +2387,7 @@ func _on_browser_track_deleted(path: String) -> void:
 ## ファイルを開いて再生する。開けたら true。label = 通知の先頭に付ける(何番目か)。
 ## track_path = 使うカメラ・トラック("" = そのファイルの最新)。その内容をコピーして作業用にする(最初に編集するまで、新しいファイルは作らない)。
 func replay_open_file(path: String, label := "", track_path := "") -> bool:
+	_look_end()                                            # 再生中なら、いまのトラックに、見回しの終わりを置く(読めなくて断ったときも、終える)
 	var r: Dictionary = ReplayFile.load_file(path)
 	if not bool(r["ok"]):
 		_replay_notice("REPLAY: 読めない(%s)" % str(r["error"]), true)

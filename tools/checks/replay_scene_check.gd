@@ -263,8 +263,8 @@ func _test_camera() -> void:
 	_ok(sc._cam_edit_paused, "F11 で編集停止中")
 	sc._update_replay_ui()
 	_ok(sc._rec_badge.visible and sc._rec_badge.text.contains("編集停止中"), "編集停止中は左上に表示(%s)" % sc._rec_badge.text)
-	_key(&"replay_cam_next")
-	_ok(sc._cam_kind == Cam.CHASE and sc.third_person, "F8 で Chase(外観視点)")
+	_key(&"replay_cam_2")
+	_ok(sc._cam_kind == Cam.CHASE and sc.third_person, "2 で Chase(外観視点)")
 	_key(&"replay_cam_5")
 	_ok(sc._cam_kind == Cam.OVAL and sc.third_person, "数字キー 5 で Oval を直接選ぶ")
 	_key(&"replay_cam_1")
@@ -328,6 +328,11 @@ func _test_camera() -> void:
 	_ok(sc._cam_eff_kind == int(ev["kind"]), "トラックに従って、種類が決まる(%s)" % Cam.name_of(sc._cam_eff_kind))
 	_ok(sc._cam_track.auto_count() == sc._cam_track.keys.size() and sc._cam_origin_text().begins_with("O·"), "O のキーは由来が O(CAM 行 = %s)。時間軸も、状態を受けて落ちない" % sc._cam_origin_text())
 	_ok(sc._replay_bar != null and sc._replay_bar.get_script() != null, "操作バーの時間軸(replay_timeline.gd)がある")
+	var panel_ctl := sc._replay_bar.get_parent().get_parent() as Control
+	sc._process(0.016)
+	await process_frame
+	await process_frame
+	_ok(panel_ctl.size.x <= 700.0, "操作バーのパネルの幅が、ヘルプの長い行で広がらない(%.0f px)" % panel_ctl.size.x)
 	var n_keys: int = sc._cam_track.keys.size()
 	sc._replay.seek(4.0)
 	sc._replay_physics(0.0)
@@ -335,9 +340,9 @@ func _test_camera() -> void:
 	var z_before: float = sc._cam_shown_zoom()
 	sc._zoom_input(3.0)
 	_ok(sc._cam_shown_zoom() < z_before and sc._cam_track.keys.size() >= n_keys, "トラックに従っている間のホイールは、そのカメラの距離(画角)を、トラックに書く(%.2f → %.2f)" % [z_before, sc._cam_shown_zoom()])
-	_key(&"replay_cam_next")
-	var kn: int = (k_before + 1) % Cam.COUNT
-	_ok(sc._cam_shown_kind() == kn and sc._replay.time == 4.0, "F8 が、その時刻のキーになり、すぐ映像が替わる")
+	_key(&"replay_cam_3")
+	var kn: int = Cam.BROAD
+	_ok(sc._cam_shown_kind() == kn and sc._replay.time == 4.0, "数字キーが、その時刻のキーになり、すぐ映像が替わる")
 	sc._replay.seek(1.0)
 	sc._replay_physics(0.0)
 	var k1: int = sc._cam_shown_kind()
@@ -355,7 +360,8 @@ func _test_camera() -> void:
 	var c3: int = sc._cam_shown_kind()
 	_key(&"replay_cam_2")
 	var c4: int = sc._cam_shown_kind()
-	_ok(c1 == Cam.CHASE and c2 == Cam.CHASE_L and c3 == Cam.CHASE_R and c4 == Cam.CHASE, "2 のキーの繰り返し: Chase → L → R → Chase(%d %d %d %d)" % [c1, c2, c3, c4])
+	_ok(c1 == Cam.CHASE and c2 == Cam.CHASE_L and c3 == Cam.CHASE_R and c4 == Cam.FREE, "2 のキーの繰り返し: Chase → L → R → Free(%d %d %d %d)" % [c1, c2, c3, c4])
+	_key(&"replay_cam_2")
 	_key(&"replay_cam_2")
 	sc._replay_physics(0.0)
 	sc._process(0.016)
@@ -363,6 +369,45 @@ func _test_camera() -> void:
 	_key(&"replay_cam_5")
 	_key(&"replay_cam_2")
 	_ok(sc._cam_shown_kind() == Cam.CHASE, "ほかのカメラから 2 を押すと Chase")
+	# 見回し(; で ON / OFF)。ON の間、向きをトラックに記録し、OFF で正面へ戻す記録を置く。トラックに従っている間は、記録を再生する
+	sc._replay.seek(8.0)
+	sc._replay_physics(0.0)
+	var looks_before: int = sc._cam_track.looks.size()
+	_key(&"replay_look")
+	_ok(sc._look_on, "; で見回し ON")
+	sc._mouse_yaw = 40.0                                          # マウスの見回し(apply_mouse_look が入れる値)
+	sc._mouse_pitch = 10.0
+	sc.look_yaw = 40.0
+	sc.look_pitch = 10.0
+	sc._process(0.016)
+	sc._replay.seek(8.3)
+	sc._replay_physics(0.0)
+	sc._process(0.016)
+	_ok(sc._cam_track.looks.size() >= looks_before + 2, "ON の間、見回しがトラックに記録される(%d → %d)" % [looks_before, sc._cam_track.looks.size()])
+	_key(&"replay_look")
+	_ok(not sc._look_on and sc.look_yaw == 0.0, "もう一度 ; で OFF(正面へ)")
+	var tr = sc._cam_track
+	_ok(tr.look_at(8.3).is_equal_approx(Vector2(40.0, 10.0)) and tr.look_at(8.3 + Track.LOOK_EASE_S + 0.01) == Vector2.ZERO, "OFF で、記録した向きから正面へ戻す")
+	sc._replay.seek(8.3)
+	sc._replay_physics(0.0)
+	_ok(sc._look_now(8.3).is_equal_approx(Vector2(40.0, 10.0)), "OFF のとき、トラックに従って、記録した見回しを再生する")
+	# Free: 選ぶと見回し ON、別のカメラへ替えると OFF(正面へ戻す記録)
+	sc._replay.seek(12.0)
+	sc._replay_physics(0.0)
+	sc._cam_select(Cam.FREE)
+	_ok(sc._look_on and sc._cam_shown_kind() == Cam.FREE, "Free を選ぶと、見回しが ON")
+	var free_key_t: float = -1.0
+	for k in sc._cam_track.keys:
+		if int(k["kind"]) == Cam.FREE:
+			free_key_t = float(k["t"])
+	_ok(absf(free_key_t - sc._replay.time) < 0.3 and int(sc._cam_track.evaluate(free_key_t - 0.5)["kind"]) != Cam.FREE, "Free のキーは、選んだ時刻から(0 秒から Free に書き換えない。キー %s)" % str(sc._cam_track.keys.map(func(k): return [snappedf(float(k["t"]), 0.01), k["kind"]])))
+	sc._cam_pause_toggle()
+	_ok(not sc._look_on, "F11 で編集停止にすると、見回しは OFF(終わりの記録を置く)")
+	sc._cam_pause_toggle()
+	sc._process(0.016)
+	_ok(sc._cam_eff_kind == Cam.FREE and sc._cam_origin_text().begins_with("手動 2·Free"), "CAM 行は「手動 2·Free」(%s)" % sc._cam_origin_text())
+	sc._cam_select(Cam.CHASE)
+	_ok(not sc._look_on, "Free から替えると、見回しが OFF")
 	# 保存した最新のトラックのコピーで、開き直す。いじらなければ、新しいファイルは作らない
 	var saved_keys: int = sc._cam_track.keys.size()
 	_ok(sc.replay_open_file(sc._replay_path), "ファイルを開き直せる")

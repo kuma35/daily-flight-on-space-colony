@@ -108,7 +108,7 @@ const BINDINGS := {
 	&"replay_slower": [KEY_DOWN],
 	&"replay_home": [KEY_HOME],
 	&"replay_end": [KEY_END],
-	# リプレイのカメラワーク(R3): F8 = 次のカメラ(手動)、O = 自動でカメラ・トラックを作る、F11 = 編集停止中(カメラ操作を記録しない)⇔ 編集中(既定。操作はトラックに記録される)、
+	# リプレイのカメラワーク(R3): O = 自動でカメラ・トラックを作る、F11 = 編集停止中(カメラ操作を記録しない)⇔ 編集中(既定。操作はトラックに記録される)、
 	# Delete = いまより後のキーを消す。ホイール = ズーム(カメラごと)、マウス・E X S D = 見回し(トラックが空か、編集停止中のとき)
 	# PageUp/PageDown = 演出の速さ(スロー・早送り。編集中だけ。トラックのキーになり、書き出しにも効く)。↑↓ は編集用の速さ(保存しない)
 	&"replay_fx_slower": [KEY_PAGEDOWN],
@@ -121,7 +121,7 @@ const BINDINGS := {
 	&"replay_cam_5": [KEY_5],
 	&"replay_cam_6": [KEY_6],
 	&"replay_cam_7": [KEY_7],
-	&"replay_cam_next": [KEY_F8],
+	&"replay_look": [KEY_SEMICOLON],       # 見回し ON / OFF(再生中。マウス・E X S D。Free は機体のまわりを回る。トラックに記録する。2026-12-10 user 指示)
 	&"replay_cam_pause": [KEY_F11],
 	&"replay_cam_auto": [KEY_O],
 	&"replay_cam_clear": [KEY_DELETE],

@@ -24,16 +24,18 @@ const LEAD := 3
 const OVAL := 4
 const ORBIT := 5
 const FLYBY := 6
-## 左斜め後ろ・右斜め後ろの Chase(2026-12-10 user 指示)。数字キーは持たない(2 を押すたびに Chase → 左 → 右。F8 の巡回にも入る)。
+## 左斜め後ろ・右斜め後ろの Chase(2026-12-10 user 指示)。数字キーは持たない(2 を押すたびに Chase → 左 → 右 → Free。F8 は 2026-12-10 に廃止)。
 ## 番号は、既存のトラックの種類の番号を変えないよう、末尾に足す。
 const CHASE_L := 7
 const CHASE_R := 8
-const COUNT := 9
+## 機体中心の自由カメラ(2026-12-10 user 指示)。機体のまわりを、マウスの見回し(トラックの見回し = yaw・pitch)で回る。数字キーは持たず、2 の巡回の最後(選ぶと見回しが ON になる)。
+const FREE := 9
+const COUNT := 10
 ## 数字キーで直接選べる種類の数(1〜7)。CHASE_L・CHASE_R は 2 のキーの繰り返しで選ぶ。
 const KEY_COUNT := 7
-const NAMES := ["Cockpit", "Chase", "Broad", "Lead", "Oval", "Orbit", "Fly-by", "Chase L", "Chase R"]
-## 2 のキーで巡回する種類(真後ろ → 左斜め後ろ → 右斜め後ろ)。
-const CHASE_GROUP := [CHASE, CHASE_L, CHASE_R]
+const NAMES := ["Cockpit", "Chase", "Broad", "Lead", "Oval", "Orbit", "Fly-by", "Chase L", "Chase R", "Free"]
+## 2 のキーで巡回する種類(真後ろ → 左斜め後ろ → 右斜め後ろ → Free)。
+const CHASE_GROUP := [CHASE, CHASE_L, CHASE_R, FREE]
 ## 左右の斜め後ろの、真後ろからの振れ角(度)。機体の上向きの軸のまわり。
 const CHASE_SIDE_DEG := 35.0
 
@@ -76,18 +78,33 @@ static func zoom_limits(kind: int) -> Vector2:
 
 ## 種類 kind を選ぶ数字キーの番号(1 始まり。CHASE_L・CHASE_R は 2)。
 static func key_of(kind: int) -> int:
-	return CHASE + 1 if (kind == CHASE_L or kind == CHASE_R) else kind + 1
+	return CHASE + 1 if CHASE_GROUP.has(kind) else kind + 1
 
 
-## 2 のキーを押したときの次の種類: Chase 系なら Chase → 左 → 右 → Chase、それ以外なら Chase。
+## 2 のキーを押したときの次の種類: Chase 系なら Chase → 左 → 右 → Free → Chase、それ以外なら Chase。
 static func next_chase(current: int) -> int:
 	var i: int = CHASE_GROUP.find(current)
 	return CHASE if i < 0 else CHASE_GROUP[(i + 1) % CHASE_GROUP.size()]
 
 
-## 一人称以外で、追尾の距離(機体の大きさに依らない固定の距離)を使う種類か。
+## 追尾の距離(機体の大きさに依らない固定の距離。ズームは chase_zoom を共有)を使う種類か。
 static func is_chase_like(kind: int) -> bool:
 	return CHASE_GROUP.has(kind)
+
+
+## 2 のキーの巡回(Chase・左・右・Free)に入る種類か。
+static func in_chase_group(kind: int) -> bool:
+	return CHASE_GROUP.has(kind)
+
+
+## 操作バーの凡例のチップの番号(0 始まり。2 のキーの種類は 1)。
+static func chip_of(kind: int) -> int:
+	return key_of(kind) - 1
+
+
+## 数字キーの表示。
+static func key_text(kind: int) -> String:
+	return str(key_of(kind))
 
 
 static func name_of(kind: int) -> String:
@@ -117,7 +134,8 @@ static func look(cam_pos: Vector3, target: Vector3, up: Vector3) -> Transform3D:
 
 ## カメラの位置・向き。pos・basis = 機体(Godot の軸: 機首 = -z、右 = x、上 = y)。t = 再生の時刻(s)。scale = 距離の倍率(dist × 機体の大きさの比)。
 ## player = 経路を調べる ReplayPlayer(フライバイだけが使う。null ならその場の機体の先)。chase_up・chase_back = 追尾の位置(機体の局所。m)。
-static func compute(kind: int, pos: Vector3, basis: Basis, t: float, scale: float, player = null, chase_up := 3.5, chase_back := 13.0) -> Transform3D:
+## look_yaw・look_pitch(度)= 見回し。FREE だけが使う(機体のまわりを回る)。ほかの種類は、呼ぶ側が、その場の首振りとして重ねる。
+static func compute(kind: int, pos: Vector3, basis: Basis, t: float, scale: float, player = null, chase_up := 3.5, chase_back := 13.0, look_yaw := 0.0, look_pitch := 0.0) -> Transform3D:
 	var up: Vector3 = physics.up_at(pos)
 	var nose := -basis.z
 	var f := heading(nose, up, basis.y)
@@ -131,6 +149,10 @@ static func compute(kind: int, pos: Vector3, basis: Basis, t: float, scale: floa
 			# 追尾の位置を、機体の上向きの軸のまわりに振る(左 = −、右 = +)。向きも同じだけ振るので、機体を見る角度は Chase と同じ
 			var bb := basis * Basis(Vector3.UP, deg_to_rad(CHASE_SIDE_DEG) * (-1.0 if kind == CHASE_L else 1.0))
 			return Transform3D(bb, pos + bb * Vector3(0.0, chase_up, chase_back) * scale)
+		FREE:
+			# 通常の追尾と同じ式(f16_scene.gd の _update_view): 見回しの向きに合わせて、機体のまわりを回る
+			var lk := basis * Basis(Vector3.UP, deg_to_rad(look_yaw)) * Basis(Vector3.RIGHT, deg_to_rad(look_pitch))
+			return Transform3D(lk, pos + lk * Vector3(0.0, chase_up, chase_back) * scale)
 		BROAD:
 			var c := pos + r * (BROAD_SIDE * scale) + up * (BROAD_UP * scale)
 			return look(c, pos, up)

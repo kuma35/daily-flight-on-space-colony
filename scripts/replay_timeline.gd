@@ -9,8 +9,8 @@ extends Control
 
 const Cam = preload("res://scripts/replay_camera.gd")
 
-## カメラ別の色(Cockpit・Chase・Broad・Lead・Oval・Orbit・Fly-by・Chase L・Chase R)。図解アーティファクトと同じ。
-const COLORS := [Color("8a8a85"), Color("2b5fd9"), Color("1f9d6b"), Color("d98a1f"), Color("a24bd1"), Color("d9402b"), Color("128aa3"), Color("5b86e0"), Color("1c428f")]
+## カメラ別の色(Cockpit・Chase・Broad・Lead・Oval・Orbit・Fly-by・Chase L・Chase R・Free)。図解アーティファクトと同じ。
+const COLORS := [Color("8a8a85"), Color("2b5fd9"), Color("1f9d6b"), Color("d98a1f"), Color("a24bd1"), Color("d9402b"), Color("128aa3"), Color("5b86e0"), Color("1c428f"), Color("c24f8a")]
 const BAR_HEIGHT := 22.0
 const FONT_SIZE := 12
 const PAD := 4.0                         # 帯の中の、ラベルの左の余白(px)
@@ -48,7 +48,7 @@ func set_state(duration: float, time: float, keys: Array, in_t: float, out_t: fl
 
 ## 帯のラベルの候補(長い順)。auto = O 由来。
 static func label_candidates(kind: int, auto: bool) -> PackedStringArray:
-	var n := str(Cam.key_of(kind))
+	var n := Cam.key_text(kind)
 	var name := Cam.name_of(kind)
 	if auto:
 		return PackedStringArray(["O %s" % name, "O %s" % n, "O"])
@@ -70,7 +70,7 @@ func _draw() -> void:
 	var fw := func(text: String) -> float: return font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, FONT_SIZE).x
 	var dim := 0.35 if _paused else 1.0                       # 編集停止中は、トラックに従わないので、帯を暗くする
 	draw_rect(Rect2(0.0, 0.0, w, h), Color(0.1, 0.1, 0.1, 0.8))
-	var manual := "手動 %d %s" % [Cam.key_of(_manual_kind), Cam.name_of(_manual_kind)]
+	var manual := "手動 %s %s" % [Cam.key_text(_manual_kind), Cam.name_of(_manual_kind)]
 	if _keys.is_empty():                                        # トラックが無い: 手動のカメラの 1 本の帯
 		var col: Color = COLORS[clampi(_manual_kind, 0, COLORS.size() - 1)]
 		draw_rect(Rect2(0.0, 0.0, w, h), Color(col, 0.35 if _paused else 0.55))

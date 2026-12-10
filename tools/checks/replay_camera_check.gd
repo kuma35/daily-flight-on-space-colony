@@ -42,6 +42,7 @@ func _main() -> void:
 	_test_track()
 	_test_fx_speed()
 	_test_json()
+	_test_looks()
 	_test_generate()
 	print("カメラワークのチェック: %s" % ("OK" if _failed == 0 else "NG %d 件" % _failed))
 	quit(0 if _failed == 0 else 1)
@@ -99,8 +100,8 @@ func _test_rigs() -> void:
 	for cx in [cl, cr]:
 		_ok(((pos - cx.origin).normalized()).dot(-cx.basis.z) > 0.95, "Chase L / R は機体の方を向く")
 	_ok(Cam.key_of(Cam.CHASE_L) == 2 and Cam.key_of(Cam.CHASE_R) == 2 and Cam.key_of(Cam.FLYBY) == 7 and Cam.key_of(Cam.COCKPIT) == 1, "数字キーの番号(Chase L / R は 2)")
-	_ok(Cam.next_chase(Cam.CHASE) == Cam.CHASE_L and Cam.next_chase(Cam.CHASE_L) == Cam.CHASE_R and Cam.next_chase(Cam.CHASE_R) == Cam.CHASE and Cam.next_chase(Cam.BROAD) == Cam.CHASE, "2 のキーの巡回: Chase → L → R → Chase。ほかからは Chase")
-	_ok(Cam.COUNT == 9 and Cam.KEY_COUNT == 7 and Cam.NAMES.size() == Cam.COUNT, "種類の数")
+	_ok(Cam.next_chase(Cam.CHASE) == Cam.CHASE_L and Cam.next_chase(Cam.CHASE_L) == Cam.CHASE_R and Cam.next_chase(Cam.CHASE_R) == Cam.FREE and Cam.next_chase(Cam.FREE) == Cam.CHASE and Cam.next_chase(Cam.BROAD) == Cam.CHASE, "2 のキーの巡回: Chase → L → R → Free → Chase。ほかからは Chase")
+	_ok(Cam.COUNT == 10 and Cam.KEY_COUNT == 7 and Cam.NAMES.size() == Cam.COUNT, "種類の数")
 	for kind in [Cam.BROAD, Cam.LEAD, Cam.OVAL, Cam.ORBIT]:
 		var x := Cam.compute(kind, pos, b, 3.0, 1.0)
 		var to_ac := (pos - x.origin).normalized()
@@ -332,6 +333,61 @@ func _test_json() -> void:
 	_ok(w.load_file(path) and w.keys == t.keys, "ファイルの往復")
 	_ok(not Track.new().load_file("user://no_such.cam"), "無いファイルは false")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+
+## 見回しの系列(トラックの `looks`)と、Free(機体のまわりを回る)
+func _test_looks() -> void:
+	var t := Track.new()
+	_ok(t.look_at(5.0) == Vector2.ZERO, "見回しの無いトラックは 0")
+	t.set_look(2.0, 10.0, 5.0)
+	t.set_look(2.1, 20.0, 6.0)
+	t.set_look(2.2, 30.0, 7.0)
+	_ok(t.look_at(1.0) == Vector2.ZERO, "最初の記録より前は 0")
+	_ok(absf(t.look_at(2.15).x - 25.0) < 1e-3 and absf(t.look_at(2.15).y - 6.5) < 1e-3, "間は線形(%s)" % str(t.look_at(2.15)))
+	_ok(t.look_at(9.0) == Vector2(30.0, 7.0), "最後の記録より後は、最後の値")
+	# 上書き: 先の古い記録を消して置く
+	t.set_look(2.1, -40.0, 0.0)
+	_ok(t.looks.size() == 2 and t.look_at(9.0) == Vector2(-40.0, 0.0), "先 LOOK_AHEAD 秒の古い記録を消して上書きする(%d)" % t.looks.size())
+	# yaw は短い方の向きへ(±180° をまたぐ)
+	var w := Track.new()
+	w.set_look(0.0, 170.0, 0.0)
+	w.set_look(1.0, -170.0, 0.0)
+	_ok(absf(absf(w.look_at(0.5).x) - 180.0) < 1e-3, "±180° をまたぐ補間は、短い方(%.1f)" % w.look_at(0.5).x)
+	# 終わり: いまの向きから、LOOK_EASE_S 秒で正面へ
+	var e := Track.new()
+	e.set_look(3.0, 60.0, 20.0)
+	e.end_look(3.2, 60.0, 20.0)
+	_ok(e.look_at(3.2) == Vector2(60.0, 20.0) and e.look_at(3.2 + Track.LOOK_EASE_S) == Vector2.ZERO and e.look_at(10.0) == Vector2.ZERO, "終わりは、正面へ戻して保つ")
+	_ok(absf(e.look_at(3.2 + Track.LOOK_EASE_S * 0.5).x - 30.0) < 1e-3, "戻る途中は線形")
+	# JSON の往復・古いファイル・壊れた項目
+	var u := Track.new()
+	_ok(u.from_json(e.to_json()) == 0 and u.looks.size() == e.looks.size() and u.look_at(3.2).is_equal_approx(Vector2(60.0, 20.0)), "見回しは JSON の往復で残る")
+	var oldfmt := Track.new()
+	oldfmt.from_json("{\"format\": 1, \"keys\": [{\"t\": 0, \"kind\": 1}]}")
+	_ok(oldfmt.looks.is_empty() and not oldfmt.to_json().contains("looks"), "見回しの無い古いファイルは空。空は書かない")
+	var bad := Track.new()
+	bad.from_json("{\"format\": 1, \"keys\": [], \"looks\": [[1, 2, 3], [\"x\", 1, 1], [2], 5, [-1, 0, 0], [0.5, 400, 200]]}")
+	_ok(bad.looks.size() == 2 and bad.look_at(0.5) == Vector2(40.0, 90.0), "壊れた項目は捨て、角度は範囲に収める(%d)" % bad.looks.size())
+	# Delete(take_after)は、見回しも消す。clear も
+	var d := Track.new()
+	d.set_key(0.0, Cam.CHASE, 1.0, 0.0)
+	d.set_look(1.0, 10.0, 0.0)
+	d.set_look(5.0, 20.0, 0.0)
+	d.take_after(3.0)
+	_ok(d.looks.size() == 2 and d.look_at(100.0) == Vector2.ZERO and d.look_at(1.0) == Vector2(10.0, 0.0), "take_after は、後ろの見回しも消し、向いたまま残さず正面へ戻す")
+	d.clear()
+	_ok(d.looks.is_empty(), "clear は見回しも消す")
+	# Free: 通常の追尾と同じ式で、見回しの向きに合わせて機体のまわりを回る
+	var pos := Vector3(500.0, 2950.0, 0.0)
+	var b := _basis_x()
+	var f0 := Cam.compute(Cam.FREE, pos, b, 0.0, 1.0, null, 5.0, 26.0)
+	var c0 := Cam.compute(Cam.CHASE, pos, b, 0.0, 1.0, null, 5.0, 26.0)
+	_ok(f0.origin.is_equal_approx(c0.origin), "Free の見回し 0 は Chase と同じ位置")
+	var f90 := Cam.compute(Cam.FREE, pos, b, 0.0, 1.0, null, 5.0, 26.0, 90.0, 0.0)
+	_ok(absf((f90.origin - pos).length() - (c0.origin - pos).length()) < 1e-3 and (f90.origin - pos).dot(c0.origin - pos) < 0.1 * (c0.origin - pos).length_squared(), "見回し 90° で、機体のまわりを同じ距離で回る(真後ろから横へ)")
+	_ok((-f90.basis.z).dot((pos - f90.origin).normalized()) > 0.9, "回っても、機体の方を向く")
+	_ok(Cam.is_chase_like(Cam.FREE) and Cam.in_chase_group(Cam.FREE), "Free は距離を Chase と共有し、2 のキーの巡回に入る")
+	_ok(Cam.key_text(Cam.FREE) == "2" and Cam.chip_of(Cam.FREE) == 1 and Cam.chip_of(Cam.CHASE_R) == 1 and Cam.chip_of(Cam.FLYBY) == 6, "凡例のチップの番号")
 
 
 func _test_generate() -> void:
