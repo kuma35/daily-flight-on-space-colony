@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Daily Flight on Space Colony — 操作の図解</title>
+<style>
+:root{--bg:#f4f5f2;--surface:#fff;--ink:#1d2320;--muted:#5d6762;--line:#d4d8d2;--acc:#2a62c9;color-scheme:light}
+@media (prefers-color-scheme:dark){:root{--bg:#15191a;--surface:#1d2324;--ink:#e7ebe8;--muted:#9aa5a0;--line:#323b3c;--acc:#7aa5f2;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 "Noto Sans JP",system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:32px 16px 64px;display:flex;flex-direction:column;gap:20px}
+h1{font:700 26px/1.3 "BIZ UDPGothic","Noto Sans JP",system-ui,sans-serif;margin:0}
+p{margin:0}.mut{color:var(--muted)}
+a.card{display:block;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px 16px;color:inherit;text-decoration:none}
+a.card:hover,a.card:focus-visible{border-color:var(--acc);outline:none}
+a.card b{display:block;color:var(--acc);font-size:17px}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Daily Flight on Space Colony — 操作の図解</h1>
+    <p class="mut">スペース・コロニー内を飛ぶゲームの、操作とリプレイ機能の図解。キーボードの図をクリックすると、説明が出る。</p>
+  </header>
+  <a class="card" href="aircraft-keys.html"><b>機体ごとの操作一覧</b>ロボット(室内・室外)・ビークル・飛行機 5 機種の操作を、機体を選んでキーボードの図で見る。</a>
+  <a class="card" href="replay-keys.html"><b>リプレイの操作一覧</b>リプレイ(再生・カメラ・書き出し)のキー・マウス・画面上のボタン。</a>
+  <a class="card" href="camera-track.html"><b>リプレイのカメラ・トラック 図解</b>記録とカメラ・トラックの関係を、動画編集の考え方で。触って試せる模型つき。</a>
+  <p class="mut">ゲーム本体・ソース: <a href="https://github.com/kuma35/daily-flight-on-space-colony">GitHub のリポジトリ</a></p>
+</main>
+</body>
+</html>

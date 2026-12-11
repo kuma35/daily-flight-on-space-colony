@@ -43,9 +43,9 @@ func _physics_process(_delta: float) -> bool:
 		_scene.vehicle.pitch_pivot.rotation.x = deg_to_rad(-35.0)                                 # 少し見下ろす
 	elif _frames == 3:
 		var player: Node3D = _scene.get_node("Player")
-		# 窓(+Z)のほうを向く。見回しは、カメラの首(camera_rig)を回す
+		# 窓(+Z)のほうを向く(main.tscn の Player が、初めから +Z を向いている)。見回しは、カメラの首(camera_rig)を回す
 		player.global_position = Vector3(0.0, 0.0, 3.2) if SHOTS[_index][2] == "indoor_near" else Vector3(0.0, 0.0, 0.0)
-		player.get_node("CameraRig").rotation.y = PI + deg_to_rad(SHOTS[_index][3])
+		player.get_node("CameraRig").rotation.y = deg_to_rad(SHOTS[_index][3])
 		var pitch: float = SHOTS[_index][4] if SHOTS[_index].size() > 4 else 8.0
 		player.get_node("CameraRig/PitchPivot").rotation.x = deg_to_rad(pitch)
 		player.toggle_view()                                                  # 一人称

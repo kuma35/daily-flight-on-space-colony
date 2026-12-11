@@ -408,6 +408,25 @@ python3 tools/city.py kasaoka all                           # terrain → strip 
 - 検査(`tools/checks/terrain_*.gd`)の一部は、特定の都市(奥多摩の湖など)を決め打ちしている(その都市が無ければ飛ばす)。新しい都市は、`city.py check` と、描画(`terrain_render_check`)で確かめる。
 - ネットワーク・ダウンロードの量: 各ツールにキャッシュと待ち時間がある。PLATEAU のダウンロードは、ファイルごとに 1 回だけ。
 
+## 元データの削除と取り直し(purge・restore。2026-12-11)
+
+建物の生の GML(`cities/<都市>/bldg_raw_*` と共有キャッシュ `gml_cache`)は、都市ごとに数 GB になる(浜松 約 2.5 GB・倉敷 約 3 GB)。
+`bldg`(箱化)と `lod2` が済めば、ゲームにも `install` にも要らないので、消してディスクを空けられる。
+
+```sh
+python3 tools/city.py <都市> status          # 末尾に「生の GML: 約 x GB(消す: …)」
+python3 tools/city.py <都市> purge           # 消すものの一覧と大きさだけ(消さない)
+python3 tools/city.py <都市> purge --yes     # 消す
+python3 tools/city.py <都市> restore         # 同じ ZIP・計画から取り直す(生の GML だけ)
+```
+
+- 残すもの: 帯(`strip`)・地域格子(`region`)・建物の箱(`bldg_strip`)・`lod2`・`lod2scan`・設定・計画・ライブラリ・段階の記録。**出典**は、設定の `datasets`(ZIP の URL)・`CREDITS.md` と、消したときの記録 `cities/<都市>/purged.json`(日時・消した大きさ・出典の ZIP・置き場の鍵)に残る。
+- `bldg` 段階が「済」でない、または LOD2 の選定があるのに `lod2` が「済」でないときは、`purge` は断る(消すと作り直せない。`--force` で消せる)。
+- purge のあと、`bldg` は「済」のまま。`all` は、生の GML を取り直さない(**上流の `strip`・計画・`params.bldg`・選定が変わって `bldg` が「古い」になれば、`bldg` が回り、全部取り直す**)。**`lod2-map`、`lod2`(最新でないとき・`--force`)は、生の GML を使うので、先に `restore`**(ない状態で実行すると、その案内が出る)。
+- `restore` は、箱化をしない(箱は残してある)。ゲームのためのデータキャッシュ(`gml_cache`)も作らない(`lod2-scan`・`bldg` が、また必要なら作る)。置き場の鍵(ZIP の URL・計画)が変わっていれば、新しい鍵で取り、`bldg` が「古い」になる。
+- 検査: `tools/checks/city_check.py`(purge・restore の状態遷移。ネットワーク不要)。実際の取り直しは、小さい都市(okutama2)で、元と同一になることを確かめた(2026-12-11)。
+- `plateau/` 直下にあった、`city.py` 以前の `*_bldg_raw*`(豊橋・倉敷・奥多摩。約 4.4 GB)は、2026-12-11 に、1 回だけ手で消した(ZIP から取り直せる。`city.py` では再生成できない旧い経路)。
+
 ## 検査
 
 `python3 -I tools/plateau/catalog.py --self-test`(索引・突き合わせ)、`python3 -I tools/plateau/lod2_to_strip.py --self-test`(複数の市・サブフォルダ)、Godot の `terrain_lod2_check.gd`(サブフォルダ・`..` の拒否)。

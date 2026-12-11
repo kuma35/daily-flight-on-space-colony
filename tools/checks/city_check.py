@@ -443,6 +443,61 @@ _baks = [n for n in os.listdir(fake.library) if n.startswith("course.json.bak-")
 check("publish_course: 違うライブラリの course.json は、退避してから上書きする", len(_baks) == 1 and '"agl_m": 99' in open(os.path.join(fake.library, _baks[0])).read() and open(_lib_c2, "rb").read() == open(fake.course, "rb").read())
 check("map_server: <都市>_course.json を保存してよい名前に含む", "abc_course.json" in map_server.allowed_names("abc"))
 
+print("\n[purge・restore(生の GML の削除と取り直し)]")
+import argparse  # noqa: E402
+import io  # noqa: E402
+from contextlib import redirect_stdout  # noqa: E402
+cp = city.City("t6")                    # 建物あり(plan・picks は上で作った c のもの。t6 は、自分の plan 名)
+with open(cp.plan, "w", encoding="utf-8") as _f:
+    _f.write('{"center": {"lat": 35, "lon": 137}, "bearing_deg": 90}')
+os.makedirs(cp.work, exist_ok=True)
+for _s in ("terrain", "strip", "bldg"):
+    done(cp, _s)
+os.makedirs(os.path.join(cp.gml_cache, "k"), exist_ok=True)
+with open(os.path.join(cp.gml_cache, "k", "a.gml"), "w") as _f:
+    _f.write("x" * 100)
+with open(os.path.join(cp.bldg_raw, "a.gml"), "w") as _f:
+    _f.write("x" * 100)
+os.makedirs(os.path.join(cp.work, "bldg_raw_oldkey"), exist_ok=True)         # 古い鍵の置き場も消す対象
+keep = [cp.strip, cp.region, cp.bldg_strip]
+ns = lambda **kw: argparse.Namespace(**dict({"yes": False, "force": False}, **kw))    # noqa: E731
+check("purge_targets: bldg_raw_*(全部の鍵)と gml_cache", sorted(os.path.basename(p) for p in city.purge_targets(cp)) == sorted(["gml_cache", os.path.basename(cp.bldg_raw), "bldg_raw_oldkey"]))
+with redirect_stdout(io.StringIO()):
+    city.do_purge(cp, ns())
+check("purge: --yes が無ければ消さない・記録も作らない", os.path.isdir(cp.bldg_raw) and os.path.isdir(cp.gml_cache) and not cp.purged)
+with redirect_stdout(io.StringIO()):
+    city.do_purge(cp, ns(yes=True))
+check("purge --yes: 生の GML(全部の鍵・キャッシュ)が消え、記録が残る", not os.path.exists(cp.bldg_raw) and not os.path.exists(cp.gml_cache) and not os.path.exists(os.path.join(cp.work, "bldg_raw_oldkey")) and cp.purged)
+check("purge: 帯・地域格子・建物の箱は残る", all(os.path.isdir(p) for p in keep))
+_rec = json.load(open(cp.purged_path, encoding="utf-8"))
+check("purged.json: 出典の ZIP・置き場の鍵・消した大きさ", _rec["sources"][0]["zip_url"] == "https://example.invalid/x.zip" and _rec["raw_key"] == cp.raw_key() and sum(r["bytes"] for r in _rec["removed"]) == 200)
+check("purge 後も bldg は済のまま(出力に生の GML を求めない)", cp.state("bldg") == "done" and cp.bldg_raw not in cp.outputs("bldg"))
+check("purge 済みで生の GML が要るとき、restore を案内する", "restore" in (raises(lambda: city.need_raw(cp)) or ""))
+with redirect_stdout(io.StringIO()):
+    city.do_purge(cp, ns(yes=True))                                         # 消すものが無い: 何もしない(落ちない)
+check("purge: 消すものが無ければ、何もしない", cp.purged)
+os.makedirs(cp.bldg_raw, exist_ok=True)
+with open(os.path.join(cp.bldg_raw, "b.gml"), "w") as _f:
+    _f.write("x")
+check("bldg が済でないと、purge は断る(--force なら消す)", (lambda: (os.remove(cp.stamp_path("bldg")), raises(lambda: city.do_purge(cp, ns(yes=True))))[1])() is not None and os.path.isdir(cp.bldg_raw))
+with redirect_stdout(io.StringIO()):
+    city.do_purge(cp, ns(yes=True, force=True))
+check("purge --force は、済でなくても消す", not os.path.exists(cp.bldg_raw))
+_calls = []
+_run = city.run
+city.run = lambda cmd, cwd=None: (_calls.append([str(x) for x in cmd]), os.makedirs(cp.bldg_raw, exist_ok=True))[1]
+with redirect_stdout(io.StringIO()):
+    city.do_restore(cp, ns())
+city.run = _run
+check("restore: bldg_fetch を、計画モード・キャッシュなしで呼び、記録を消す", len(_calls) == 1 and "--plan" in _calls[0] and "--cache" not in _calls[0] and _calls[0][-3] == cp.bldg_raw and not cp.purged and os.path.isdir(cp.bldg_raw))
+with redirect_stdout(io.StringIO()):
+    city.do_restore(cp, ns())                                                # ある: 何もしない(ネットワークに行かない)
+check("restore: 生の GML があれば、何もしない", len(_calls) == 1)
+import shutil as _sh  # noqa: E402
+_sh.rmtree(cp.bldg_raw)
+check("restore: 記録も生の GML も無ければ断る(bldg を案内)", "bldg" in (raises(lambda: city.do_restore(cp, ns())) or ""))
+check("COMMANDS に purge・restore がある", "purge" in city.COMMANDS and "restore" in city.COMMANDS)
+
 print("\n[init の雛形]")
 check("COMMANDS に全段階がある", all(k in city.COMMANDS for k in ("status", "doctor", "coverage", "plan", "terrain", "strip", "bldg", "photo", "lod2-map", "lod2", "install", "check", "all")))
 check("main: 設定が無い都市はエラー終了(1)", city.main(["nothing", "status"]) == 1)

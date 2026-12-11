@@ -132,7 +132,7 @@ func _resize(mesh_node: Node, shape_node: Node, height: float) -> void:
 ## JP: 屋内の初期位置は部屋の中央寄り。
 func reset_to_start() -> void:
 	var player: CharacterBody3D = $Player
-	player.global_transform = Transform3D(Basis.IDENTITY, SceneRouter.INDOOR_SPAWN)
+	player.global_transform = Transform3D(SceneRouter.INDOOR_SPAWN_BASIS, SceneRouter.INDOOR_SPAWN)
 	player.velocity = Vector3.ZERO
 	player.center_view()
 	$GuideUI.show_line("部屋の真ん中に戻った。")

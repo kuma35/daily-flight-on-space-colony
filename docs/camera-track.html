@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>リプレイのカメラ・トラック 図解(第 2 版)</title>
+<style>
+:root{--bg:#f7f7f5;--fg:#1d1d1b;--mut:#6b6b66;--card:#fff;--line:#d9d9d3;--acc:#2b5fd9}
+@media(prefers-color-scheme:dark){:root{--bg:#161614;--fg:#ececE8;--mut:#9a9a94;--card:#222220;--line:#3a3a36;--acc:#6f95f2}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.7 system-ui,"Hiragino Sans","Noto Sans JP",sans-serif}
+main{max-width:940px;margin:0 auto;padding:24px 16px 80px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:18px;margin:36px 0 8px;border-left:4px solid var(--acc);padding-left:10px}
+p{margin:6px 0}.mut{color:var(--mut)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:10px 0}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+button{font:inherit;border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:8px;padding:6px 12px;cursor:pointer}
+button:hover{border-color:var(--acc)}button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+button.stop.on{background:#d9402b;border-color:#d9402b}
+kbd{font:12px ui-monospace,monospace;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;background:var(--bg)}
+.tl{position:relative;height:56px;border:1px solid var(--line);border-radius:6px;background:var(--bg);overflow:hidden;cursor:pointer}
+.blk{position:absolute;top:0;bottom:0;color:#fff;font-size:12px;padding:3px 5px;overflow:hidden;white-space:nowrap;border-right:2px solid var(--bg)}
+.head{position:absolute;top:-2px;bottom:-2px;width:2px;background:#000;box-shadow:0 0 0 1px #fff}
+.ticks{position:relative;height:18px;font-size:11px;color:var(--mut)}.ticks span{position:absolute;transform:translateX(-50%)}
+.screen{width:min(100%,560px);aspect-ratio:16/9;margin:8px auto;border-radius:8px;border:6px solid #111;box-shadow:0 2px 8px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;color:#fff;font-size:20px;font-weight:600;flex-direction:column;transition:background .25s;position:relative}
+.screen small{font-size:12px;font-weight:400;opacity:.9}
+.note{border-left:4px solid #d9402b;background:color-mix(in srgb,#d9402b 10%,var(--card));padding:8px 12px;border-radius:6px}
+.paused{position:absolute;left:8px;top:6px;font-size:13px;background:#d9402b;border-radius:4px;padding:0 8px;display:none}
+.files{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.fbox{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--bg);font-size:13px;min-height:90px}
+.fbox b{display:block;margin-bottom:4px}
+.fbox .it{padding:1px 0}.fbox .new{color:#1f9d6b;font-weight:700}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}th{background:var(--bg)}
+#log{font:12px/1.6 ui-monospace,monospace;max-height:140px;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px}
+svg text{font-family:inherit}
+@media(max-width:640px){.files{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1>リプレイのカメラ・トラック 図解(第 2 版)</h1>
+<p class="mut">2026-12-07 の仕様変更(F11 = 編集停止中・複数トラック・コメント・F7 の選択画面)に合わせた版。動画編集の考え方で、リプレイ機能を理解するためのページ。機能の変更に合わせて更新していく。</p>
+
+<h2>1. 全体像: 「撮影済みの素材」と「カット割りの台本」は別物</h2>
+<div class="card">
+<svg viewBox="0 0 860 250" width="100%" role="img" aria-label="リプレイ記録とカメラ・トラックと画面の関係">
+  <defs><marker id="ar" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#888"/></marker></defs>
+  <rect x="10" y="10" width="250" height="80" rx="10" fill="#e8eefc" stroke="#2b5fd9"/>
+  <text x="135" y="38" text-anchor="middle" font-size="15" font-weight="700" fill="#1d1d1b">リプレイ記録 (.dfrp)</text>
+  <text x="135" y="60" text-anchor="middle" font-size="12" fill="#333">機体の動き。飛ぶと自動で保存</text>
+  <text x="135" y="78" text-anchor="middle" font-size="12" fill="#333">+ コメント 1 行 (.dfrp.txt)</text>
+  <rect x="10" y="105" width="250" height="60" rx="10" fill="#fdeee8" stroke="#d9402b"/>
+  <text x="135" y="130" text-anchor="middle" font-size="14" font-weight="700" fill="#1d1d1b">カメラ・トラック A (.cam)</text>
+  <text x="135" y="150" text-anchor="middle" font-size="12" fill="#333">カット割り + コメント 1 行</text>
+  <rect x="10" y="175" width="250" height="60" rx="10" fill="#fdeee8" stroke="#d9402b"/>
+  <text x="135" y="200" text-anchor="middle" font-size="14" font-weight="700" fill="#1d1d1b">カメラ・トラック B (.cam)</text>
+  <text x="135" y="220" text-anchor="middle" font-size="12" fill="#333">A をコピーして編集したもの、など</text>
+  <rect x="340" y="85" width="190" height="80" rx="10" fill="#eee" stroke="#888"/>
+  <text x="435" y="115" text-anchor="middle" font-size="15" font-weight="700" fill="#1d1d1b">再生エンジン</text>
+  <text x="435" y="137" text-anchor="middle" font-size="12" fill="#333">時刻 t を決めて、</text>
+  <text x="435" y="153" text-anchor="middle" font-size="12" fill="#333">その時刻の絵を作る</text>
+  <rect x="610" y="85" width="240" height="80" rx="10" fill="#e6f5ee" stroke="#1f9d6b"/>
+  <text x="730" y="115" text-anchor="middle" font-size="15" font-weight="700" fill="#1d1d1b">画面に映る絵</text>
+  <text x="730" y="137" text-anchor="middle" font-size="12" fill="#333">機体の動き(記録)</text>
+  <text x="730" y="153" text-anchor="middle" font-size="12" fill="#333">+ カメラの位置(トラック)</text>
+  <path d="M260 50 L340 110" stroke="#888" stroke-width="2" marker-end="url(#ar)" fill="none"/>
+  <path d="M260 135 L340 125" stroke="#888" stroke-width="2" marker-end="url(#ar)" fill="none"/>
+  <path d="M260 205 L340 140" stroke="#888" stroke-width="2" marker-end="url(#ar)" fill="none"/>
+  <path d="M530 125 L610 125" stroke="#888" stroke-width="2" marker-end="url(#ar)" fill="none"/>
+</svg>
+<p><b>ポイント</b>: 機体の動き(記録)は<b>一度撮ったら変わらない素材</b>。トラックは、その素材を<b>どう見せるかの編集データ</b>。1 つの記録に、トラックをいくつでも持てる(「ゆっくり見せる版」「短くまとめた版」など)。</p>
+<p class="mut">映画に例えると、記録 = 全方向から撮ってある映像。トラック = 編集者のカット割り表。台本が複数あっても、素材は 1 つ。</p>
+</div>
+
+<h2>2. 新しい操作の流れ</h2>
+<div class="card">
+<ol style="margin:0;padding-left:20px">
+<li><b>F7</b> で選択画面を開く → リプレイを選ぶ → トラックを選ぶ(キーの一覧で中身を確認)→ 再生。</li>
+<li>再生が始まるとき、選んだトラックを<b>メモリにコピー</b>して、そのコピーを編集する(元は変わらない)。</li>
+<li>何も操作せずに終われば、<b>何も残らない</b>(新しいファイルは作られない)。</li>
+<li><b>1〜7・F8・9・0・ホイール・R</b> などを操作した瞬間に、コピーが<b>新しいトラックのファイル</b>になり、以後の操作が記録される。</li>
+<li>記録したくないとき(ただ眺めたいとき)は <b>F11 = 編集停止中</b>。もう一度で戻る。</li>
+</ol>
+</div>
+
+<h2>3. 触って理解する(仕組みの模型)</h2>
+<div class="card">
+<p>横軸 = リプレイの時刻。色つきの帯 = トラックの「どの区間をどのカメラが映すか」。黒い縦線 = 再生ヘッド。<b>帯をクリック / ドラッグで時刻を動かせる。</b>下の「ファイル」で、トラックのファイルが増える・増えないを確かめられる。</p>
+<div class="screen" id="screen"><span id="paused" class="paused">■ 編集停止中</span><span id="scr1">Chase</span><small id="scr2"></small></div>
+<div class="ticks" id="ticks"></div>
+<div class="tl" id="tl"></div>
+<div class="row" style="margin-top:10px">
+  <button id="bPlay">▶ 再生 / 停止 <kbd>Space</kbd></button>
+  <button id="bStop" class="stop">■ 編集停止中にする <kbd>F11</kbd></button>
+  <span>状態: <b id="modeTxt"></b></span>
+</div>
+<div class="row" style="margin-top:8px">
+  <button id="bAuto">自動作成 <kbd>R</kbd></button>
+  <button id="bDel">いまより後のキーを消す <kbd>Delete</kbd></button>
+  <button id="bReopen">F7 → 再生(最新トラックをコピーして開き直す)</button>
+</div>
+<div class="row" style="margin-top:8px" id="camBtns"></div>
+<div class="files" style="margin-top:10px">
+  <div class="fbox"><b>ディスク上のトラックのファイル(新しい順)</b><div id="fileList"></div></div>
+  <div class="fbox"><b>いま編集しているもの(メモリ上の作業用コピー)</b><div id="workInfo"></div></div>
+</div>
+<p class="mut" style="margin-top:8px">試し方: ① 「F7 → 再生」を押す(何も増えない)→ ② 再生して途中で停止し、数字ボタンを 1 つ押す(新しいトラックが 1 つ増える)→ ③ 「F11」で編集停止中にして、別の数字ボタン(何も記録されない)→ ④ もう一度 F11 → ⑤ 「F7 → 再生」(最新トラックのコピーで始まる)。</p>
+<div id="log"></div>
+</div>
+
+<h2>4. 2 つの状態</h2>
+<div class="card">
+<svg viewBox="0 0 860 190" width="100%" role="img" aria-label="編集中と編集停止中の切り替え">
+  <defs><marker id="ar2" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8 z" fill="#666"/></marker></defs>
+  <rect x="30" y="40" width="330" height="110" rx="12" fill="#e8eefc" stroke="#2b5fd9"/>
+  <text x="195" y="72" text-anchor="middle" font-size="17" font-weight="700" fill="#1d1d1b">編集中(既定)</text>
+  <text x="195" y="96" text-anchor="middle" font-size="12" fill="#333">画面は、トラックのとおりに映る</text>
+  <text x="195" y="114" text-anchor="middle" font-size="12" fill="#333">1〜7・F8・9・0・ホイール・R・Delete →</text>
+  <text x="195" y="132" text-anchor="middle" font-size="12" fill="#333">作業用コピーに記録(最初の 1 回で新ファイルになる)</text>
+  <rect x="500" y="40" width="330" height="110" rx="12" fill="#fdeee8" stroke="#d9402b"/>
+  <text x="665" y="72" text-anchor="middle" font-size="17" font-weight="700" fill="#1d1d1b">編集停止中(F11)</text>
+  <text x="665" y="96" text-anchor="middle" font-size="12" fill="#333">手動。カメラ・ズーム・見回しは見るだけ</text>
+  <text x="665" y="114" text-anchor="middle" font-size="12" fill="#333">何も記録しない。トラックにも従わない</text>
+  <text x="665" y="132" text-anchor="middle" font-size="12" fill="#333">R・Delete は断られる</text>
+  <path d="M360 80 L500 80" stroke="#666" stroke-width="2" marker-end="url(#ar2)" fill="none"/>
+  <path d="M500 112 L360 112" stroke="#666" stroke-width="2" marker-end="url(#ar2)" fill="none"/>
+  <text x="430" y="72" text-anchor="middle" font-size="12" fill="#555">F11</text>
+  <text x="430" y="132" text-anchor="middle" font-size="12" fill="#555">F11</text>
+</svg>
+<p class="mut">旧版の「REC(記録中)」「手動」「トラックに従う」の 3 つは、この 2 つにまとまった。旧版の Backspace(記録の停止)は、F11 に代わった。いまの Backspace は、書き出し区間を消すキー。</p>
+</div>
+
+<h2>5. 操作の対応表</h2>
+<div class="card" style="overflow-x:auto">
+<table>
+<tr><th>キー</th><th>編集中(既定)</th><th>編集停止中(F11)</th></tr>
+<tr><td><kbd>1</kbd>〜<kbd>7</kbd> / <kbd>F8</kbd></td><td>その時刻にキーを置く(以後、そのカメラ)</td><td>カメラを変えるだけ(記録しない)</td></tr>
+<tr><td>ホイール</td><td>いまのカメラの距離(画角)を、その時刻のキーに書く</td><td>ズームするだけ(記録しない)</td></tr>
+<tr><td><kbd>9</kbd> / <kbd>0</kbd></td><td>9 = 標的から自機を見る(From Tgt)、0 = 自機から標的を見る(To Tgt)。キーを置く(切り替えはカット)</td><td>見るだけ(記録しない)</td></tr>
+<tr><td><kbd>8</kbd></td><td colspan="2">カメラではなく<b>帯</b>(自機の経路の表示)の切り替え。トラックには記録しない</td></tr>
+<tr><td><kbd>R</kbd></td><td>自動のカット割りで、作業用コピーを置き換える(元のトラックは無傷)</td><td>断られる</td></tr>
+<tr><td><kbd>Delete</kbd></td><td>いまの時刻より後のキーを消す(全部消すなら Home → Delete)</td><td>断られる</td></tr>
+<tr><td><kbd>F11</kbd></td><td>編集停止中へ</td><td>編集中へ</td></tr>
+<tr><td><kbd>Space</kbd> <kbd>←</kbd><kbd>→</kbd></td><td colspan="2">再生・停止・5 秒移動(保存しない。どちらの状態でも同じ)</td></tr>
+<tr><td><kbd>F7</kbd></td><td colspan="2">リプレイ・トラックの選択画面(キー一覧・コメントの編集・トラックの削除・リプレイの削除)。F6 = いまの飛行を、最新のトラックのコピーで再生</td></tr>
+</table>
+<p class="mut">再生の速さ(↑↓)と演出の速さ(PageUp/Down)は、2026-12-10 に廃止した。</p>
+</div>
+
+<h2>5b. 追記(2026-12-11)</h2>
+<div class="card">
+<ul style="margin:0;padding-left:20px">
+<li><b>最短の長さの保護はやめた</b>: F1 の「最短の長さ」より短い記録は、トラック・コメントがあっても、場面を出るとき・F1 で機能を切るときに消える。</li>
+<li><b>F7 の「リプレイを削除」</b>: 確認(はい (Y) / いいえ (N))のあと、リプレイ・トラック・コメントを消す。記録中・再生中のものは押せない。</li>
+<li><b>F6 = 再生</b>: F7 を開いたままなら、選んでいるリプレイを再生する。開いていなければ、いまの飛行を再生する。</li>
+<li><b>標的を使うカメラ</b>: 9 = 標的から自機を見る(標的の向こう側 26 m から)、0 = 自機から標的を見る(HUD は隠す)。標的 = 選んでいる標的、無ければ最も近い標的。標的が無い記録では、9 は Chase、0 は Cockpit と同じ。</li>
+</ul>
+<p class="note" style="margin-top:10px"><b>[NOTE!]</b> 9 のカメラで 8(帯)を出すと、帯が標的に付いて見えることがある。帯は自機の経路(先頭は自機の 42.5 m 後ろ)で、9 は標的の後ろから自機を見るため、標的が自機を追う対戦では、自機・帯の先頭が標的の陰に重なり、帯が標的の機体の下を通る。仕様どおり(直さない)。</p>
+</div>
+
+<h2>6. 用語集(動画編集の言葉との対応)</h2>
+<div class="card" style="overflow-x:auto">
+<table>
+<tr><th>このゲームの語</th><th>意味</th><th>編集ソフトの言葉</th></tr>
+<tr><td>リプレイ記録</td><td>機体の動きのデータ。撮り直せない素材</td><td>素材(ソースクリップ)</td></tr>
+<tr><td>カメラ・トラック</td><td>時刻 → カメラの表。1 つの記録に複数持てる</td><td>カット割り / タイムライン上のトラック(編集の版)</td></tr>
+<tr><td>キー</td><td>表の 1 行。「この時刻からこのカメラ・このズーム」</td><td>カット点 / キーフレーム</td></tr>
+<tr><td>ブレンド</td><td>切り替えの間、前後のカメラをなめらかに混ぜる(約 1 秒)</td><td>クロスディゾルブ(ブレンド 0 = 瞬間の切り替え = ハードカット)</td></tr>
+<tr><td>作業用コピー</td><td>開いたときに作る、トラックのコピー。いじるまでファイルにしない</td><td>「名前を付けて保存」の前の、未保存の編集</td></tr>
+<tr><td>編集停止中</td><td>カメラ操作を記録しない状態</td><td>(録画を止めて、プレビューだけする)</td></tr>
+<tr><td>コメント</td><td>リプレイごと・トラックごとの 1 行のメモ</td><td>クリップ名・マーカーのメモ</td></tr>
+</table>
+</div>
+</main>
+
+<script>
+const NAMES=["Cockpit","Chase","Broad","Lead","Oval","Orbit","Fly-by","Fixed","From Tgt","To Tgt"];
+const COL=["#8a8a85","#2b5fd9","#1f9d6b","#d98a1f","#a24bd1","#d9402b","#128aa3","#e0b020","#e8607a","#7a45d0"];
+const KEYS=["1","2","3","4","5","6","7","F8","9","0"];
+const DUR=66, BLEND=1.0;
+const SAMPLE=[[0,1],[9,4],[18,2],[21,6],[30,3],[39,6],[48,1],[57,4]];
+let files=[], work={keys:[],path:null,from:null}, t=0, playing=false, fast=1, paused=false, manual=1, seq=0;
+const $=id=>document.getElementById(id);
+function log(s){const d=document.createElement("div");d.textContent=`[${t.toFixed(1)}s] ${s}`;$("log").prepend(d);}
+function stamp(){seq++;return `20261207-10${String(10+seq).padStart(2,"0")}00`}
+function autoKeys(){return SAMPLE.map(([tt,k],i)=>({t:tt,kind:k,blend:i&&k!==6?BLEND:0}))}
+// 実装の cuts_instead_of_blending: Cockpit(0)・Fixed(7)・From Tgt(8)・To Tgt(9) との切り替えはカット
+function cuts(a,b){return [0,7,8,9].includes(a)||[0,7,8,9].includes(b)}
+function evalAt(keys,tt){
+  if(!keys.length)return null;
+  let i=0;keys.forEach((k,n)=>{if(k.t<=tt)i=n});
+  const cur=keys[i];let mix=1,from=cur.kind;
+  if(i>0&&cur.blend>0&&tt-cur.t<cur.blend&&!cuts(keys[i-1].kind,cur.kind)){mix=(tt-cur.t)/cur.blend;from=keys[i-1].kind}
+  return {kind:cur.kind,from,mix};
+}
+function following(){return !paused&&work.keys.length>0}
+function shown(){return following()?evalAt(work.keys,t):{kind:manual,from:manual,mix:1}}
+// 最初に編集したとき、作業用コピーが新しいファイルになる
+function touched(){
+  if(!work.path){
+    work.path=stamp()+".cam";
+    files.unshift({name:work.path,keys:work.keys});
+    log(`最初の編集 → 新しいトラックのファイル ${work.path} ができた(元は変わらない)`);
+  }
+  files.find(f=>f.name===work.path).keys=work.keys;
+}
+function addKey(kind){
+  work.keys=work.keys.filter(k=>k.t!==+t.toFixed(2));
+  work.keys.push({t:+t.toFixed(2),kind,blend:BLEND});
+  work.keys.sort((a,b)=>a.t-b.t);
+}
+function selectCam(k){
+  const prev=shown().kind;manual=k;
+  if(paused){log(`編集停止中: ${NAMES[k]} を見るだけ(記録しない)`);render();return}
+  if(!work.keys.length){work.keys=[{t:0,kind:prev,blend:0}]}   // これまでの映像を 0 秒のキーにしてから足す
+  addKey(k);touched();log(`${NAMES[k]} のキーを追加`);render();
+}
+function reopen(){
+  const latest=files[0];
+  work={keys:latest?latest.keys.map(k=>({...k})):[],path:null,from:latest?latest.name:null};
+  paused=false;t=0;
+  log(latest?`最新トラック ${latest.name} をコピーして再生開始(まだファイルは増えない)`:"トラックが無い: 空の作業用コピーで再生開始");
+  render();
+}
+function render(){
+  const tl=$("tl");tl.innerHTML="";
+  work.keys.forEach((k,i)=>{
+    const end=i+1<work.keys.length?work.keys[i+1].t:DUR;
+    const d=document.createElement("div");d.className="blk";
+    d.style.left=(k.t/DUR*100)+"%";d.style.width=((end-k.t)/DUR*100)+"%";d.style.background=COL[k.kind];
+    d.textContent=`${k.t.toFixed(0)}s ${NAMES[k.kind]}`;tl.appendChild(d);
+  });
+  if(!work.keys.length){tl.innerHTML='<div style="padding:16px;color:var(--mut)">トラックは空(R で自動作成、または数字ボタンで最初のキー)</div>'}
+  const h=document.createElement("div");h.className="head";h.style.left=(t/DUR*100)+"%";tl.appendChild(h);
+  const s=shown();const sc=$("screen");
+  sc.style.background=s.mix<1?`linear-gradient(90deg,${COL[s.from]},${COL[s.kind]})`:COL[s.kind];
+  $("scr1").textContent=NAMES[s.kind]+(s.mix<1?` ← ${NAMES[s.from]} から混ぜ中`:"");
+  $("scr2").textContent=`時刻 ${t.toFixed(1)} s / ${DUR} s`;
+  $("paused").style.display=paused?"inline-block":"none";
+  $("modeTxt").textContent=paused?"編集停止中":"編集中";
+  $("bStop").classList.toggle("on",paused);
+  $("bStop").innerHTML=paused?"▶ 編集を再開する <kbd>F11</kbd>":"■ 編集停止中にする <kbd>F11</kbd>";
+  $("bPlay").classList.toggle("on",playing);
+  $("fileList").innerHTML=files.length?files.map(f=>`<div class="it ${f.name===work.path?"new":""}">${f.name}(${f.keys.length} キー)${f.name===work.path?" ← 編集中":""}</div>`).join(""):'<span class="mut">(トラックのファイルは無い)</span>';
+  $("workInfo").innerHTML=`<div class="it">コピー元: ${work.from?work.from:"(無し)"}</div><div class="it">保存先: ${work.path?`<span class="new">${work.path}</span>`:'<span class="mut">未作成(いじると、新ファイルになる)</span>'}</div><div class="it">キー: ${work.keys.length} 個</div>`;
+}
+function build(){
+  const tk=$("ticks");for(let s=0;s<=DUR;s+=10){const e=document.createElement("span");e.style.left=(s/DUR*100)+"%";e.textContent=s+"s";tk.appendChild(e)}
+  const cb=$("camBtns");cb.innerHTML='<span class="mut">カメラ:</span>';
+  NAMES.forEach((n,i)=>{const b=document.createElement("button");b.innerHTML=`<kbd>${KEYS[i]}</kbd> ${n}`;b.style.borderLeft=`6px solid ${COL[i]}`;b.onclick=()=>selectCam(i);cb.appendChild(b)});
+}
+function seek(ev){const r=$("tl").getBoundingClientRect();t=Math.max(0,Math.min(DUR,(ev.clientX-r.left)/r.width*DUR));render()}
+let drag=false;
+$("tl").addEventListener("pointerdown",e=>{drag=true;seek(e)});
+window.addEventListener("pointermove",e=>{if(drag)seek(e)});
+window.addEventListener("pointerup",()=>drag=false);
+$("bPlay").onclick=()=>{playing=!playing;if(playing&&t>=DUR)t=0;render()};
+$("bStop").onclick=()=>{
+  if(!paused){const s=shown();manual=s.kind;paused=true;log("編集停止中: 以後のカメラ操作は記録しない。トラックにも従わない")}
+  else{paused=false;log("編集を再開: トラックのとおりに映る")}
+  render();
+};
+$("bAuto").onclick=()=>{
+  if(paused){log("編集停止中: R は断られる");return}
+  work.keys=autoKeys();touched();log("自動作成: 作業用コピーのキーを置き換えた(元のトラックは無傷)");render();
+};
+$("bDel").onclick=()=>{
+  if(paused){log("編集停止中: Delete は断られる");return}
+  const n=work.keys.filter(k=>k.t>t).length;
+  if(!n){log("これより後ろにキーは無い");return}
+  work.keys=work.keys.filter(k=>k.t<=t);touched();log(`いまより後のキーを ${n} 個消した`);render();
+};
+$("bReopen").onclick=reopen;
+window.addEventListener("keydown",e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey)return;
+  if(e.target&&e.target.tagName==="BUTTON")e.target.blur();
+  if(e.key===" "){e.preventDefault();$("bPlay").click()}
+  else if(e.key==="F11"){e.preventDefault();$("bStop").click()}
+  else if(e.key==="Delete"){$("bDel").click()}
+  else if(e.key==="r"||e.key==="R"){$("bAuto").click()}
+  else if(/^[1-7]$/.test(e.key)){selectCam(+e.key-1)}
+  else if(e.key==="F8"){e.preventDefault();selectCam(7)}
+  else if(e.key==="9"){selectCam(8)}
+  else if(e.key==="0"){selectCam(9)}
+});
+let last=performance.now();
+setInterval(()=>{const n=performance.now();const dt=(n-last)/1000;last=n;
+  if(playing){t+=dt*fast;if(t>=DUR){t=DUR;playing=false}render()}},50);
+files=[{name:"20261206-195601.cam(旧形式)",keys:autoKeys()}];
+build();reopen();
+log("模型の初期状態: 古いトラックのファイルが 1 つある。「F7 → 再生」を押してからが、実機と同じ流れ");
+</script>
+</body>
+</html>

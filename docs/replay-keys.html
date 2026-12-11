@@ -1,0 +1,357 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>リプレイの操作一覧</title>
+<style>
+:root{
+  --bg:#f4f5f2; --surface:#ffffff; --ink:#1d2320; --muted:#5d6762; --line:#d4d8d2;
+  --key:#e9ece7; --focus:#1d5fd1;
+  --c-entry:#c8392b; --c-time:#2a62c9; --c-cam:#1c8a5a; --c-move:#c27a0e; --c-edit:#8a45b8; --c-export:#0f8296; --c-etc:#8b938e;
+  --font-display:"BIZ UDPGothic","Noto Sans JP",system-ui,sans-serif; --font-body:"Noto Sans JP",system-ui,sans-serif; --font-mono:ui-monospace,"SFMono-Regular",Menlo,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#15191a; --surface:#1d2324; --ink:#e7ebe8; --muted:#9aa5a0; --line:#323b3c; --key:#273031; --focus:#7fb0ff;
+  --c-entry:#ee7566; --c-time:#7aa5f2; --c-cam:#4ec48d; --c-move:#e8a640; --c-edit:#c08ae6; --c-export:#4cc0d4; --c-etc:#7c8782; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#15191a; --surface:#1d2324; --ink:#e7ebe8; --muted:#9aa5a0; --line:#323b3c; --key:#273031; --focus:#7fb0ff;
+  --c-entry:#ee7566; --c-time:#7aa5f2; --c-cam:#4ec48d; --c-move:#e8a640; --c-edit:#c08ae6; --c-export:#4cc0d4; --c-etc:#7c8782; color-scheme:dark;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 var(--font-body)}
+main{max-width:1080px;margin:0 auto;padding:28px 16px 64px;display:flex;flex-direction:column;gap:32px}
+h1{font:700 28px/1.3 var(--font-display);margin:0;text-wrap:balance}
+h2{font:700 20px/1.4 var(--font-display);margin:0 0 12px;text-wrap:balance}
+p{margin:0}
+.lead{color:var(--muted);max-width:68ch}
+section{display:flex;flex-direction:column;gap:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px}
+/* 流れ */
+.flow{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px}
+.step{flex:1 1 170px;border:1px solid var(--line);border-left:5px solid var(--cat);border-radius:6px;background:var(--surface);padding:10px 12px}
+.step b{display:block;font-family:var(--font-display)}
+.step small{color:var(--muted)}
+.arrow{align-self:center;color:var(--muted);font:600 13px var(--font-mono);text-align:center;min-width:54px}
+/* 切り替え */
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.group{display:flex;flex-direction:column;gap:4px}
+.group small{color:var(--muted);font-size:12px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface)}
+.seg button{all:unset;cursor:pointer;padding:7px 14px;font:600 14px var(--font-body);color:var(--muted);border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.seg button:focus-visible,.chip:focus-visible,.key:focus-visible{outline:3px solid var(--focus);outline-offset:1px}
+.chip{all:unset;cursor:pointer;display:inline-flex;gap:6px;align-items:center;padding:4px 10px;border:1px solid var(--line);border-radius:99px;font-size:13px;background:var(--surface)}
+.chip i{width:10px;height:10px;border-radius:50%;background:var(--cat)}
+.chip[aria-pressed="false"]{opacity:.45}
+/* キーボード */
+.kbwrap{overflow-x:auto;padding-bottom:6px}
+.kb{--u:44px;display:grid;grid-template-columns:auto auto auto;gap:14px;width:max-content;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.rows{display:flex;flex-direction:column;gap:5px}
+.row{display:flex;gap:5px;height:var(--u)}
+.gap{width:calc(var(--u)*.5)}
+.key{all:unset;box-sizing:border-box;cursor:pointer;flex:none;width:calc(var(--u)*var(--w,1) + 5px*(var(--w,1) - 1));height:var(--u);border-radius:6px;border:1px solid var(--line);background:var(--key);position:relative;font:600 12px var(--font-mono);color:var(--muted);padding:3px 5px;display:flex;flex-direction:column;justify-content:space-between}
+.key .t{font-size:11px;line-height:1.1;overflow:hidden;white-space:nowrap}
+.key .s{font:500 10px/1.1 var(--font-body);color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:clip}
+.key[data-cat]{background:color-mix(in srgb,var(--cat) 20%,var(--surface));border-color:var(--cat);border-bottom-width:3px;color:var(--ink)}
+.key[data-cat] .t{color:var(--cat);font-weight:700}
+.key.dim{opacity:.22}
+.key[aria-pressed="true"]{outline:3px solid var(--ink);outline-offset:1px;z-index:1}
+.key.changed::after{content:"";position:absolute;top:3px;right:3px;width:7px;height:7px;border-radius:50%;background:var(--ink)}
+.cols{display:flex;flex-direction:column;gap:14px}
+.nav{display:grid;grid-template-columns:repeat(3,var(--u));gap:5px}
+.nav .key{width:var(--u)}
+.arr{display:grid;grid-template-columns:repeat(3,var(--u));gap:5px;margin-top:auto}
+.legend{display:flex;flex-wrap:wrap;gap:8px}
+.detail{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;align-items:start;min-height:112px}
+.detail .big{font:700 30px/1.1 var(--font-mono);border:2px solid var(--cat,var(--line));border-radius:8px;padding:10px 14px;min-width:84px;text-align:center;background:color-mix(in srgb,var(--cat,var(--line)) 14%,var(--surface))}
+.detail h3{margin:0;font:700 16px var(--font-display)}
+.detail .tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;border:1px solid var(--cat);color:var(--cat);margin-left:8px;font-weight:600}
+.detail p{max-width:70ch}
+.mode{margin-top:6px;font-size:13px;color:var(--muted)}
+/* 表 */
+.tbl{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:7px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font:700 12px var(--font-body);color:var(--muted);white-space:nowrap}
+td:first-child{white-space:nowrap;font:600 13px var(--font-mono)}
+.sw{display:inline-block;width:9px;height:9px;border-radius:2px;background:var(--cat);margin-right:7px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px}
+.btn{display:inline-block;border:1px solid var(--ink);border-radius:5px;padding:1px 9px;font-size:13px;font-weight:600;background:var(--surface);margin:0 2px}
+ul{margin:0;padding-left:1.2em;display:flex;flex-direction:column;gap:6px}
+li::marker{color:var(--muted)}
+.warn li b{color:var(--c-entry)}
+code,kbd{font-family:var(--font-mono);font-size:.92em}
+@media (max-width:600px){.arrow{display:none}}
+@media (prefers-reduced-motion:no-preference){.key{transition:opacity .15s}}
+</style>
+</head>
+<body>
+<main>
+  <header style="display:flex;flex-direction:column;gap:8px">
+    <h1>リプレイの操作一覧</h1>
+    <p class="lead">リプレイに関わるキー・マウス・画面上のボタンを、キーボードの図にまとめた。キーをクリックすると説明が出る。同じキーの意味が変わる場面(見回し・飛行カメラ)は、下のモード切り替えで見比べられる。</p>
+  </header>
+
+  <section aria-labelledby="h-flow">
+    <h2 id="h-flow">1. 全体の流れ</h2>
+    <div class="flow">
+      <div class="step" style="--cat:var(--c-etc)"><b>飛ぶ</b><small>飛行は自動で記録・保存される(操作は要らない)</small></div>
+      <div class="arrow">F6 / F7</div>
+      <div class="step" style="--cat:var(--c-entry)"><b>再生を始める</b><small>F6 = いまの記録 / F7 = 選択画面で記録とトラックを選ぶ</small></div>
+      <div class="arrow">1〜7 F8 F5 ;</div>
+      <div class="step" style="--cat:var(--c-cam)"><b>カメラを決める</b><small>操作はトラック(カメラワークの記録)に記録される</small></div>
+      <div class="arrow">I / O</div>
+      <div class="step" style="--cat:var(--c-export)"><b>区間を決めて書き出す</b><small>F7 の「書き出し(動画)」で mp4(ffmpeg が無ければ avi)</small></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-kb">
+    <h2 id="h-kb">2. キーボードの図</h2>
+    <div class="bar" role="group" aria-label="モード">
+      <div class="group"><small>キーボード配列</small>
+        <div class="seg" id="layouts"><button type="button" data-l="jis" aria-pressed="true">JIS</button><button type="button" data-l="us" aria-pressed="false">US</button></div></div>
+      <span style="color:var(--muted);font-size:13px">モード:</span>
+      <div class="seg" id="modes">
+        <button type="button" data-mode="play" aria-pressed="true">通常の再生</button>
+        <button type="button" data-mode="look" aria-pressed="false">見回し ON(;)</button>
+        <button type="button" data-mode="fly" aria-pressed="false">飛行カメラ ON(F5)</button>
+      </div>
+      <span style="color:var(--muted);font-size:13px">● が付いたキーは、このモードで意味が変わる</span>
+    </div>
+    <div class="legend" id="legend" role="group" aria-label="種類で絞り込む"></div>
+    <div class="kbwrap"><div class="kb" id="kb" aria-label="キーボード"></div></div>
+    <div class="card detail" id="detail" aria-live="polite"></div>
+  </section>
+
+  <section aria-labelledby="h-list">
+    <h2 id="h-list">3. キーの一覧(通常の再生)</h2>
+    <div class="card tbl"><table id="list"><thead><tr><th>キー</th><th>種類</th><th>働き</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section aria-labelledby="h-mouse">
+    <h2 id="h-mouse">4. マウス・ジョイスティック</h2>
+    <div class="grid2">
+      <div class="card"><b>マウス</b>
+        <ul>
+          <li><b>ホイール</b>: ズーム。Cockpit・Fly-by・Fixed・To Tgt は画角、それ以外は距離。飛行カメラ中は、飛ぶ速さ。</li>
+          <li><b>動かす</b>: 見回し ON(;)のとき、向きを変える。Free は機体のまわりを回る。飛行カメラ中は、向きを変える。</li>
+          <li><b>クリック</b>: 画面の操作バーには、クリックで働くものは無い(表示だけ)。</li>
+        </ul></div>
+      <div class="card"><b>ジョイスティック・Android</b>
+        <ul>
+          <li>リプレイ専用の割り当ては<b>無い</b>(Space・矢印などのキーだけ)。</li>
+          <li>HAT(十字キー)は、E X S D と同じ見回しの入力として効く。</li>
+          <li>F5・F8・F9 に当たるタッチ操作は無い。固定カメラ・飛行カメラは PC 専用。</li>
+        </ul></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-btn">
+    <h2 id="h-btn">5. 画面上のボタン・表示</h2>
+    <div class="grid2">
+      <div class="card"><b>F7 の選択画面</b>
+        <ul>
+          <li>リスト(記録・トラック)を<b>ダブルクリック</b> = 再生。</li>
+          <li><span class="btn">再生</span> 選んだ記録とトラックで再生する。</li>
+          <li><span class="btn">リプレイを削除</span> 選んだ記録(とそのトラック・コメント)を消す。確認が出る。</li>
+          <li><span class="btn">トラックを削除</span> 確認が出る: <span class="btn">はい (Y)</span> <span class="btn">いいえ (N)</span>。既定は「いいえ」。</li>
+          <li><span class="btn">書き出し(動画)</span> 選んだトラックの区間(I / O で指定。無ければ全体)を、別の窓で描いて mp4 にする。</li>
+          <li><span class="btn">閉じる</span> = Esc または F7。</li>
+        </ul></div>
+      <div class="card"><b>書き出しの間</b>
+        <ul>
+          <li>画面に「書き出し中: …(終了しないでください)」と出る。「書き出し完了」の通知が出るまで、ゲームを終了しない。</li>
+          <li>メニューの「終了」や窓の閉じるボタンを押すと、確認が出る: <span class="btn">続ける</span> <span class="btn">終了する</span>。</li>
+          <li>途中で閉じると、変換が走らず avi が <code>user://export/</code> に残る。</li>
+        </ul></div>
+      <div class="card"><b>再生中の画面(表示のみ)</b>
+        <ul>
+          <li><b>CAM 行</b>: 由来と種類。「R·Chase」= 自動、「手動 F8·Fixed 2」= 手動で固定点 2。「見回し ON」「飛行カメラ ON(F5)」も出る。</li>
+          <li><b>時間軸</b>: 帯の色 = カメラ。R = 自動、数字 = 手動。</li>
+          <li><b>凡例のチップ</b>: 1 Cockpit … 7 Fly-by、F8 Fixed、9 From Tgt、0 To Tgt。いま映しているカメラに枠が付く。</li>
+        </ul></div>
+      <div class="card"><b>F1 メニュー(設定)</b>
+        <ul>
+          <li>☑ リプレイ機能を使う(切ると、記録も保存もしない)。</li>
+          <li>リプレイを残す最短の長さ(秒。0 = 全部残す)。</li>
+          <li>☑ リプレイの操作バーを、スクリーンショット・録画に写す(既定は写さない。Alt+F12 は全部消す)。</li>
+        </ul></div>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-warn">
+    <h2 id="h-warn">6. 迷いやすい点</h2>
+    <div class="card warn"><ul>
+      <li><b>同じキーが、飛行中と再生中で別の機能</b>。Space(ゲームの GUN)・矢印(操縦桿)・W A S D・E Q・Shift など。再生中は操縦しないので、場面のモードが別で、衝突しない。</li>
+      <li><b>E X S D は見回し(上 下 左 右)</b>。飛行カメラ中は、W A S D・E Q が移動に変わる。上の図のモード切り替えで確かめられる。</li>
+      <li><b>Alt+数字は機体の選択</b>なので、リプレイのカメラ(1〜7・9・0)・帯(8)のキーとしては無視される。</li>
+      <li><b>F9 はリプレイでは未割当</b>(円筒の遠景は削除した。コロニーの外を作るときに足す)。通常の飛行では、開発用のダメージ試験。</li>
+      <li><b>編集停止(F11)の間</b>は、カメラ操作をトラックに記録しない。固定点も登録できない。</li>
+      <li><b>飛行カメラ中の 1〜7・F8</b>は、トラックには記録されるが、画面は飛行カメラのまま。OFF にすると反映される。</li>
+      <li><b>[NOTE!] 9(標的から自機を見る)で 8(帯)を出すと、帯が標的に付いて見える</b>。帯は自機の経路で、先頭は自機の 42.5 m 後ろ(実測)。9 は標的の後ろから自機を見るので、標的が自機を追う対戦では、自機・帯の先頭が標的の陰に重なる。仕様どおり(直さない)。</li>
+      <li><b>F8 の古い機能</b>(次のカメラ)は廃止した。F8 は固定カメラ専用。</li>
+    </ul></div>
+  </section>
+</main>
+
+<script>
+const CATS={
+  entry:{n:"入り口・出口",v:"--c-entry"},
+  time:{n:"再生・時間",v:"--c-time"},
+  cam:{n:"カメラを選ぶ",v:"--c-cam"},
+  move:{n:"自由な視点",v:"--c-move"},
+  edit:{n:"記録・編集",v:"--c-edit"},
+  export:{n:"区間・書き出し・解析",v:"--c-export"},
+  etc:{n:"リプレイ以外(参考)",v:"--c-etc"}
+};
+/* id: {t:表示, cat, name, d:説明, m:{look:..., fly:...} モードで変わる説明} */
+const K={
+ esc:{t:"Esc",cat:"entry",name:"選択画面を閉じる",d:"F7 の選択画面を閉じる。ほかの場面では、マウスの解放・メニュー。"},
+ f5:{t:"F5",cat:"move",name:"飛行カメラ ON / OFF",d:"位置を決めるための、どこへでも飛ぶカメラ。ON の間は再生が止まる(OFF で元の状態へ)。トラックには記録しない。地面・建物はすり抜ける。屋上・空中へ行って、Shift+F8 で固定点に登録する。"},
+ f6:{t:"F6",cat:"entry",name:"再生の開始 / 終了",d:"いまの記録(メモリ)を再生する。再生中に押すと、再生をやめて操縦へ戻る。F7 の選択画面を開いているときは、選んでいる記録とトラックを再生する。"},
+ f7:{t:"F7",cat:"entry",name:"リプレイの選択画面",d:"記録・カメラのトラックを選んで再生する画面を開く / 閉じる。コメントの表示、トラックの削除、書き出しもここ。"},
+ f8:{t:"F8",cat:"cam",name:"固定カメラ",d:"地面に固定した視点から機体を見る。押すたびに、登録した固定点を巡回。固定点が無ければ管制塔(無ければ、いまの位置)を登録して選ぶ。Shift+F8 = いまの位置(飛行カメラの位置を含む)を登録。Ctrl+F8 = 管制塔を登録。ホイール = 望遠。管制塔の中では、管制塔の建物を隠す。"},
+ f9:{t:"F9",cat:"etc",name:"リプレイでは未割当",d:"円筒の遠景は削除した。通常の飛行では、開発用のダメージ試験(GUN 1 発ぶん)。"},
+ f11:{t:"F11",cat:"edit",name:"編集停止 ⇔ 再開",d:"停止中は、カメラ操作をトラックに記録しない(見るだけ)。固定点の登録も断る。もう一度押すと再開。"},
+ f1:{t:"F1",cat:"etc",name:"メニュー",d:"設定メニュー。リプレイ機能の ON / OFF、最短の長さ、操作バーの撮影もここ。"},
+ f2:{t:"F2",cat:"etc",name:"機体",d:"リプレイ以外の機能。"},f3:{t:"F3",cat:"etc",name:"エディット",d:"リプレイ以外の機能。"},f4:{t:"F4",cat:"etc",name:"効果音",d:"リプレイ以外の機能。"},
+ f10:{t:"F10",cat:"etc",name:"開発用",d:"ミサイル被弾の試験(通常の飛行)。"},
+ f12:{t:"F12",cat:"etc",name:"撮影",d:"スクリーンショット。Alt+F12 は表示を消す。リプレイの操作バーを写すかは、F1 メニューで決める。"},
+ d1:{t:"1",cat:"cam",name:"Cockpit(一人称)",d:"コックピットの視点。HUD が出る。"},
+ d2:{t:"2",cat:"cam",name:"Chase(追尾)",d:"押すたびに Chase(真後ろ)→ 左斜め後ろ → 右斜め後ろ → Free(機体のまわりを回る)→ Chase。ほかのカメラからは Chase へ。"},
+ d3:{t:"3",cat:"cam",name:"Broad(真横)",d:"機体の真横から並走して撮る。"},
+ d4:{t:"4",cat:"cam",name:"Lead(先行)",d:"斜め前方から、機体を振り返って撮る。"},
+ d5:{t:"5",cat:"cam",name:"Oval(楕円軌道)",d:"機体のまわりを楕円の軌道で動く。"},
+ d6:{t:"6",cat:"cam",name:"Orbit(周回)",d:"機体のまわりを周回する。"},
+ d7:{t:"7",cat:"cam",name:"Fly-by(通過)",d:"定点から、機体が通り過ぎるのを撮る。ホイール = 画角。"},
+ d9:{t:"9",cat:"cam",name:"From Tgt(標的から自機を見る)",d:"自機と標的を結ぶ線の、標的の向こう側 26 m から、自機を見る(選んでいる標的。無ければ最も近い標的。標的が無い記録では Chase と同じ)。切り替えはカット。[NOTE!] 8(帯)と一緒に使うと、帯が標的に付いて見えることがある。帯は自機の経路(先頭は自機の 42.5 m 後ろ)で、標的が自機を追う対戦では、自機・帯の先頭が標的の陰に重なり、帯が標的の機体の下を通るため。仕様どおり。"},
+ d0:{t:"0",cat:"cam",name:"To Tgt(自機から標的を見る)",d:"自機の位置から標的を見る(選んでいる標的。無ければ最も近い標的。標的が無い記録では Cockpit と同じ)。自機の外観と HUD は隠す。切り替えはカット。"},
+ d8:{t:"8",cat:"export",name:"帯",d:"地面から見た経路(水色)と、慣性系の経路(橙)の帯を表示 / 非表示する(状態を巡回)。旧称デブリーフィング。"},
+ i:{t:"I",cat:"export",name:"イン点",d:"書き出し区間の始まりを、いまの時刻に置く(トラックに保存)。"},
+ o:{t:"O",cat:"export",name:"アウト点",d:"書き出し区間の終わりを、いまの時刻に置く(トラックに保存)。"},
+ bksp:{t:"Backspace",cat:"export",name:"区間を消す",d:"イン点・アウト点を消す(区間なし = 全体を書き出す)。"},
+ q:{t:"Q",cat:"etc",name:"",d:"再生では使わない。",m:{fly:["move","下へ","飛行カメラ: 下へ飛ぶ。"]}},
+ w:{t:"W",cat:"etc",name:"",d:"再生では使わない。",m:{fly:["move","前へ","飛行カメラ: 前へ飛ぶ。"]}},
+ e:{t:"E",cat:"move",name:"見回し: 上",d:"見回しの入力(上を見る)。HAT の下と同じ。;(見回し ON)のとき、トラックに記録する。",m:{fly:["move","上へ","飛行カメラ: 上へ飛ぶ。"]}},
+ r:{t:"R",cat:"edit",name:"自動でカメラを作る(Round)",d:"カメラのトラックを自動で作る(R = Round)。手動のキーも見回しも、全部置き換える。時間軸・CAM 行では「R」と表示する。"},
+ y:{t:"Y",cat:"etc",name:"HUD の表示",d:"HUD の表示 ⇔ 非表示(飛行と共通)。"},
+ v:{t:"V",cat:"cam",name:"一人称 ⇔ 追尾",d:"手動のとき、Cockpit ⇔ Chase。手動の Chase L / R で押すと Cockpit になり、もう一度で Chase(真後ろ)へ戻る。"},
+ a:{t:"A",cat:"etc",name:"",d:"再生では使わない。",m:{fly:["move","左へ","飛行カメラ: 左へ飛ぶ。"]}},
+ s:{t:"S",cat:"move",name:"見回し: 左",d:"見回しの入力(左を見る)。HAT の左と同じ。",m:{fly:["move","後ろへ","飛行カメラ: 後ろへ飛ぶ。"]}},
+ d:{t:"D",cat:"move",name:"見回し: 右",d:"見回しの入力(右を見る)。HAT の右と同じ。",m:{fly:["move","右へ","飛行カメラ: 右へ飛ぶ。"]}},
+ x:{t:"X",cat:"move",name:"見回し: 下",d:"見回しの入力(下を見る)。HAT の上と同じ。"},
+ semi:{t:";",cat:"move",name:"見回し ON / OFF",d:"マウス・E X S D で向きを変える。Free は機体のまわりを回る。編集中はトラックに記録する(編集停止中は記録しない)。OFF にすると正面へ戻り、終わりの記録を置く。"},
+ space:{t:"Space",cat:"time",name:"再生 / 停止",d:"再生と停止を切り替える。",m:{fly:["time","OFF にしたとき再生するかを反転","飛行カメラ中は再生を止めたまま。Space は、OFF にしたときに再生を再開するかどうかを替える。"]}},
+ left:{t:"←",cat:"time",name:"5 秒 戻る",d:"5 秒戻る。見回し中は、その時刻の記録が上書きされる(先 0.5 秒)。"},
+ right:{t:"→",cat:"time",name:"5 秒 進む",d:"5 秒進む。"},
+ home:{t:"Home",cat:"time",name:"先頭へ",d:"再生を先頭へ戻す。"},
+ end:{t:"End",cat:"time",name:"末尾へ",d:"再生を末尾へ進める。"},
+ del:{t:"Delete",cat:"edit",name:"いまより後を消す",d:"いまの時刻より後の、カメラのキー・見回しを消す。"},
+ shift:{t:"Shift",cat:"cam",name:"Shift+F8 で登録",d:"Shift+F8 = いまのカメラの位置を、新しい固定点として登録して選ぶ。",m:{fly:["move","5 倍の速さ","飛行カメラ: 押している間、5 倍の速さで飛ぶ。"]}},
+ ctrl:{t:"Ctrl",cat:"cam",name:"Ctrl+F8 で管制塔",d:"Ctrl+F8 = 管制塔(管制室の高さ)を固定点に登録して選ぶ。いちばん近い空港。"},
+ alt:{t:"Alt",cat:"etc",name:"機体選択の修飾",d:"Alt+数字は機体の選択。リプレイのカメラ(1〜7・9・0)・帯(8)のキーは、Alt つきだと無視する。"}
+};
+const PLAIN=["tab","caps","enter","z","c","b","n","m","t","u","i","p","f","g","h","j","k","l","slash","dot","comma","grave","minus","eq","lb","rb","bs","quote","menu","fn","ins"];
+const L=(id,w,t)=>({id,w,t});
+let layout="jis";
+const ROWS_US=[
+ [L("esc",1.4),null,L("f1"),L("f2"),L("f3"),L("f4"),null,L("f5"),L("f6"),L("f7"),L("f8"),null,L("f9"),L("f10"),L("f11"),L("f12")],
+ [L("grave"),L("d1"),L("d2"),L("d3"),L("d4"),L("d5"),L("d6"),L("d7"),L("d8"),L("d9"),L("d0"),L("minus"),L("eq"),L("bksp",2)],
+ [L("tab",1.5),L("q"),L("w"),L("e"),L("r"),L("t"),L("y"),L("u"),L("i"),L("o"),L("p"),L("lb"),L("rb"),L("bs",1.5)],
+ [L("caps",1.8),L("a"),L("s"),L("d"),L("f"),L("g"),L("h"),L("j"),L("k"),L("l"),L("semi"),L("quote"),L("enter",2.2)],
+ [L("shift",2.3),L("z"),L("x"),L("c"),L("v"),L("b"),L("n"),L("m"),L("comma"),L("dot"),L("slash"),L("shift",2.7)],
+ [L("ctrl",1.5),L("fn"),L("alt",1.3),L("space",6),L("alt",1.3),L("fn"),L("ctrl",1.5)]
+];
+const ROWS_JIS=[
+ ROWS_US[0],
+ [L("grave"),L("d1"),L("d2"),L("d3"),L("d4"),L("d5"),L("d6"),L("d7"),L("d8"),L("d9"),L("d0"),L("minus"),L("eq"),L("yen"),L("bksp",1.2)],
+ [L("tab",1.5),L("q"),L("w"),L("e"),L("r"),L("t"),L("y"),L("u"),L("i"),L("o"),L("p"),L("lb"),L("rb"),L("enter",1.5)],
+ [L("caps",1.8),L("a"),L("s"),L("d"),L("f"),L("g"),L("h"),L("j"),L("k"),L("l"),L("semi"),L("quote"),L("bs"),L("enter",1.2)],
+ [L("shift",2.3),L("z"),L("x"),L("c"),L("v"),L("b"),L("n"),L("m"),L("comma"),L("dot"),L("slash"),L("ro"),L("shift",1.7)],
+ [L("ctrl",1.3),L("fn"),L("alt",1.3),L("muhen",1.3),L("space",4.2),L("henkan",1.3),L("kana",1.3),L("alt",1.3),L("fn"),L("ctrl",1.3)]
+];
+const LAB_US={grave:"`",eq:"=",lb:"[",rb:"]",bs:"\\",quote:"'",enter:"Enter"};
+const LAB_JIS={grave:"半/全",eq:"^",lb:"@",rb:"[",bs:"]",quote:":",enter:"Enter",yen:"¥",ro:"_",muhen:"無変換",henkan:"変換",kana:"かな"};
+let rows=ROWS_JIS;
+function setLayout(l){layout=l;rows=l==="jis"?ROWS_JIS:ROWS_US;Object.assign(PLAINT,l==="jis"?LAB_JIS:LAB_US);
+  document.querySelectorAll("#layouts button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.l===l)));
+  build(); render();}
+document.querySelectorAll("#layouts button").forEach(b=>b.addEventListener("click",()=>setLayout(b.dataset.l)));
+const PLAINT={up:"↑",down:"↓",pgup:"PgUp",pgdn:"PgDn",tab:"Tab",caps:"Caps",enter:"Enter",grave:"`",minus:"-",eq:"=",lb:"[",rb:"]",bs:"\\",quote:"'",comma:",",dot:".",slash:"/",fn:"",menu:"",ins:"Ins"};
+let mode="play", sel="space", activeCats=new Set(Object.keys(CATS));
+const kb=document.getElementById("kb");
+function meaning(id){
+  const k=K[id]; if(!k) return {cat:"etc",name:"",d:"リプレイでは使わない。",t:PLAINT[id]||id.toUpperCase(),plain:true};
+  const m=k.m&&k.m[mode];
+  const base={cat:k.cat,name:k.name,d:k.d,t:k.t,changed:false};
+  if(m){ return {cat:m[0],name:m[1],d:m[2],t:k.t,changed:true}; }
+  return base;
+}
+function mk(def,idx){
+  const b=document.createElement("button"); b.type="button"; b.className="key"; b.style.setProperty("--w",def.w||1);
+  b.dataset.id=def.id; b.dataset.i=idx;
+  return b;
+}
+function build(){
+  kb.innerHTML="";
+  const left=document.createElement("div"); left.className="rows";
+  let n=0;
+  rows.forEach(r=>{const row=document.createElement("div"); row.className="row";
+    r.forEach(def=>{ if(def===null){const g=document.createElement("div");g.className="gap";row.appendChild(g);return;} row.appendChild(mk(def,n++)); });
+    left.appendChild(row);});
+  const mid=document.createElement("div"); mid.className="cols";
+  const nav=document.createElement("div"); nav.className="nav"; nav.style.marginTop="calc(var(--u) + 5px)";
+  ["ins","home","pgup","del","end","pgdn"].forEach(id=>nav.appendChild(mk({id},n++)));
+  const arr=document.createElement("div"); arr.className="arr"; arr.style.marginTop="auto";
+  [null,"up",null,"left","down","right"].forEach(id=>{ if(!id){arr.appendChild(document.createElement("span"));} else arr.appendChild(mk({id},n++)); });
+  mid.append(nav,arr);
+  kb.append(left,mid);
+  kb.querySelectorAll(".key").forEach(b=>b.addEventListener("click",()=>{sel=b.dataset.id;render();}));
+}
+function render(){
+  kb.querySelectorAll(".key").forEach(b=>{
+    const id=b.dataset.id, m=meaning(id), k=K[id];
+    const cat=m.cat, plain=m.plain||(cat==="etc"&&!K[id]);
+    const lab=m.t||PLAINT[id]||id.toUpperCase();
+    b.innerHTML="";
+    const t=document.createElement("span"); t.className="t"; t.textContent=lab; b.appendChild(t);
+    const s=document.createElement("span"); s.className="s";
+    s.textContent=(m.name&&cat!=="etc")?m.name:(k&&k.cat==="etc"&&k.name?k.name:"");
+    b.appendChild(s);
+    if(cat!=="etc") b.dataset.cat=cat; else delete b.dataset.cat;
+    if(cat!=="etc") b.style.setProperty("--cat",`var(${CATS[cat].v})`); else b.style.removeProperty("--cat");
+    b.classList.toggle("changed",!!m.changed);
+    b.classList.toggle("dim",cat!=="etc"&&!activeCats.has(cat));
+    b.setAttribute("aria-pressed",String(id===sel));
+    b.setAttribute("aria-label",`${lab} ${m.name||""}`);
+  });
+  const m=meaning(sel), k=K[sel];
+  const box=document.getElementById("detail");
+  box.style.setProperty("--cat",`var(${CATS[m.cat].v})`);
+  const ml={play:"通常の再生",look:"見回し ON",fly:"飛行カメラ ON"}[mode];
+  const other=k&&k.m?Object.keys(k.m).filter(x=>x!==mode).map(x=>`${{look:"見回し ON",fly:"飛行カメラ ON"}[x]}: ${k.m[x][1]}`).join(" / "):"";
+  box.innerHTML=`<div class="big">${esc(m.t||PLAINT[sel]||sel.toUpperCase())}</div><div><h3>${esc(m.name||"(割り当て無し)")}<span class="tag">${CATS[m.cat].n}</span></h3><p>${esc(m.d)}</p><p class="mode">モード: ${ml}${m.changed?"(このモードで意味が変わる)":""}${other&&!m.changed?" ・ 別のモードでは → "+esc(other):""}</p></div>`;
+  document.querySelectorAll("#modes button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.mode===mode)));
+  document.querySelectorAll("#legend .chip").forEach(c=>c.setAttribute("aria-pressed",String(activeCats.has(c.dataset.cat))));
+}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+document.querySelectorAll("#modes button").forEach(b=>b.addEventListener("click",()=>{mode=b.dataset.mode;render();}));
+const lg=document.getElementById("legend");
+Object.entries(CATS).forEach(([c,o])=>{const b=document.createElement("button");b.type="button";b.className="chip";b.dataset.cat=c;b.style.setProperty("--cat",`var(${o.v})`);b.innerHTML=`<i></i>${o.n}`;
+  b.addEventListener("click",()=>{ if(activeCats.has(c)) activeCats.delete(c); else activeCats.add(c); if(activeCats.size===0) activeCats=new Set(Object.keys(CATS)); render();});
+  lg.appendChild(b);});
+/* 一覧表 */
+const tb=document.querySelector("#list tbody");
+const order=["f6","f7","esc","space","left","right","home","end","d1","d2","d3","d4","d5","d6","d7","f8","d9","d0","v","f5","semi","e","x","s","d","r","f11","del","i","o","bksp","d8"];
+const pair={left:"5 秒 戻る / 進む",i:"イン点",o:"アウト点"};
+const keyName={esc:"Esc",left:"← →",right:null,d1:"1",d2:"2",d3:"3",d4:"4",d5:"5",d6:"6",d7:"7",d8:"8",d9:"9",d0:"0",bksp:"Backspace",semi:";",e:"E",x:"X",s:"S",d:"D",del:"Delete"};
+order.forEach(id=>{const k=K[id]; const nm=id in keyName?keyName[id]:k.t; if(nm===null) return;
+  const tr=document.createElement("tr"); const c=CATS[k.cat];
+  tr.innerHTML=`<td>${esc(nm)}</td><td><span class="sw" style="--cat:var(${c.v})"></span>${c.n}</td><td><b>${esc(pair[id]||k.name)}</b>。${esc(k.d)}</td>`;
+  tb.appendChild(tr);});
+setLayout("jis");
+</script>
+</body>
+</html>

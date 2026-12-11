@@ -220,7 +220,14 @@ A に加えて、次が必要です。
 
 飛行は、F-16 の場面にいる間、自動で記録されます(`user://replays/`)。
 **2 分未満の記録は、場面を出るときに消えます**(F1 のメニューで秒数を変えられます。0 で全部残す)。
-カメラワーク(トラック)・コメントを付けた記録は消えません。
+(トラック・コメントがあっても、短ければ消えます。2026-12-11 以降)
+
+操作の図解(ブラウザで見られます。キーボードの図をクリックすると説明が出ます):
+[操作の図解の目次](https://kuma35.github.io/daily-flight-on-space-colony/)
+・[機体ごとの操作一覧](https://kuma35.github.io/daily-flight-on-space-colony/aircraft-keys.html)
+・[リプレイの操作一覧](https://kuma35.github.io/daily-flight-on-space-colony/replay-keys.html)
+・[カメラ・トラックの図解](https://kuma35.github.io/daily-flight-on-space-colony/camera-track.html)
+(ソースは [docs/](docs/)。操作・機能を変えたら更新します)
 
 | キー | 操作 |
 |---|---|

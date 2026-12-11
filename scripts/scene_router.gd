@@ -27,6 +27,8 @@ const OUTDOOR_SPAWN_AXIAL := 0.0
 const OUTDOOR_SPAWN_ALTITUDE := 120.0
 ## 屋内へ入る位置。部屋の中央寄り。
 const INDOOR_SPAWN := Vector3(0.0, 0.0, 3.0)
+## 屋内へ入る向き。窓(南の壁。部屋の +Z)のほうを向く(Godot の前方は -Z なので、Y 軸まわりに 180°)。
+const INDOOR_SPAWN_BASIS := Basis(Vector3.UP, PI)
 
 var _fade: ColorRect
 ## 読み込み中の表示(暗転の上。進捗の文字と進捗バー)。`loading_begin` / `loading_progress` / `loading_end`(`load_timer.gd` の `progress` が呼ぶ)。
@@ -436,7 +438,7 @@ func _spawn_indoor(scene: Node) -> void:
 	var player := scene.get_node_or_null("Player")
 	if player == null:
 		return
-	player.global_transform = Transform3D(Basis.IDENTITY, INDOOR_SPAWN)
+	player.global_transform = Transform3D(INDOOR_SPAWN_BASIS, INDOOR_SPAWN)
 	player.velocity = Vector3.ZERO
 
 
