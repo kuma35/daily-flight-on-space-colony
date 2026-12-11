@@ -14,10 +14,14 @@ Claude は headless のチェックと、`DISPLAY=:0` での描画チェッ
 
 `SPECS/city-pipeline.md` の「元データの削除と取り直し」。headless の検査(`indoor_spawn_check`・`city_check`)は OK。
 
-- [ ] 起動(部屋)で、窓(南の壁)が正面に見える(最初から窓のほうを向いている)
-- [ ] メニューの「初期位置に戻す」でも、窓のほうを向く。屋外 → E で部屋へ戻ったときも同じ
-- [ ] `python3 tools/city.py hamamatsu status`(など)の末尾に「生の GML: 約 x GB(消す: …)」が出る
-- [ ] `python3 tools/city.py <都市> purge` は、一覧と大きさだけ出して消さない。`purge --yes` で消え、`status` が「削除済み」になる。`restore` で戻る(大きい都市は、ZIP から数 GB 取り直す。時間がかかる)
+- [x] 起動(部屋)で、窓(南の壁)が正面に見える(最初から窓のほうを向いている)
+- [x] メニューの「初期位置に戻す」でも、窓のほうを向く。屋外 → E で部屋へ戻ったときも同じ
+- [x] `python3 tools/city.py hamamatsu status`(など)の末尾に「生の GML: 約 x GB(消す: …)」が出る
+- [x] `python3 tools/city.py <都市> purge` は、一覧と大きさだけ出して消さない。`purge --yes` で消え、`status` が「削除済み」になる。`restore` で戻る(大きい都市は、ZIP から数 GB 取り直す。時間がかかる)
+
+### メモ
+- [x] `python3 tools/city.py <都市> purge` の、消すもの。どれが消すもので、どれが残すものか分からない。 計画は残す の文言はどこまで掛かってるのか？
+  - Claude(2026-12-12): 旧表示の「消すもの。帯・箱・LOD2・ライブラリ・設定・計画は残す」は、括弧が全体に掛かり、一覧は「消すもの」だけで、残すものは名前だけだった。「計画」は `planner.html` など。**表示を直した**: 「消すもの」(`bldg_raw_*`・`gml_cache`。建物の生の GML)と、「残すもの」(作業フォルダの、ほかの全部を、名前・大きさ・説明つきで)を分けて出す。実機で `python3 tools/city.py hamamatsu purge`(消さない)を見て確かめて(未確認)。
 
 ## 2026-12-11 リプレイ: 最短の長さの保護をやめる・F7 の削除と表示・F6・標的カメラ(PC。push 済み・Release preview-20261211)
 

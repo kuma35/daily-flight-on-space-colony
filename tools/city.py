@@ -27,7 +27,7 @@ JP: 都市 1 つぶんの、陸(帯)の作成の全工程を、設定ファイ�
     python3 tools/city.py <都市> install       ゲームのライブラリへ入れる(`user://terrain_library/<都市>/`)
     python3 tools/city.py <都市> check         出来上がりの検査(ファイル・整合・出典)
     python3 tools/city.py <都市> purge [--yes] [--force]   建物の生の GML(bldg_raw_*・gml_cache。数 GB)を消す。--yes が無ければ一覧だけ(消さない)。帯・箱・LOD2・ライブラリ・出典(purged.json)は残す
-    python3 tools/city.py <都市> restore       purge で消した生の GML を、同じ ZIP・計画から取り直す(箱化はしない。キャッシュも作らない)
+    python3 tools/city.py <都市> restore       purge で消した生の GML を、同じ ZIP・計画から再取得する(箱化はしない。キャッシュも作らない)
     python3 tools/city.py <都市> all           計画があれば、terrain から check まで順に(対話の段階は含まない)
     python3 tools/city.py catalog build        全国の PLATEAU の索引を作る(ZIP の目次だけ。約 3 分。1 回だけ)。`catalog [検索語]` で一覧
     python3 tools/city.py <都市> lod2-scan     保存済みの計画の帯の LOD2 の建物(形状だけの LOD2 も)を、GML を読んで調べる。plan の地図に出る
@@ -325,7 +325,7 @@ def run(cmd, cwd=None):
     r = subprocess.run(full, cwd=cwd or REPO)
     if r.returncode != 0:
         raise CityError("失敗(終了コード %d): %s" % (r.returncode, os.path.basename(str(cmd[0]))))
-    print("  (%.0f 秒)" % (time.time() - t0), flush=True)
+    print("(%.0f 秒)" % (time.time() - t0), flush=True)
 
 
 def shlex_quote(s):
@@ -343,7 +343,7 @@ def need(path, what, how):
 def need_raw(c):
     """Require the raw building GMLs; say `restore` if they were purged (JP: 生の GML を要求する。purge で消してあれば、restore を案内する)."""
     if c.purged:                                    # restore が途中で止まると、一部だけ残る。purged.json がある間は、常に restore を促す
-        raise CityError("建物の GML が無い(purge で消してある。取り直しが途中なら、続きも)\n  先に: python3 tools/city.py %s restore" % c.name)
+        raise CityError("建物の GML が無い(purge で消してある。再取得が途中なら、続きも)\n  先に: python3 tools/city.py %s restore" % c.name)
     need(c.bldg_raw, "建物の GML(計画・ZIP の変更で置き場の鍵が変わる)", "python3 tools/city.py %s bldg" % c.name)
 
 
@@ -907,7 +907,7 @@ def do_status(c, args):
             if raw != "done" and nxt is None and not (s == "lod2" and not os.path.exists(c.picks)):
                 nxt = s
         stamp = c.stamp(s)
-        print("  %-9s %s%s" % (s, st, "  (%s 秒)" % stamp["seconds"] if stamp else ""))
+        print("  %-9s %s%s" % (s, st, "(%s 秒)" % stamp["seconds"] if stamp else ""))
     print("次にやること: %s" % (nxt or "(すべて最新。check で検査)"))
     print_raw_state(c)
 
@@ -941,11 +941,20 @@ def print_raw_state(c):
         except (OSError, ValueError):
             info = {}
         gb = sum(r.get("bytes", 0) for r in info.get("removed", [])) / 1e9
-        print("生の GML: 削除済み(%s。約 %.1f GB)。取り直し: python3 tools/city.py %s restore" % (info.get("purged_at", "?"), gb, c.name))
+        print("生の GML: 削除済み(%s。約 %.1f GB)。再取得: python3 tools/city.py %s restore" % (info.get("purged_at", "?"), gb, c.name))
         return
     t = purge_targets(c)
     if t:
         print("生の GML: %.1f GB(消す: python3 tools/city.py %s purge --yes)" % (sum(dir_size(p) for p in t) / 1e9, c.name))
+
+
+# purge で残す物の説明(JP: 一覧に添える。無い名前は、説明なし)
+PURGE_KEEP_NOTE = {
+    "strip": "(地形の帯)", "region": "(地域格子)", "bldg_strip": "(建物の箱。生の GML から作った結果)",
+    "lod2": "(LOD2 の結果)", "lod2scan": "(LOD2 の調査キャッシュ)", "lod2_scan.json": "(LOD2 の調査結果)",
+    "coverage.json": "(範囲の調査)", "planner.html": "(計画の地図)", "airport.html": "(空港の地図)",
+    "lod2_map.html": "(LOD2 の地図)", ".stages": "(段階の済・未の記録)", "landmarks.json": "(目印)",
+}
 
 
 def do_purge(c, args):
@@ -960,14 +969,20 @@ def do_purge(c, args):
     if c.has_bldg and os.path.exists(c.picks) and c.state("lod2") != "done":
         problems.append("lod2 段階が「済」でない(消すと、LOD2 を作り直せない。先に lod2)")
     sizes = [(p, dir_size(p)) for p in targets]
-    print("%s の生の GML(消すもの。帯・箱・LOD2・ライブラリ・設定・計画は残す):" % c.name)
+    print("%s の「消すもの」(建物の生の GML。bldg の元データ。python3 tools/city.py %s restore で再取得できる):" % (c.name, c.name))
     for p, n in sizes:
         print("  %7.2f GB  %s" % (n / 1e9, p))
     print("  %7.2f GB  合計" % (sum(n for _, n in sizes) / 1e9))
+    gone = set(targets)
+    keep = []
+    for n in sorted(os.listdir(c.work)):
+        if os.path.join(c.work, n) not in gone:
+            keep.append(n + PURGE_KEEP_NOTE.get(n, ""))
+    print("「残すもの」(作業フォルダ %s の、ほかの全部): %s" % (c.work, ", ".join(keep)))
     if problems and not args.force:
         raise CityError("消さない:\n  " + "\n  ".join(problems) + "\n  (それでも消すなら --force)")
     if not args.yes:
-        print("\n消していない。消すには --yes を付ける(取り直し: python3 tools/city.py %s restore)" % c.name)
+        print("\nまだ消していません。本当に消すには --yes を付ける(再取得: python3 tools/city.py %s restore)" % c.name)
         return
     info = {
         "purged_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
@@ -978,7 +993,7 @@ def do_purge(c, args):
     save_config(c.purged_path, info)                # 先に記録する(途中で止まっても、bldg が「未」になって、all が数 GB を取り直さないように)
     for p, _ in sizes:
         clear_output(c, p)
-    print("\n消した。記録: %s\n取り直し: python3 tools/city.py %s restore" % (c.purged_path, c.name))
+    print("\n消した。記録: %s\n再取得: python3 tools/city.py %s restore" % (c.purged_path, c.name))
 
 
 def do_restore(c, args):
@@ -1183,7 +1198,7 @@ def do_catalog(argv):
             n += 1
             print("%s %-10s %d 年度 v%d  地形 %4d  建物 %4d  LOD2 %3d%s%s" % (
                 e["code"], e["display"], e["year"], e["version"], len(e.get("dem_std", [])), len(e.get("bldg", [])), len(e.get("lod2", [])),
-                "  LOD3 のみ" if e.get("ok") and not e["dem_std"] and e["dem_lod3"]["files"] else "", "" if e.get("ok") else "  (未取得)"))
+                "  LOD3 のみ" if e.get("ok") and not e["dem_std"] and e["dem_lod3"]["files"] else "", "" if e.get("ok") else "(未取得)"))
     print("(%d 件)" % n)
 
 
@@ -1203,7 +1218,7 @@ def do_suggest(c, args):
     have = {d["code"] for d in c.cfg["datasets"]}
     rows, cur = catalog.match(plan, idx, have)
     print("計画の帯: 区間 %d、今の設定の都市の地形メッシュがかかる帯の割合: %.0f %%(メッシュの名前の位置による目安。海・市域の外の空白は分からない)" % (len(catalog.plan_segments(plan)), cur * 100))
-    print("  (市境のメッシュは、隣の市のデータにも入っているので、「新規下限」は、今の設定の市のメッシュの外にある分だけ = 下限)")
+    print("(市境のメッシュは、隣の市のデータにも入っているので、「新規下限」は、今の設定の市のメッシュの外にある分だけ = 下限)")
     print("索引の作成日: %s(%d 件)\n" % (idx.get("built"), len(idx["datasets"])))
     print("%-4s %-6s %-10s %-9s %6s %6s %5s %9s %7s %8s  %s" % ("状態", "コード", "都市", "年度(版)", "地形", "建物", "LOD2", "取得(圧縮)", "帯の%", "新規下限%", "注意"))
     for r in rows:
@@ -1549,7 +1564,7 @@ def do_list():
         else:
             prog = " ".join("%s%s" % (s, mark[c.state(s)]) for s in ("terrain", "strip", "bldg", "photo", "lod2", "install"))
             if c.purged:
-                prog += "  [生の GML は削除済み。取り直し: restore]"
+                prog += "  [生の GML は削除済み。再取得: restore]"
         entry = lib.get(n)
         lib_s = ("有 %.0f MB%s" % (city_slots.tree_size(entry[0]) / 1e6, "(セクタ未割り当てで作成)" if entry[1].get("sector_unassigned") else "")) if entry else "無(install で入れる)"
         asg = "セクタ %s" % where[n] if n in where else "未割り当て"
