@@ -45,6 +45,9 @@ const MISSILE_BODY := Vector3(0.25, 0.25, 3.0)
 const SMOKE_START_DIST := 200.0
 ## 敵機の爆発の大きさ(m。explosion_scale を掛ける)
 const EXPLOSION_RADIUS := 30.0
+## 標的を見るカメラ(リプレイの 9・0)が、撃破された標的の爆発が収まるまで待つ時間(s)。`spawn_explosion` の煙(敵機。2.2 s)・火の玉(バルーン。0.9 s。連続して壊れやすいので短め)の寿命に合わせる。
+const EXPLOSION_WAIT_ENEMY := 2.2
+const EXPLOSION_WAIT_BALLOON := 0.9
 ## 煙の帯の幅(m。先頭 = ミサイル側・末尾。smoke_scale を掛ける)
 const SMOKE_WIDTH_HEAD := 0.5
 const SMOKE_WIDTH_TAIL := 1.6
@@ -948,10 +951,10 @@ func apply_snapshot(rec: PackedFloat32Array, missile_trails := {}) -> void:
 		k += n
 		match typ:
 			REC_ENEMY:
-				_put_target(targets, int(r[1]), {"pos": Vector3(r[4], r[5], r[6]), "vel": Vector3(r[11], r[12], r[13]), "radius": ENEMY_RADIUS, "alive": r[2] > 0.5})
+				_put_target(targets, int(r[1]), {"pos": Vector3(r[4], r[5], r[6]), "vel": Vector3(r[11], r[12], r[13]), "radius": ENEMY_RADIUS, "alive": r[2] > 0.5, "balloon": false})
 				enemy_recs.append(r)
 			REC_BALLOON:
-				_put_target(targets, int(r[1]), {"pos": Vector3(r[3], r[4], r[5]), "vel": Vector3.ZERO, "radius": r[6], "alive": r[2] > 0.5})
+				_put_target(targets, int(r[1]), {"pos": Vector3(r[3], r[4], r[5]), "vel": Vector3.ZERO, "radius": r[6], "alive": r[2] > 0.5, "balloon": true})
 				balloon_recs.append(r)
 			REC_MISSILE:
 				var m = Missile.new()

@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>F1〜F4 メニューの一覧</title>
+<style>
+:root{
+  --bg:#f4f5f2; --surface:#ffffff; --ink:#1d2320; --muted:#5d6762; --line:#d4d8d2; --key:#e9ece7; --focus:#1d5fd1;
+  --c-f1:#2a62c9; --c-f2:#1c8a5a; --c-f3:#c27a0e; --c-f4:#8a45b8; --c-key:#0f8296; --c-off:#8b938e;
+  --font-display:"BIZ UDPGothic","Noto Sans JP",system-ui,sans-serif; --font-body:"Noto Sans JP",system-ui,sans-serif; --font-mono:ui-monospace,"SFMono-Regular",Menlo,monospace;
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#15191a; --surface:#1d2324; --ink:#e7ebe8; --muted:#9aa5a0; --line:#323b3c; --key:#273031; --focus:#7fb0ff;
+  --c-f1:#7aa5f2; --c-f2:#4ec48d; --c-f3:#e8a640; --c-f4:#c08ae6; --c-key:#4cc0d4; --c-off:#7c8782; color-scheme:dark;}}
+:root[data-theme="dark"]{
+  --bg:#15191a; --surface:#1d2324; --ink:#e7ebe8; --muted:#9aa5a0; --line:#323b3c; --key:#273031; --focus:#7fb0ff;
+  --c-f1:#7aa5f2; --c-f2:#4ec48d; --c-f3:#e8a640; --c-f4:#c08ae6; --c-key:#4cc0d4; --c-off:#7c8782; color-scheme:dark;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 var(--font-body)}
+main{max-width:1080px;margin:0 auto;padding:28px 16px 64px;display:flex;flex-direction:column;gap:32px}
+h1{font:700 28px/1.3 var(--font-display);margin:0;text-wrap:balance}
+h2{font:700 20px/1.4 var(--font-display);margin:0 0 12px;text-wrap:balance}
+p{margin:0}
+.lead{color:var(--muted);max-width:68ch}
+section{display:flex;flex-direction:column;gap:12px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:16px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.group{display:flex;flex-direction:column;gap:4px}
+.group small{color:var(--muted);font-size:12px}
+.seg{display:inline-flex;flex-wrap:wrap;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surface)}
+.seg button{all:unset;cursor:pointer;padding:7px 14px;font:600 14px var(--font-body);color:var(--muted);border-right:1px solid var(--line)}
+.seg button:last-child{border-right:0}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.seg button:focus-visible,.key:focus-visible,.row:focus-visible,.tabbtn:focus-visible{outline:3px solid var(--focus);outline-offset:1px}
+/* タブ(メニューの入り口) */
+.tabs{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px}
+.tabbtn{all:unset;cursor:pointer;box-sizing:border-box;display:flex;flex-direction:column;gap:4px;padding:12px 14px;border:1px solid var(--line);border-top:5px solid var(--cat);border-radius:8px;background:var(--surface)}
+.tabbtn b{font:700 17px var(--font-display);display:flex;gap:8px;align-items:baseline}
+.tabbtn b span{font:700 12px var(--font-mono);color:var(--cat);border:1px solid var(--cat);border-radius:4px;padding:0 6px}
+.tabbtn small{color:var(--muted);font-size:13px;line-height:1.5}
+.tabbtn[aria-pressed="true"]{background:color-mix(in srgb,var(--cat) 14%,var(--surface));border-color:var(--cat)}
+/* キーボード */
+.kbwrap{overflow-x:auto;padding-bottom:6px}
+.kb{--u:44px;display:grid;grid-template-columns:auto auto;gap:14px;width:max-content;padding:14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.rows{display:flex;flex-direction:column;gap:5px}
+.row-k{display:flex;gap:5px;height:var(--u)}
+.gap{width:calc(var(--u)*.5)}
+.key{all:unset;box-sizing:border-box;cursor:pointer;flex:none;width:calc(var(--u)*var(--w,1) + 5px*(var(--w,1) - 1));height:var(--u);border-radius:6px;border:1px solid var(--line);background:var(--key);position:relative;font:600 12px var(--font-mono);color:var(--muted);padding:3px 5px;display:flex;flex-direction:column;justify-content:space-between}
+.key .t{font-size:11px;line-height:1.1;overflow:hidden;white-space:nowrap}
+.key .s{font:500 10px/1.1 var(--font-body);color:var(--ink);white-space:nowrap;overflow:hidden}
+.key[data-cat]{background:color-mix(in srgb,var(--cat) 20%,var(--surface));border-color:var(--cat);border-bottom-width:3px;color:var(--ink)}
+.key[data-cat] .t{color:var(--cat);font-weight:700}
+.key.open{outline:3px solid var(--cat);outline-offset:0}
+.key[aria-pressed="true"]{outline:3px solid var(--ink);outline-offset:1px;z-index:1}
+.cols{display:flex;flex-direction:column;gap:14px}
+.nav{display:grid;grid-template-columns:repeat(3,var(--u));gap:5px}
+.nav .key{width:var(--u)}
+.arr{display:grid;grid-template-columns:repeat(3,var(--u));gap:5px;margin-top:auto}
+.detail{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;align-items:start;min-height:96px}
+.detail .big{font:700 28px/1.1 var(--font-mono);border:2px solid var(--cat,var(--line));border-radius:8px;padding:10px 14px;min-width:84px;text-align:center;background:color-mix(in srgb,var(--cat,var(--line)) 14%,var(--surface))}
+.detail h3{margin:0;font:700 16px var(--font-display)}
+.detail p{max-width:72ch}
+.detail .sub{margin-top:6px;color:var(--muted);font-size:13px}
+/* 模擬パネル */
+.mock{border:1px solid var(--line);border-left:6px solid var(--cat);border-radius:8px;background:var(--surface);padding:10px 12px;display:flex;flex-direction:column;gap:2px;max-width:640px}
+.row{all:unset;cursor:pointer;box-sizing:border-box;display:flex;gap:10px;align-items:center;padding:6px 8px;border-radius:6px;border:1px solid transparent}
+.row:hover{background:color-mix(in srgb,var(--cat) 8%,var(--surface))}
+.row[aria-pressed="true"]{border-color:var(--cat);background:color-mix(in srgb,var(--cat) 14%,var(--surface))}
+.row .ctl{flex:none;min-width:2.4em;text-align:center;font:600 13px var(--font-mono);color:var(--cat)}
+.row .lab{flex:1}
+.row .val{flex:none;color:var(--muted);font-size:13px}
+.row.off{opacity:.45}
+.row.off .lab{text-decoration:line-through}
+.row.sep{cursor:default;padding:0;border:0;border-top:1px solid var(--line);margin:4px 0;height:0;pointer-events:none}
+.row.head{cursor:default;pointer-events:none;font:700 13px var(--font-display);color:var(--muted);padding-top:8px}
+.optlist{margin:8px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:3px;font-size:14px}
+.optlist li{display:grid;grid-template-columns:minmax(10em,auto) 1fr;gap:12px}
+.optlist b{font-weight:600}
+.optlist span{color:var(--muted)}
+.layout2{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:820px){.layout2{grid-template-columns:1fr}}
+.pill{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;border:1px solid var(--cat);color:var(--cat);margin-left:8px;font-weight:600}
+.pill.off{color:var(--muted);border-color:var(--muted)}
+ul{margin:0;padding-left:1.2em;display:flex;flex-direction:column;gap:6px}
+li::marker{color:var(--muted)}
+code,kbd{font-family:var(--font-mono);font-size:.92em}
+kbd{border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 5px;background:var(--key)}
+@media (prefers-reduced-motion:no-preference){.key,.row{transition:background .12s,opacity .12s}}
+</style>
+</head>
+<body>
+<main>
+  <header style="display:flex;flex-direction:column;gap:8px">
+    <h1>F1〜F4 メニューの一覧</h1>
+    <p class="lead">ゲーム画面の左上のボタン(☰ ✈ ✎ と、効果音のスピーカー)と、F1〜F4 のキーで開くメニューを、1 つずつまとめた。メニューを選び、項目をクリックすると、説明が出る。F2 は機体を切り替えると、その機体で出る項目だけが明るくなる。キーボードの図は、メニューを開く・操作するキーの案内。</p>
+  </header>
+
+  <section aria-labelledby="h-tabs">
+    <h2 id="h-tabs">1. 4 つのメニュー</h2>
+    <div class="tabs" id="tabs" role="group" aria-label="メニューを選ぶ"></div>
+  </section>
+
+  <section aria-labelledby="h-kb">
+    <h2 id="h-kb">2. キーボードの案内</h2>
+    <div class="bar">
+      <div class="group"><small>キーボード配列</small>
+        <div class="seg" id="layouts"><button type="button" data-l="jis" aria-pressed="true">JIS</button><button type="button" data-l="us" aria-pressed="false">US</button></div></div>
+      <span style="color:var(--muted);font-size:13px">選んでいるメニューに関わるキーだけが色づく。F1〜F4 のキーをクリックすると、メニューを切り替える。</span>
+    </div>
+    <div class="kbwrap"><div class="kb" id="kb" aria-label="キーボード"></div></div>
+    <div class="card detail" id="kdetail" aria-live="polite"></div>
+  </section>
+
+  <section aria-labelledby="h-menu">
+    <h2 id="h-menu">3. 項目の説明</h2>
+    <div class="bar" id="craftbar" style="display:none">
+      <div class="group"><small>機体(F2 の上段の切り替え。Alt+1〜8 と同じ)</small>
+        <div class="seg" id="crafts"></div></div>
+    </div>
+    <p id="menunote" style="color:var(--muted);max-width:72ch"></p>
+    <div class="layout2">
+      <div class="mock" id="mock" role="list" aria-label="メニューの項目"></div>
+      <div class="card detail" id="idetail" aria-live="polite" style="grid-template-columns:1fr"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const MENUS={
+  f1:{key:"F1",icon:"☰",cat:"--c-f1",name:"メインメニュー",sum:"表示の設定・リプレイの設定・初期位置に戻す・終了。",
+      note:"左上の ☰ か F1 で開閉する。マウスのカーソルも出る。"},
+  f2:{key:"F2",icon:"✈",cat:"--c-f2",name:"機体選択・機体の設定",sum:"機体の切り替えと、機体ごとの設定(ゲームモード・出発・HUD・ボタンなど)。",
+      note:"左上の ✈ か F2 で開閉する。上段で機体を選ぶと、その機体の設定が出る。機体を切り替えると、メニューを開いたまま一時停止する(設定してから、閉じてスタート)。"},
+  f3:{key:"F3",icon:"✎",cat:"--c-f3",name:"エディット",sum:"ホーム・建物の表示・コース作成などの、編集ツール。",
+      note:"左上の ✎ か F3 で開閉する。屋外のビークルに乗っているときだけ使える(それ以外は、項目が薄くなり、案内が出る)。ツールを押すと、メニューが閉じて、画面でのモード(選択・置く)に入る。もう一度押すと終える。どのツールでも、W = 保存して終了、Q = このモードで変えた分を戻して終了。"},
+  f4:{key:"F4",icon:"🔊",cat:"--c-f4",name:"効果音",sum:"効果音の全体と、種類ごとの ON / OFF。",
+      note:"スピーカーのボタンか F4 で開閉する。設定は、保存される。"}
+};
+const CRAFTS=[
+  {id:"ri",n:"室内",alt:1},{id:"ro",n:"ロボット(室外)",alt:2},{id:"ve",n:"ビークル",alt:3},{id:"f16",n:"F-16",alt:4},
+  {id:"f4",n:"F-4EJ",alt:5},{id:"a6",n:"零戦",alt:6},{id:"sp",n:"SPAD XIII",alt:7},{id:"uh",n:"UH-1J",alt:8}
+];
+const AIRS=["f16","f4","a6","sp","uh"], OUT=["ro","ve"], ALLC=CRAFTS.map(c=>c.id);
+const FLIGHT=AIRS, NOTIND=ALLC.filter(c=>c!=="ri");
+/* ctl: chk=チェック, sel=選択肢, btn=ボタン, spin=数値, lab=見出し */
+const ITEMS={
+f1:[
+ {id:"help",ctl:"chk",l:"操作説明を表示",d:"画面の左上に、いまの場面の操作説明(キーの一覧)を出す。PC のみ(Android では出さない)。"},
+ {id:"msg",ctl:"chk",l:"メッセージを表示",d:"画面の上のほうに出る通知メッセージ(「REPLAY: …」「書き出し完了」など)の表示・非表示。PC のみ。"},
+ {id:"lights",ctl:"chk",l:"建物の灯り(夜)",d:"夜の時間帯に、建物の灯りを点けるか。重いときは OFF にする。"},
+ {id:"detail",ctl:"chk",l:"建物の詳細(LOD2)",d:"指定した建物を、詳細な形(LOD2)で描く。重いときは OFF(箱に戻る)。"},
+ {id:"mount",ctl:"chk",l:"端の山を表示",d:"コロニーの両端に貼った地球の山(南の端 = 富士山)を、描く・衝突させる。OFF なら、山の下に隠していた陸の地形・建物が出る。"},
+ {id:"rec",ctl:"chk",l:"リプレイ機能を使う",d:"飛行を自動で記録する。F6・F7 で再生する。切ると、記録も保存もしない。",grp:"リプレイ(F1 のメニューに並ぶ)"},
+ {id:"bar",ctl:"chk",l:"リプレイの操作バーを、スクリーンショット・録画に写す",d:"既定は写さない。Alt+F12 は、表示を全部消して撮る。"},
+ {id:"min",ctl:"spin",l:"リプレイを残す最短の長さ(秒)",d:"これより短い記録は、トラック・コメントごと、閉じるとき消す。0 = 全部残す。",val:"120"},
+ {sep:1},
+ {id:"credits",ctl:"btn",l:"クレジット",d:"使っている地理データ・モデル・音などの出典とライセンスを表示する。"},
+ {id:"reset",ctl:"btn",l:"自機を初期位置に戻す",d:"いまの機体を、出発の設定(F2 の「出発」)の位置から、やり直す。メニューは閉じる。"},
+ {sep:1},
+ {id:"jump2",ctl:"btn",l:"機体選択・機体の設定へ(F2)",d:"F2 のメニューへ移る。"},
+ {id:"jump3",ctl:"btn",l:"エディットへ(F3)",d:"F3 のメニューへ移る。"},
+ {id:"quit",ctl:"btn",l:"終了(Exit)",d:"ゲームを終了する。動画の書き出し中は、確認が出る(続ける / 終了する)。"}
+],
+f2:[
+ {id:"sel",ctl:"btn",l:"機体の切り替え(室内・ロボット・ビークル・飛行機 5 種)",show:ALLC,
+  d:"押すと、その機体へ切り替える(場面の読み込みが入ることがある)。飛行データか外観モデルが無い機種は、薄くなって選べない。切り替えると、メニューを開いたまま一時停止する。メニューを閉じて、スタートする。Alt+1〜8 のキーなら、メニューを開かずに、その場で切り替えてスタートする。"},
+ {id:"note",ctl:"lab",l:"案内の 1 行",show:["ri","ro","ve"],d:"室内: 「設定する項目がありません」。ロボット・ビークル: 「屋外(ロボット・ビークル共通)の設定。対戦の敵機は、ロボット・ビークルを狙わない」。"},
+ {id:"mode",ctl:"sel",l:"ゲームモード",show:NOTIND,d:"遊び方を選ぶ。",val:"通常飛行 ▾",
+  opts:[["通常飛行","自由に飛ぶ。"],["エアレース","並んだリングを順にくぐる。"],["射撃練習(バルーン)","バルーンを、ゲームの GUN・MSL で撃つ。"],["対戦(敵機)","敵機と、ゲームの GUN・MSL で戦う。標的を選んでいないと、一番近い敵機を自動で選ぶ。"]]},
+ {id:"load",ctl:"spin",l:"搭載数(この機体)  IR / RDR / GUN",show:NOTIND,d:"ゲームの MSL(赤外線 IR・レーダー RDR)とゲームの GUN の弾数。空港での補給・やり直しで、この数に戻る。0 = 積まない。機体ごとに持つ。",val:"IR  RDR  GUN"},
+ {id:"owp",ctl:"chk",l:"ゲームの GUN・MSL を使う",show:OUT,d:"ロボット・ビークルでも、ゲームの GUN・MSL を使う(マウスの見回しの向きで狙う。Space = GUN、Shift = MSL、R = 標的の選択。Android は左上の MSL・GUN のボタン)。"},
+ {id:"heli",ctl:"chk",l:"ヘリの操縦補助",show:["uh"],d:"スティック = 姿勢の指令・ペダル = 回頭レート・反トルクは自動。切ると、サイクリック・テールロータを直接操作する。"},
+ {id:"hspd",ctl:"chk",l:"ヘリの速度表示を符号つきにする",show:["uh"],d:"速度テープを、機首方向の成分にする(後進は負・横方向は LAT)。切ると、全体の速さ。"},
+ {id:"start",ctl:"sel",l:"出発",show:FLIGHT,d:"飛行機の出発の位置。変えると、最初からやり直す。",val:"空中 ▾",
+  opts:[["空中(今までどおり)","空中から始める。"],["滑走路 36","+x 向き。空港のある陸。"],["滑走路 18","−x 向き。"],["滑走路 27","アンチスピンワード向き。短くて離陸できる。"],["滑走路 09","スピンワード向き。難しい(航法支援なし)。"],["最終進入 36","5 km 手前・脚を出して、U で自動着陸(Android は ILS-AUTO のボタン)。"],["最終進入 18","5 km 手前・U で自動着陸。"],["最終進入 27","3 km 手前・手動の練習。"]]},
+ {id:"look",ctl:"sel",l:"自機の外観",show:["f16"],d:"追尾視点(V)で見える自機の外観。user://models/ の下のフォルダ(モデルと rig.json)から選ぶ。「自作」は、このプロジェクトの粗いジェット機。モデルはリポジトリに入れない。フォルダを消せば、自作に戻る。F-16 だけの項目(追加の機種は、機種ごとの外観)。",val:"自作 ▾"},
+ {id:"feel",ctl:"sel",l:"操縦の感度",show:FLIGHT,d:"ジョイスティックの中央付近の効き(F-16)。低いほど、中央付近が緩く、精密に操縦できる。全開の舵は変わらない。キーには掛からない。",val:"標準 ▾",
+  opts:[["標準",""],["やや低",""],["低",""],["最低",""]]},
+ {id:"hudc",ctl:"sel",l:"HUD の色",show:FLIGHT,d:"HUD の表示色。",val:"緑 ▾",opts:[["緑",""],["アンバー",""],["赤",""]]},
+ {id:"hudu",ctl:"sel",l:"HUD の単位",show:FLIGHT,d:"速度・高度の単位。",val:"kt・ft ▾",opts:[["ノット(kt)・フィート(ft)","既定。"],["km/h・メートル(m)",""]]},
+ {id:"abrk",ctl:"spin",l:"エアブレーキのボタン",show:FLIGHT,d:"ジョイスティックのボタン番号(0〜6)。0 はガン、1 はミサイル、2 は標的の選択のボタン。0〜2 にすると、同時にエアブレーキも開く。キーは H(エアブレーキの無い機種では効かない)。",val:"4"},
+ {id:"tgt",ctl:"spin",l:"標的選択のボタン",show:FLIGHT,d:"標的を次へ送るジョイスティックのボタン番号(キー R と同じ)。Cyborg V.1 の既定は 2(刻印 3)。0 はガン、1 はミサイルのボタンと重なる(重なると、撃つたびに標的も変わる)。",val:"2"},
+ {id:"prac",ctl:"lab",l:"着陸の練習",show:FLIGHT,d:"以下の 4 項目(ILS の範囲・進入パスのリング・尻もち・沈下の上限)は、着陸の練習用。"},
+ {id:"ils",ctl:"sel",l:"ILS の範囲(円周方向 27)",show:FLIGHT,d:"27(円周方向)の ILS の針・進入パスのリングの範囲(接地点の手前の距離。27 の自動着陸は無い)。9 km を超えると、コロニーの半周(約 9.4 km)を超える。軸方向(36 / 18)は 12 km。",val:"6 km ▾",opts:[["6 km",""],["9 km",""]]},
+ {id:"ring",ctl:"chk",l:"進入パスのリング",show:FLIGHT,d:"空港の進入(36 / 18 / 27)の、3° のグライドパスに沿って、輪を並べる。輪の中を通ると、ILS の針が中央になる。衝突しない。"},
+ {id:"tail",ctl:"chk",l:"尻もちを緩める(約 18°)",show:FLIGHT,d:"尻もちの限界を、機首上げ 約 14° から 約 18.7° に上げる(AOA 11〜15° のまま引き起こしても、尾部が触れにくい)。"},
+ {id:"sink",ctl:"chk",l:"沈下の上限を 6 m/s に",show:FLIGHT,d:"ハードランディングの沈下速度の上限を、4.5 m/s から 6 m/s に上げる(VS テープの許容の線も)。"}
+],
+f3:[
+ {id:"note",ctl:"lab",l:"案内(使えない場面のとき)",d:"「エディットは、屋外のビークルに乗っているときに使う。部屋・F-16 からは Alt+3 で屋外のビークルに乗ってから開く。」と出て、下のツールが薄くなる。"},
+ {id:"home",ctl:"btn",l:"ホームを選ぶ",d:"屋外で建物を狙って右クリックすると、その建物の部屋へ入って、窓の向き・階を試せる(決定で保存)。もう一度押すと選択を終える。",
+  keys:"部屋の試行中: U / I = 窓の向き 左・右 15° ・ N / M = 床 −3 m・+3 m ・ K = 直前を戻す ・ W = 決定して終了 ・ Q = 取りやめ"},
+ {id:"homer",ctl:"btn",l:"ホームを起動時の設定に戻す",d:"選んだホームを消して、起動時の設定(最初の部屋)に戻す。"},
+ {id:"hide",ctl:"btn",l:"建物の表示・非表示を選ぶ",d:"屋外で建物を狙って右クリックすると、その建物を非表示(衝突も無し)・表示に切り替える。非表示の建物は、このモードの間だけ青い箱で出る。もう一度押すと終える。",keys:"K = 直前の切り替えを戻す"},
+ {id:"hider",ctl:"btn",l:"非表示の建物を全て再表示",d:"非表示にした建物を、全て表示に戻す。"},
+ {id:"sink",ctl:"btn",l:"建物を地形にめり込ませる",d:"屋外で建物を狙って、M / N で底を 1 m 上げる・下げる(丘・斜面で浮いた建物を沈める。押し続けると繰り返す)。J = 基準の切り替え、K = 戻す。もう一度押すと終える。",keys:"M / N = 底を 1 m 上げ・下げ ・ J = 底の基準(中心 → フットプリントの最低・平均・最高 → 周囲の平均・最高)・ K = 底の高さを元に"},
+ {id:"race",ctl:"btn",l:"エアレースコース作成",d:"屋外で地面を狙って右クリックすると、エアレースのリングを置く(高さ・向きは、いまのビークルの高度・向きが既定)。Tab で選択・編集(置いたリングを選んで、高さ・向きを直す)。もう一度押すと終える。",keys:"U / I = 方位 ±15° ・ N / M = 高さ ±10 m ・ PgUp / PgDn = リングのピッチ ±5° ・ Tab = 置く ⇔ 選択・編集 ・ K = 最後に置いたものを取消(選択・編集では削除。3 秒以内に 2 回)"},
+ {id:"balloon",ctl:"btn",l:"バルーンコース作成",d:"屋外で地面を狙って右クリックすると、射撃練習のバルーンを置く(高さは、いまのビークルの高度が既定)。Tab で選択・編集(置いたバルーンを選んで、高さを直す)。もう一度押すと終える。",keys:"リングと同じ(ピッチの PgUp / PgDn は、リングだけ)"},
+ {id:"clear",ctl:"btn",l:"コースを全て消す",d:"いまいるセクタのコース(リング・バルーン)を全て消す。誤操作を防ぐため、5 秒以内に 2 回押す。"},
+ {id:"col",ctl:"btn",l:"LOD2 の衝突判定を分割",d:"屋外で LOD2 の建物を狙って右クリックすると、衝突判定を、複数の箱(基壇と塔など)に自動で分割する。緑の箱 = 分割した建物。J = 細かさ、M / N = 外周の寄せ、K = 元に戻す。もう一度押すと終える。詳細表示(LOD2)が ON のときに使われ、OFF のときは元の 1 つの箱。",keys:"J = 細かさ ・ M / N = 外周の寄せ ・ K = 元に戻す"},
+ {id:"colr",ctl:"btn",l:"分割した衝突判定を全て元に戻す",d:"分割した衝突判定を全て、元の 1 つの箱に戻す。誤操作を防ぐため、5 秒以内に 2 回押す。"}
+],
+f4:[
+ {id:"all",ctl:"chk",l:"効果音(全体)",d:"効果音の全体の ON / OFF。OFF にすると、下の種類ごとの項目は薄くなる(押せない)。種類ごとの設定の値は保たれる。スピーカーのボタンの絵も、OFF で変わる。"},
+ {sep:1},
+ {id:"eng",ctl:"chk",l:"エンジン",d:"エンジンの音(スロットルに合わせて変わる。一人称ではこもり、V の追尾視点ではこもらない)。"},
+ {id:"wind",ctl:"chk",l:"風切り",d:"速さで強くなる風の音(エアブレーキ・脚・フラップで少し強くなる)。"},
+ {id:"gun",ctl:"chk",l:"ゲームの GUN",d:"撃ち始め・連射・撃ち終わりの音。"},
+ {id:"msl",ctl:"chk",l:"ゲームの MSL(シーカー・発射)",d:"シーカーの音(探索中は低いうなり、ロックで変わる)と、発射の音。"},
+ {id:"exp",ctl:"chk",l:"爆発",d:"爆発の音(バルーンは小さく、敵機は大きい。遠いと小さい)。"},
+ {id:"ring",ctl:"chk",l:"リング通過",d:"エアレースで、リングをくぐった音。"},
+ {id:"stall",ctl:"chk",l:"失速警報",d:"F-16・F-4EJ で、速さが失速速度の 1.2 倍未満に落ちたときの警報音。"},
+ {id:"gear",ctl:"chk",l:"脚・接地",d:"脚の出し入れの音と、接地の音(強く着くと大きい)。"},
+ {id:"crash",ctl:"chk",l:"墜落",d:"墜落の音。"},
+ {id:"enemy",ctl:"chk",l:"敵機",d:"敵機のエンジン・ガンの音。"},
+ {id:"ui",ctl:"chk",l:"UI(クリック・拒否)",d:"メニューを開け閉めするクリックの音と、できない操作(27 の U など)を断るときの拒否の音。"}
+]
+};
+/* キーボード: メニューごとの意味 */
+const KEYS={
+ f1:{esc:["メニューを閉じる","開いているメニューを閉じる(F1 を押しても閉じる)。マウスも解放する。"],f1:["☰ を開閉","メインメニューを開く・閉じる。"]},
+ f2:{esc:["メニューを閉じる","機体選択を閉じる。"],f2:["✈ を開閉","機体選択・機体の設定を開く・閉じる。"],alt:["Alt+1〜8","Alt を押しながら数字で、メニューを開かずに、機体をその場で切り替えて、すぐスタートする。"],
+     d1:["室内","Alt+1 = 室内。"],d2:["ロボット","Alt+2 = ロボット(室外)。"],d3:["ビークル","Alt+3 = ビークル。"],d4:["F-16","Alt+4 = F-16。"],d5:["F-4EJ","Alt+5 = F-4EJ。"],d6:["零戦","Alt+6 = 零戦。"],d7:["SPAD XIII","Alt+7 = SPAD XIII。"],d8:["UH-1J","Alt+8 = UH-1J。"]},
+ f3:{esc:["メニューを閉じる","エディットを閉じる。ツールを使っている間は、Esc でマウスの解放・メニュー。"],f3:["✎ を開閉","エディットを開く・閉じる。屋外のビークルに乗っているときだけ使える。"],
+     enter:["選ぶ・置く","右クリックと同じ。ツールごとに、建物を選ぶ・表示を切り替える・コースを置く。"],
+     u:["方位 / 窓の向き","ホームの試行: 窓の向きを左へ 15°。コース作成: 方位 −15°。"],i:["方位 / 窓の向き","ホームの試行: 窓の向きを右へ 15°。コース作成: 方位 +15°。"],
+     n:["下げる","ホームの試行: 床 −3 m。めり込み: 底を 1 m 下げる。コース作成: 高さ −10 m。"],m:["上げる","ホームの試行: 床 +3 m。めり込み: 底を 1 m 上げる。コース作成: 高さ +10 m。"],
+     j:["基準 / 細かさ","めり込み: 底の基準の切り替え。衝突判定の分割: 細かさ。"],k:["戻す","直前の切り替え・調節を戻す。コース作成: 最後に置いた 1 つを取消(選択・編集では削除。3 秒以内に 2 回)。"],
+     w:["保存して終了","どのツールでも、保存して終える(Write & Exit)。ホームの試行では、決定して終える。"],q:["取りやめ","どのツールでも、このモードで変えた分を、入る前に戻して終える(ホームの試行では、何もせず取り消す)。"],
+     tab:["置く ⇔ 選択・編集","コース作成: 置くモードと、選択・編集のモードを切り替える。"],pgup:["ピッチ +5°","コース作成(リングだけ)。"],pgdn:["ピッチ −5°","コース作成(リングだけ)。"]},
+ f4:{esc:["メニューを閉じる","効果音の設定を閉じる。"],f4:["🔊 を開閉","効果音の設定を開く・閉じる。"]}
+};
+/* キーボードの並び */
+const L=(id,w)=>({id,w});
+const R0=[L("esc",1.4),null,L("f1"),L("f2"),L("f3"),L("f4"),null,L("f5"),L("f6"),L("f7"),L("f8"),null,L("f9"),L("f10"),L("f11"),L("f12")];
+const ROWS_US=[R0,
+ [L("grave"),L("d1"),L("d2"),L("d3"),L("d4"),L("d5"),L("d6"),L("d7"),L("d8"),L("d9"),L("d0"),L("minus"),L("eq"),L("bksp",2)],
+ [L("tab",1.5),L("q"),L("w"),L("e"),L("r"),L("t"),L("y"),L("u"),L("i"),L("o"),L("p"),L("lb"),L("rb"),L("bs",1.5)],
+ [L("caps",1.8),L("a"),L("s"),L("d"),L("f"),L("g"),L("h"),L("j"),L("k"),L("l"),L("semi"),L("quote"),L("enter",2.2)],
+ [L("shift",2.3),L("z"),L("x"),L("c"),L("v"),L("b"),L("n"),L("m"),L("comma"),L("dot"),L("slash"),L("shift",2.7)],
+ [L("ctrl",1.5),L("fn"),L("alt",1.3),L("space",6),L("alt",1.3),L("fn"),L("ctrl",1.5)]];
+const ROWS_JIS=[R0,
+ [L("grave"),L("d1"),L("d2"),L("d3"),L("d4"),L("d5"),L("d6"),L("d7"),L("d8"),L("d9"),L("d0"),L("minus"),L("eq"),L("yen"),L("bksp",1.2)],
+ [L("tab",1.5),L("q"),L("w"),L("e"),L("r"),L("t"),L("y"),L("u"),L("i"),L("o"),L("p"),L("lb"),L("rb"),L("enter",1.5)],
+ [L("caps",1.8),L("a"),L("s"),L("d"),L("f"),L("g"),L("h"),L("j"),L("k"),L("l"),L("semi"),L("quote"),L("bs"),L("enter",1.2)],
+ [L("shift",2.3),L("z"),L("x"),L("c"),L("v"),L("b"),L("n"),L("m"),L("comma"),L("dot"),L("slash"),L("ro"),L("shift",1.7)],
+ [L("ctrl",1.3),L("fn"),L("alt",1.3),L("muhen",1.3),L("space",4.2),L("henkan",1.3),L("kana",1.3),L("alt",1.3),L("fn"),L("ctrl",1.3)]];
+const PLAINT={tab:"Tab",caps:"Caps",enter:"Enter",grave:"`",lb:"[",rb:"]",bs:"\\",quote:"'",comma:",",dot:".",slash:"/",fn:"",semi:";",up:"↑",down:"↓",left:"←",right:"→",pgup:"PgUp",pgdn:"PgDn",home:"Home",end:"End",ins:"Ins",del:"Del",bksp:"Backspace",minus:"-",eq:"=",esc:"Esc",shift:"Shift",ctrl:"Ctrl",alt:"Alt",space:"Space"};
+const LAB_US={grave:"`",eq:"=",lb:"[",rb:"]",bs:"\\",quote:"'"};
+const LAB_JIS={grave:"半/全",eq:"^",lb:"@",rb:"[",bs:"]",quote:":",yen:"¥",ro:"_",muhen:"無変換",henkan:"変換",kana:"かな"};
+let layout="jis", tab="f2", craft="f16", item="sel", ksel="f2";
+const $=s=>document.querySelector(s);
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));}
+function label(id){
+  if(/^f\d+$/.test(id)) return id.toUpperCase();
+  if(/^d\d$/.test(id)) return id[1];
+  if(id.length===1) return id.toUpperCase();
+  return PLAINT[id]!==undefined?PLAINT[id]:id;
+}
+function setLayout(l){layout=l;Object.assign(PLAINT,l==="jis"?LAB_JIS:LAB_US);
+  document.querySelectorAll("#layouts button").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.l===l)));renderKb();}
+document.querySelectorAll("#layouts button").forEach(b=>b.addEventListener("click",()=>setLayout(b.dataset.l)));
+
+/* 1. タブ */
+function renderTabs(){
+  const box=$("#tabs");box.innerHTML="";
+  Object.entries(MENUS).forEach(([id,m])=>{
+    const b=document.createElement("button");b.type="button";b.className="tabbtn";b.style.setProperty("--cat",`var(${m.cat})`);
+    b.setAttribute("aria-pressed",String(id===tab));
+    b.innerHTML=`<b>${m.icon} ${esc(m.name)}<span>${m.key}</span></b><small>${esc(m.sum)}</small>`;
+    b.addEventListener("click",()=>setTab(id));box.appendChild(b);
+  });
+}
+function setTab(id){tab=id;item=firstItem();ksel=MENUS[id].key.toLowerCase();renderAll();}
+function firstItem(){const l=ITEMS[tab].filter(x=>x.id);return l.length?l[0].id:"";}
+/* 2. キーボード */
+function kmean(id){
+  const k=KEYS[tab][id];
+  if(k) return {name:k[0],d:k[1],on:true};
+  const fk=Object.keys(MENUS).find(m=>MENUS[m].key.toLowerCase()===id);
+  if(fk) return {name:MENUS[fk].icon+" "+MENUS[fk].name,d:`${MENUS[fk].key} で、「${MENUS[fk].name}」を開く・閉じる。クリックすると、この一覧もそのメニューに切り替わる。`,on:false,tabkey:fk};
+  return null;
+}
+function renderKb(){
+  const rows=layout==="jis"?ROWS_JIS:ROWS_US, kb=$("#kb");kb.innerHTML="";
+  const left=document.createElement("div");left.className="rows";
+  rows.forEach(r=>{const row=document.createElement("div");row.className="row-k";
+    r.forEach(def=>{if(def===null){const g=document.createElement("div");g.className="gap";row.appendChild(g);return;}row.appendChild(mkKey(def.id,def.w));});
+    left.appendChild(row);});
+  const mid=document.createElement("div");mid.className="cols";
+  const nav=document.createElement("div");nav.className="nav";nav.style.marginTop="calc(var(--u) + 5px)";
+  ["ins","home","pgup","del","end","pgdn"].forEach(id=>nav.appendChild(mkKey(id)));
+  const arr=document.createElement("div");arr.className="arr";
+  [null,"up",null,"left","down","right"].forEach(id=>{if(!id)arr.appendChild(document.createElement("span"));else arr.appendChild(mkKey(id));});
+  mid.append(nav,arr);kb.append(left,mid);
+  renderKDetail();
+}
+function mkKey(id,w){
+  const b=document.createElement("button");b.type="button";b.className="key";b.style.setProperty("--w",w||1);b.dataset.id=id;
+  const m=kmean(id);
+  const t=document.createElement("span");t.className="t";t.textContent=label(id);b.appendChild(t);
+  const s=document.createElement("span");s.className="s";s.textContent=m?m.name:"";b.appendChild(s);
+  if(m){
+    const cat=m.tabkey?MENUS[m.tabkey].cat:MENUS[tab].cat;
+    b.dataset.cat="1";b.style.setProperty("--cat",`var(${cat})`);
+    if(m.tabkey===tab) b.classList.add("open");
+  }
+  b.setAttribute("aria-pressed",String(id===ksel));
+  b.setAttribute("aria-label",`${label(id)} ${m?m.name:""}`);
+  b.addEventListener("click",()=>{ksel=id;const mm=kmean(id);if(mm&&mm.tabkey&&mm.tabkey!==tab){setTab(mm.tabkey);return;}renderKb();});
+  return b;
+}
+function renderKDetail(){
+  const m=kmean(ksel),box=$("#kdetail");
+  box.style.setProperty("--cat",`var(${MENUS[tab].cat})`);
+  box.innerHTML=`<div class="big">${esc(label(ksel))}</div><div><h3>${esc(m?m.name:"(このメニューでは使わない)")}</h3><p>${esc(m?m.d:"選んでいるメニューには関係しないキー。")}</p><p class="sub">選んでいるメニュー: ${MENUS[tab].icon} ${esc(MENUS[tab].name)}(${MENUS[tab].key})</p></div>`;
+}
+/* 3. 項目 */
+function renderCrafts(){
+  const bar=$("#craftbar"),box=$("#crafts");
+  bar.style.display=tab==="f2"?"":"none";
+  box.innerHTML="";
+  CRAFTS.forEach(c=>{const b=document.createElement("button");b.type="button";b.textContent=`${c.n}(Alt+${c.alt})`;b.setAttribute("aria-pressed",String(c.id===craft));
+    b.addEventListener("click",()=>{craft=c.id;renderMenu();});box.appendChild(b);});
+}
+const CTL={chk:"☑",sel:"▾",btn:"▭",spin:"#",lab:"—"};
+function visible(it){return tab!=="f2"||!it.show||it.show.includes(craft);}
+function renderMenu(){
+  const m=MENUS[tab];
+  $("#menunote").textContent=m.note;
+  renderCrafts();
+  const mock=$("#mock");mock.style.setProperty("--cat",`var(${m.cat})`);mock.innerHTML="";
+  let lastGrp="";
+  ITEMS[tab].forEach(it=>{
+    if(it.sep){const s=document.createElement("div");s.className="row sep";mock.appendChild(s);return;}
+    if(it.grp&&it.grp!==lastGrp){const h=document.createElement("div");h.className="row head";h.textContent=it.grp;mock.appendChild(h);lastGrp=it.grp;}
+    const r=document.createElement("button");r.type="button";r.className="row"+(visible(it)?"":" off");r.dataset.id=it.id;
+    r.setAttribute("role","listitem");r.setAttribute("aria-pressed",String(it.id===item));
+    r.innerHTML=`<span class="ctl">${CTL[it.ctl]||""}</span><span class="lab">${esc(it.l)}</span>${it.val?`<span class="val">${esc(it.val)}</span>`:""}`;
+    r.addEventListener("click",()=>{item=it.id;renderMenu();});mock.appendChild(r);
+  });
+  renderIDetail();
+}
+function renderIDetail(){
+  const it=ITEMS[tab].find(x=>x.id===item)||ITEMS[tab].find(x=>x.id),box=$("#idetail"),m=MENUS[tab];
+  box.style.setProperty("--cat",`var(${m.cat})`);
+  if(!it){box.innerHTML="";return;}
+  const vis=visible(it), cn=(CRAFTS.find(c=>c.id===craft)||{}).n;
+  const kindname={chk:"チェック",sel:"選択肢",btn:"ボタン",spin:"数値",lab:"案内・見出し"}[it.ctl];
+  let h=`<div><h3>${esc(it.l)}<span class="pill" style="--cat:var(${m.cat})">${m.key} ${kindname}</span>${vis?"":`<span class="pill off">${esc(cn)}では出ない</span>`}</h3><p>${esc(it.d)}</p>`;
+  if(it.opts){h+='<ul class="optlist">'+it.opts.map(o=>`<li><b>${esc(o[0])}</b><span>${esc(o[1])}</span></li>`).join("")+"</ul>";}
+  if(it.keys){h+=`<p class="sub">使うキー: ${esc(it.keys)}</p>`;}
+  if(tab==="f2"&&it.show&&it.show.length<ALLC.length){h+=`<p class="sub">出る機体: ${it.show.map(id=>CRAFTS.find(c=>c.id===id).n).join("・")}</p>`;}
+  h+="</div>";box.innerHTML=h;
+}
+function renderAll(){renderTabs();renderKb();renderMenu();}
+setLayout("jis");renderTabs();renderMenu();
+</script>
+</body>
+</html>

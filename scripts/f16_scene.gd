@@ -307,6 +307,12 @@ var _hud_hidden_by_replay := false       # 再生中の外観視点(三人称)�
 ## _cam_track = 作業用のカメラ・トラック(開いたとき、最新のトラックをコピーしたもの。最初に編集したとき、新しいファイルとして保存する)、
 ## _cam_track_path = その保存先("" = まだ作っていない = いじっていない)、_cam_edit_paused = 編集停止中(F11。トラックに従わず、操作を記録しない)
 var _cam_kind := 1
+# 標的を見るカメラ(9・0)の、追っている標的(`_tgt_cam_update`。2026-12-12)
+var _tgt_id := -1                         # 追っている標的の番号(-1 = 無い)
+var _tgt_hold_until := -1.0               # 撃破された標的の爆発が収まるまで待つ、終わりの時刻(再生の時刻。負 = 待っていない)
+var _tgt_hold_pos := Vector3.ZERO         # 待つ間に見る、撃破された位置
+var _tgt_last_t := 0.0                    # 前回の更新の時刻(シーク・巻き戻しの検出)
+var _tgt_result := {}                     # このフレームの標的 {pos, vel}(無ければ空 = 標的が無い → 実効のカメラは Chase)
 var _cam_eff_kind := 1                    # いま画面に出している種類(トラックに従っているときは、トラックの種類)
 var _cam_zoom := {}
 var _cam_track = ReplayCameraTrack.new()
@@ -1468,27 +1474,72 @@ func _rig_transform(kind: int, zoom: float, pos: Vector3, q: Quaternion, t: floa
 	return xf
 
 
-## 再生中に、標的を見るカメラ(9・0)が使う標的 {pos, vel}: 選んでいる標的、無ければ自機 own に最も近い、生きている標的。無ければ空。
-func _replay_target(own: Vector3) -> Dictionary:
+## 再生中に、標的を見るカメラ(9・0)が使う標的 {pos, vel}。`_tgt_cam_update` が、フレームごとに決めた結果。無ければ空。
+func _replay_target(_own: Vector3) -> Dictionary:
+	return _tgt_result
+
+
+## 追う標的の状態を、1 フレーム進める(再生時刻 t。`_apply_replay_camera` の最初に毎フレーム)。
+## 規則(user 決定 2026-12-12): 追っている標的が生きている間は追い続ける。記録の選択が別の生きている標的に変わったら(手動・撃破以外の自動)、即座にそちらへ。
+## 選択が無くても、追っている標的を保つ(最も近い標的の選び直しで、カメラが跳ばない)。追っている標的が撃破されたら、爆発が収まるまで(敵機 2.2 s・バルーン 0.9 s)、
+## 撃破された位置で待ってから、次(選択 → 最も近い生きている標的)へ。生きている標的が無ければ、結果は空(実効のカメラは Chase)。
+func _tgt_cam_update(own: Vector3, t: float) -> void:
 	if _replay_range == null:
-		return {}
+		_tgt_cam_reset()
+		_tgt_last_t = t
+		return
+	if t < _tgt_last_t - 0.001 or t - _tgt_last_t > 1.0:          # シーク・巻き戻し・先頭へ: 状態を捨てる
+		_tgt_cam_reset()
+	_tgt_last_t = t
 	var w = _replay_range.weapons
-	var dt := GameRange.puppet_render_dt()                      # 描かれている標的の機体と同じ時刻へ外挿する(`_puppet_update_enemies`)。しないと、カメラと機体が、のこぎり状にずれる
+	var tg: Array = w.targets
 	var sel: int = w.selected
-	if sel >= 0 and sel < w.targets.size() and bool(w.targets[sel].get("alive", false)):
-		var tv: Vector3 = w.targets[sel].get("vel", Vector3.ZERO)
-		return {"pos": w.targets[sel]["pos"] + tv * dt, "vel": tv}
-	var best := {}
-	var best_d := INF
-	for e in w.targets:
-		if not bool(e.get("alive", false)):
-			continue
-		var d := own.distance_squared_to(e["pos"])
-		if d < best_d:
-			best_d = d
-			var ev: Vector3 = e.get("vel", Vector3.ZERO)
-			best = {"pos": e["pos"] + ev * dt, "vel": ev}
-	return best
+	if _tgt_id >= tg.size():
+		_tgt_cam_reset()
+	if _tgt_id >= 0:
+		if bool(tg[_tgt_id].get("alive", false)):
+			_tgt_hold_until = -1.0
+			if sel >= 0 and sel != _tgt_id and sel < tg.size() and bool(tg[sel].get("alive", false)):
+				_tgt_id = sel                                               # 手動・撃破以外の自動の変更: 即座に
+		elif _tgt_hold_until < 0.0:                                         # 生きていたのが、撃破された: その位置で待つ
+			_tgt_hold_pos = tg[_tgt_id]["pos"]
+			var wait := GameRange.EXPLOSION_WAIT_BALLOON if bool(tg[_tgt_id].get("balloon", false)) else GameRange.EXPLOSION_WAIT_ENEMY
+			_tgt_hold_until = t + wait
+		elif t >= _tgt_hold_until:                                          # 待ち終えた: 次へ
+			_tgt_id = -1
+			_tgt_hold_until = -1.0
+	if _tgt_id < 0:
+		if sel >= 0 and sel < tg.size() and bool(tg[sel].get("alive", false)):
+			_tgt_id = sel
+		else:
+			var best_d := INF
+			for i in tg.size():
+				if bool(tg[i].get("alive", false)):
+					var d := own.distance_squared_to(tg[i]["pos"])
+					if d < best_d:
+						best_d = d
+						_tgt_id = i
+	if _tgt_id < 0:
+		_tgt_result = {}
+	elif bool(tg[_tgt_id].get("alive", false)):
+		var dt := GameRange.puppet_render_dt()                              # 描かれている標的の機体と同じ時刻へ外挿する(`_puppet_update_enemies`)。しないと、カメラと機体が、のこぎり状にずれる
+		var tv: Vector3 = tg[_tgt_id].get("vel", Vector3.ZERO)
+		_tgt_result = {"pos": tg[_tgt_id]["pos"] + tv * dt, "vel": tv}
+	else:
+		_tgt_result = {"pos": _tgt_hold_pos, "vel": Vector3.ZERO}           # 待っている間: 撃破された位置
+
+
+func _tgt_cam_reset() -> void:
+	_tgt_id = -1
+	_tgt_hold_until = -1.0
+	_tgt_result = {}
+
+
+## 画面に出す種類: 標的を見るカメラ(9・0)で、標的が無ければ Chase(2)。トラックのキーは変えない。
+func _tgt_cam_kind(kind: int) -> int:
+	if (kind == ReplayCamera.FROM_TARGET or kind == ReplayCamera.TO_TARGET) and _tgt_result.is_empty():
+		return ReplayCamera.CHASE
+	return kind
 
 
 ## いまの見回し(yaw, pitch。度): 見回し ON のとき、またはトラックに従っていないとき(手動)は、操作中の値。トラックに従っているときは、トラックの記録(t = 再生の時刻)。
@@ -1569,30 +1620,38 @@ func _apply_replay_camera(pos: Vector3, q: Quaternion) -> void:
 		return
 	_look_record()
 	var t := _replay_render_time()
+	_tgt_cam_update(pos, t)
 	if _fly_on:
 		_fly_update()
 		return
 	if _cam_following():
 		var ev: Dictionary = _cam_track.evaluate(t)
-		var kind := int(ev["kind"])
+		var kind := _tgt_cam_kind(int(ev["kind"]))
+		var dist := float(ev["dist"]) if kind == int(ev["kind"]) else 1.0            # 標的が無くて Chase に替えたときは、標準の距離
 		_cam_eff_kind = kind
 		_cam_sync_third(not ReplayCamera.at_own_eye(kind))
-		var xf := _rig_transform(kind, float(ev["dist"]), pos, q, t, true, int(ev["spot"]))
-		var fz := _cam_fov_zoom(kind, float(ev["dist"]))
+		var xf := _rig_transform(kind, dist, pos, q, t, true, int(ev["spot"]))
+		var fz := _cam_fov_zoom(kind, dist)
 		var mix := float(ev["mix"])
-		if mix < 1.0 and not ReplayCamera.cuts_instead_of_blending(int(ev["from_kind"]), kind):          # 一人称との切り替えはカット(混ぜると、機体の内部が写る)
-			var fk := int(ev["from_kind"])
-			xf = ReplayCamera.blend(_rig_transform(fk, float(ev["from_dist"]), pos, q, t, true, int(ev["from_spot"])), xf, mix)
-			fz = lerpf(_cam_fov_zoom(fk, float(ev["from_dist"])), fz, mix)
+		var fk := _tgt_cam_kind(int(ev["from_kind"]))                                   # 混ぜる元の種類も、標的が無ければ Chase に替える(カットか混ぜるかの判定も、実際に映す種類で)
+		var fdist := float(ev["from_dist"]) if fk == int(ev["from_kind"]) else 1.0
+		if mix < 1.0 and not ReplayCamera.cuts_instead_of_blending(fk, kind):          # 一人称との切り替えはカット(混ぜると、機体の内部が写る)
+			xf = ReplayCamera.blend(_rig_transform(fk, fdist, pos, q, t, true, int(ev["from_spot"])), xf, mix)
+			fz = lerpf(_cam_fov_zoom(fk, fdist), fz, mix)
 		camera.global_transform = xf
 		camera.fov = _cam_fov(fz)
 		_update_tower_hidden(kind == ReplayCamera.FIXED)
 		return
-	_cam_eff_kind = _cam_kind
-	var z := _cam_zoom_of(_cam_kind)
-	camera.fov = _cam_fov(_cam_fov_zoom(_cam_kind, z))
-	if _cam_kind > ReplayCamera.CHASE:
-		camera.global_transform = _rig_transform(_cam_kind, z, pos, q, t, true, _cam_spot)
+	var mk := _tgt_cam_kind(_cam_kind)
+	_cam_eff_kind = mk
+	if _cam_kind == ReplayCamera.FROM_TARGET or _cam_kind == ReplayCamera.TO_TARGET:
+		_cam_sync_third(not ReplayCamera.at_own_eye(mk))                      # 標的が戻ったとき・無くなったとき、自機の外観を出し入れする(手動でも毎フレーム)
+	var z := _cam_zoom_of(_cam_kind) if mk == _cam_kind else 1.0
+	camera.fov = _cam_fov(_cam_fov_zoom(mk, z))
+	if mk > ReplayCamera.CHASE:
+		camera.global_transform = _rig_transform(mk, z, pos, q, t, true, _cam_spot)
+	elif mk != _cam_kind:
+		camera.global_transform = _rig_transform(mk, z, pos, q, t, true, _cam_spot)           # 標的が無くて Chase に替えた(手動の Chase は、別の経路で置かれる)
 	_update_tower_hidden(_cam_kind == ReplayCamera.FIXED)
 
 
@@ -2006,7 +2065,7 @@ func _ensure_replay_ui() -> void:
 	_replay_bar = ReplayTimeline.new()
 	var help := Label.new()
 	help.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	help.text = "Space 再生/停止  ←→ 5 秒  Home/End 先頭/末尾  F6 終了  F7 リプレイ選択\n1〜7 カメラ(2 は押すたびに Chase → 左斜め後ろ → 右斜め後ろ → Free = 機体のまわりを回る)  ; 見回し ON / OFF(マウス。トラックに記録)  ホイール ズーム  F8 固定カメラ(Shift = いまの位置を登録 / Ctrl = 管制塔)  9 標的から自機を見る / 0 自機から標的を見る(選んでいる標的。無ければ最も近い標的)  F5 飛行カメラ  R 自動(Round)  Del いまより後を消す  F11 編集停止 ⇔ 再開  I / O 書き出しのイン / アウト  BS 区間を消す  8 帯\n操作はトラックに記録される(編集停止中は記録しない)\n時間軸: 色 = カメラ、R = 自動、数字 = 手動。R は手動のキーも含め全部置き換える"
+	help.text = "Space 再生/停止  ←→ 5 秒  Home/End 先頭/末尾  F6 終了  F7 リプレイ選択\n1〜7 カメラ(2 は押すたびに Chase → 左斜め後ろ → 右斜め後ろ → Free = 機体のまわりを回る)  ; 見回し ON / OFF(マウス。トラックに記録)  ホイール ズーム  F8 固定カメラ(Shift = いまの位置を登録 / Ctrl = 管制塔)  9 標的から自機を見る / 0 自機から標的を見る(選んでいる標的。撃破は爆発が収まるまで待つ。標的が無ければ Chase)  F5 飛行カメラ  R 自動(Round)  Del いまより後を消す  F11 編集停止 ⇔ 再開  I / O 書き出しのイン / アウト  BS 区間を消す  8 帯\n操作はトラックに記録される(編集停止中は記録しない)\n時間軸: 色 = カメラ、R = 自動、数字 = 手動。R は手動のキーも含め全部置き換える"
 	help.add_theme_font_size_override("font_size", 13)
 	help.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART     # 折り返す(長い 1 行が最小幅を押し広げ、パネルが画面の右へはみ出さないように)
 	help.custom_minimum_size = Vector2(640.0, 0.0)

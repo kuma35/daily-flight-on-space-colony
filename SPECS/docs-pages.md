@@ -3,7 +3,7 @@
 (2026-12-11 user 指示で公開。以後、機能を変えるたびに更新する)
 
 ゲームの操作とリプレイ機能を、キーボードの図などで説明する単一 HTML
-3 ページ(+ 目次)。GitHub Pages で公開する(`flight-in-colony` ブランチの
+4 ページ(+ 目次)。GitHub Pages で公開する(`flight-in-colony` ブランチの
 `docs/`)。外部ファイル・外部通信は無い(CSS・JS は HTML の中)。
 
 公開 URL: `https://kuma35.github.io/daily-flight-on-space-colony/`
@@ -12,12 +12,13 @@
 |---|---|---|
 | `docs/index.html` | 目次 | (無い) |
 | `docs/aircraft-keys.html` | 機体ごとの操作一覧 | `1c1bbe8d-4558-4f69-ab1e-2d3ed05bafa6` |
+| `docs/menus.html` | F1〜F4 メニューの一覧 | `ad46397e-1e4e-4490-97bf-8184bde21a68` |
 | `docs/replay-keys.html` | リプレイの操作一覧 | `cbad8e89-9642-4712-b74f-c596152eba9b` |
 | `docs/camera-track.html` | リプレイのカメラ・トラック 図解(第 2 版) | `6fc8175f-3bae-4d73-bc79-572b971ccd8b` |
 
 ## 更新の運用(user 決定 2026-12-11。常設)
 
-**操作・機能を変えたら、同じ作業の中で、3 ページを更新する。**
+**操作・機能を変えたら、同じ作業の中で、4 ページを更新する。**
 
 1. `docs/*.html` を直す(**正本**。git で版管理する)。
 2. 同じ変更を、artifact へも当てる(`edit_version`。user が artifact でも
@@ -32,6 +33,7 @@
 | 機体の追加・装置の有無(脚・フラップ・エアブレーキなど) | aircraft-keys(`PROF`・機種ごとの違いの表) |
 | リプレイのキー・ボタン・F7 の画面・F1 の設定 | replay-keys(`K`・5 章・6 章) |
 | リプレイのカメラの種類・トラック・編集停止・保存の規則 | camera-track(模型・5 章・追記)と replay-keys |
+| F1〜F4 のメニューの項目・ツールチップ・機体ごとの出る項目(`scripts/menu_ui.gd`・`scenes/menu_ui.tscn`) | menus(`ITEMS`・`KEYS`・`show` の機体の集合) |
 | ジョイスティックの割り当て | aircraft-keys(3 章)。リプレイは replay-keys(4 章) |
 
 ## 書き方の注意
@@ -51,3 +53,6 @@
   artifact 固有の `<meta name="claude:search">` は除いた。カメラ・トラックの
   導入文の「claude と一緒に直していく前提」は、「機能の変更に合わせて
   更新していく」に直した。Pages は、`flight-in-colony` の `docs/` から。
+- 2026-12-12: 「F1〜F4 メニューの一覧」(`menus.html`)を足した(user 指示。
+  artifact を先に作って user が確認 → `docs/` へ。メニューの項目・説明は、
+  `scripts/menu_ui.gd` と `scenes/menu_ui.tscn` のラベル・ツールチップから)。

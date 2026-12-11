@@ -615,10 +615,14 @@ func _select_vehicle(index: int) -> void:
 		msl_rdr_spin.set_value_no_signal(load.y)
 		gun_spin.set_value_no_signal(load.z)
 	# JP: ロボットとビークルは、トグルは別だが出す項目は共通(屋外の項目: ゲームモードと、ゲームの GUN・MSL)
-	page_note.visible = not f16 and not indoor
-	page_note.text = "屋外(ロボット・ビークル共通)の設定。対戦の敵機は、ロボット・ビークルを狙わない。"
+	var outdoor_page := not f16 and not indoor
+	page_note.visible = not f16                       # 室内は、項目が無いので、案内の 1 行だけ出す(パネルが空にならないように)
+	if indoor:
+		page_note.text = "室内には、設定する項目がありません。機体(ロボット・ビークル・飛行機)を選ぶと、その設定が出ます。"
+	else:
+		page_note.text = "屋外(ロボット・ビークル共通)の設定。対戦の敵機は、ロボット・ビークルを狙わない。"
 	if outdoor_weapons_check != null:
-		outdoor_weapons_check.visible = page_note.visible
+		outdoor_weapons_check.visible = outdoor_page
 		outdoor_weapons_check.set_pressed_no_signal(UiState.outdoor_weapons)
 
 

@@ -225,6 +225,7 @@ A に加えて、次が必要です。
 操作の図解(ブラウザで見られます。キーボードの図をクリックすると説明が出ます):
 [操作の図解の目次](https://kuma35.github.io/daily-flight-on-space-colony/)
 ・[機体ごとの操作一覧](https://kuma35.github.io/daily-flight-on-space-colony/aircraft-keys.html)
+・[F1〜F4 メニューの一覧](https://kuma35.github.io/daily-flight-on-space-colony/menus.html)
 ・[リプレイの操作一覧](https://kuma35.github.io/daily-flight-on-space-colony/replay-keys.html)
 ・[カメラ・トラックの図解](https://kuma35.github.io/daily-flight-on-space-colony/camera-track.html)
 (ソースは [docs/](docs/)。操作・機能を変えたら更新します)
