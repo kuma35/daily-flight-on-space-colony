@@ -177,7 +177,9 @@ def main_plan(argv):
     zf = open_zip(url)
     names = [n for n in zf.namelist() if "/bldg/" in n and n.endswith(".gml") and NAME.search(n) and plan_overlaps(NAME.search(n).group(1), plan, margin)]
     if not names:
-        sys.exit("計画の帯に重なる建物のファイルが無い")
+        # 帯に重ならないデータセットは、異常ではない(city.py は全データセットを順に呼ぶ)。全部が空かは、後段(bldg_to_strip.py)が見る
+        print("注意: 計画の帯に重なる建物のファイルが無い(接頭辞 %r)。このデータセットは読まない" % prefix)
+        return
     os.makedirs(out_dir, exist_ok=True)
     total = 0
     for n in names:
