@@ -124,8 +124,8 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and event.device == InputEvent.DEVICE_ID_EMULATION and OS.has_feature("android"):
 		return                                   # タッチから作られたマウスの動き(Android)。見回しは apply_touch_look で受ける
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		camera_rig.rotate_y(-event.relative.x * MOUSE_SENSITIVITY)
-		pitch_pivot.rotate_x(-event.relative.y * MOUSE_SENSITIVITY)
+		camera_rig.rotate_y(-event.screen_relative.x * MOUSE_SENSITIVITY)
+		pitch_pivot.rotate_x(-event.screen_relative.y * MOUSE_SENSITIVITY)
 		var limit := deg_to_rad(PITCH_LIMIT_DEG)
 		pitch_pivot.rotation.x = clampf(pitch_pivot.rotation.x, -limit, limit)
 	elif UiState.accepts_input() and event.is_action_pressed(&"toggle_flight_mode"):

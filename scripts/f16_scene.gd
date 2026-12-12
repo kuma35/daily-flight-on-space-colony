@@ -505,12 +505,12 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion and event.device == InputEvent.DEVICE_ID_EMULATION and OS.has_feature("android"):
 		return                                   # タッチから作られたマウスの動き(Android)。見回しは apply_touch_look で受ける
 	if event is InputEventMouseMotion and replay_mode and _fly_on and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and UiState.accepts_input():
-		_fly_dyaw -= event.relative.x * MOUSE_LOOK_DEG                          # 飛行カメラ: マウスで向きを変える
-		_fly_dpitch -= event.relative.y * MOUSE_LOOK_DEG
+		_fly_dyaw -= event.screen_relative.x * MOUSE_LOOK_DEG                          # 飛行カメラ: マウスで向きを変える
+		_fly_dpitch -= event.screen_relative.y * MOUSE_LOOK_DEG
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and (third_person or (replay_mode and _look_on)) and UiState.accepts_input():
 		# JP: 追尾視点のとき(再生中は、見回しが ON のとき)、マウスで機体のまわりを見回す(右へ動かすと右、上へ動かすと上)。キー・HAT が優先で、離すと正面へ戻る(マウスの向きも)
-		apply_mouse_look(event.relative)
+		apply_mouse_look(event.screen_relative)
 		return
 	if not UiState.accepts_input():
 		return
