@@ -118,8 +118,8 @@ Releases で配る方針に、公開リポジトリが要る。2 つのリポジ
 ### 遊ぶ用の zip(2026-11-29)
 
 `tools/pack_play_bundles.py` が、**遊ぶだけの人向けの zip 6 種**(full / lite × Linux / Windows / Godot なし)を、データ zip・`edit-tools.zip`
-と同じ出力先(`~/work/daily-flight-on-space-colony-releases/play-<日付>/`)に作る。manifest.json と SHA256SUMS は、全部をまとめた 1 組。
-- full = 地形(枠の 3 都市)+ 富士山 + k_f16。lite = k_f16 + 空港だけの平らな陸(`terrain/airport-only/`。地形なし = 平らなコロニー。full には `home.cfg`(ホームの既定)も入る。展開フォルダは `daily-flight-play-full` / `-lite`。回線が細い・メモリが少ない PC 向け。user 指示)。
+と同じ出力先(`~/work/daily-flight-on-space-colony-releases/play-<版>/`。版は `YYYYMMDD-NN`)に作る。manifest.json と SHA256SUMS は、全部をまとめた 1 組。
+- full = 地形(枠の 3 都市)+ 富士山 + k_f16。lite = k_f16 + 空港だけの平らな陸(`terrain/airport-only/`。地形なし = 平らなコロニー。full には `home.cfg`(ホームの既定)も入る。展開フォルダは `daily-flight-play-full-<版>` / `-lite-<版>`(2026-12-13 から。`<版>` = `YYYYMMDD-NN`(日付 + 連番)。Release のタグ `preview-<版>` と揃える。`--tag` を省略すると、`pack_play_bundles.py` が、今日の既存の最大の連番 + 1 を選ぶ(出力先の `play-<版>/`・git のタグ・origin のタグを見る)。`--print-tag` で、次の版だけ表示。作り直した zip を、前の展開を消さずに試せるように。user 指示。出力先の既定も `play-<版>/`。それ以前の版は版なし)。回線が細い・メモリが少ない PC 向け。user 指示)。
 - Godot 4.7.1 同梱(Linux は ~/bin のもの、Windows は公式から取得して sha512 を照合。MIT ライセンス文を `godot/GODOT-LICENSE.txt` に同梱)と、同梱なし。
 - full には、user の `lod2_colliders.cfg`(LOD2 の衝突判定の分割)と `hidden_buildings.cfg`(建物の非表示)の、同梱する地形(浜松・倉敷)の節だけも入る(2026-11-30。`user_cfg_entries`)。
 - user:// は、zip の中の `userdata/` に置く(`run.sh` が XDG_DATA_HOME、`run.bat` が APPDATA を向ける)。`--compat` = 互換レンダラー(OpenGL。Vulkan が無い・古い GPU 向け)。

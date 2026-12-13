@@ -61,9 +61,9 @@ A に加えて、次が必要です。
 1. zip 取得。例(`gh`): `gh release download preview-20261212 -R kuma35/daily-flight-on-space-colony -p 'play-full-linux-x86_64.zip' -p SHA256SUMS`
 2. (任意)壊れていないか確かめる。Linux: `sha256sum -c --ignore-missing SHA256SUMS`。
    Windows: `certutil -hashfile play-full-windows-x86_64.zip SHA256` の値を `SHA256SUMS` と見比べる。
-3. 展開する(full は `daily-flight-play-full/` フォルダ、lite は `daily-flight-play-lite/` フォルダに展開)。 Windows は、展開先のパスに日本語を含めない事をお勧めします(手元の Linux PC では `/tmp` の下に展開しています)。
+3. 展開する(full は `daily-flight-play-full-<版>/` フォルダ、lite は `daily-flight-play-lite-<版>/` フォルダに展開される。`<版>` は Release のタグ `preview-YYYYMMDD-NN` の `YYYYMMDD-NN`(日付 + 連番)で、作り直すたびに変わるので、前の版を消さずに展開できる。正確な名前は各 Release の本文に書いてある。`preview-20261212` 以前は版なしの `daily-flight-play-full/`・`-lite/`)。 Windows は、展開先のパスに日本語を含めない事をお勧めします(手元の Linux PC では `/tmp` の下に展開しています)。
 4. 起動。
-   - Linux: `cd daily-flight-play-full && bash run.sh`(lite は `daily-flight-play-lite`)(実行権が無いとき: `chmod +x godot/Godot_v*`)
+   - Linux: `cd daily-flight-play-full-<版> && bash run.sh`(lite は `daily-flight-play-lite-<版>`)(実行権が無いとき: `chmod +x godot/Godot_v*`)
    - Windows: `run.bat`(ダブルクリックでもよい)。うまく動かないときは `run.bat --console`(ログ窓つき)
    - **Vulkan が使えない・古い GPU**: `bash run.sh --compat` / `run.bat --compat`
    - nogodot 版は、Godot 4.7 を用意します。Linux: PATH に `godot4` を入れる(または `godot/` に実行ファイルを置く)。
@@ -101,7 +101,7 @@ A に加えて、次が必要です。
 1. [Godot 4.7](https://godotengine.org/) を入れます。
 2. このリポジトリを clone します(または zip でダウンロード)。
 3. **配布データ**(地形・富士山・機体モデル)を、同じ Releases の `play-full-nogodot.zip`(79 MB)から取ります。
-   展開すると、`daily-flight-play-full/userdata/godot/app_userdata/Daily Flight on Space Colony/` の下に
+   展開すると、`daily-flight-play-full-<版>/userdata/godot/app_userdata/Daily Flight on Space Colony/` の下に
    `terrain/`(倉敷・奥多摩・浜松)・`endcap/`・`models/` があります。
    **この中身を、下の「ユーザーデータのフォルダ」へコピー**します(`home.cfg`・`lod2_colliders.cfg`・`hidden_buildings.cfg` は、自分で設定した人は、上書きしないでください。旧版で `endcap/north/` を置いた人は、`endcap/south/` に改名し、中の `meta.json` の `"side"` を `"south"` に)(出典の文は、同じ zip の `CREDITS-*.txt`・`NOTICE-*.txt`)。
 4. clone または zip を展開したフォルダ内(ユーザーデータのフォルダではない方)で、起動します:

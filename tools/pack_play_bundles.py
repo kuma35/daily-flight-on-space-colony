@@ -54,9 +54,42 @@ GAME_TARGETS = ("project.godot", "scenes/", "scripts/", "data/", "sounds/", "CRE
 TOP_BASE = "daily-flight-play"                          # zip の中の、いちばん外のフォルダ(展開しても、散らからない)
 
 
+RELEASES_ROOT = os.path.expanduser("~/work/daily-flight-on-space-colony-releases")
+TAG = datetime.date.today().strftime("%Y%m%d") + "-01"   # 展開フォルダ名に入れる版の印(YYYYMMDD-NN。main が次の連番を選ぶ。--tag で替える。Release のタグ preview-<TAG> と揃える)
+
+
+def next_tag(day=None, releases_root=RELEASES_ROOT):
+    """Return the next version mark of the day, YYYYMMDD-NN (JP: 同じ日の、次の連番の印).
+
+    JP: 既にある連番の最大 + 1。見る場所は 3 つ(どれかが使っていれば避ける): 出力先の置き場の `play-<印>/` フォルダ、
+    この git の `preview-<印>` タグ、origin のタグ(ネットワークが無ければ飛ばす)。Release のタグ preview-<印> と揃えるため。
+    """
+    day = day or datetime.date.today().strftime("%Y%m%d")
+    pat = re.compile(r"^(?:play-|preview-)%s-(\d+)$" % re.escape(day))
+    names = []
+    try:
+        names += os.listdir(releases_root)
+    except OSError:
+        pass
+    for cmd in (["git", "tag", "-l", "preview-%s-*" % day], ["git", "ls-remote", "--tags", "--refs", "origin", "preview-%s-*" % day]):
+        try:
+            r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=20,
+                               env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_SSH_COMMAND="ssh -o BatchMode=yes"))      # 端末で、パスフレーズ・確認の待ちに止まらない
+            if r.returncode == 0:
+                names += [ln.split("refs/tags/")[-1].strip() for ln in r.stdout.splitlines()]
+        except (OSError, subprocess.SubprocessError):
+            pass
+    nums = [int(m.group(1)) for m in (pat.match(n) for n in names) if m]
+    return "%s-%02d" % (day, max(nums, default=0) + 1)
+
+
 def top_dir(variant):
-    """Return the top folder name of a bundle (JP: full と lite を同じ場所へ展開しても、混ざらないよう、名前を分ける)."""
-    return "%s-%s" % (TOP_BASE, variant)
+    """Return the top folder name of a bundle, e.g. daily-flight-play-full-20261213-01.
+
+    JP: full と lite を同じ場所へ展開しても混ざらないよう、変種で名前を分ける。さらに版の印(TAG。YYYYMMDD-NN = 今日の日付 + 連番。既定は next_tag())を付け、
+    zip を作り直して何度も展開・試すときに、前に展開したフォルダを消さずに済むようにする(user 指示 2026-12-13)。
+    """
+    return "%s-%s-%s" % (TOP_BASE, variant, TAG)
 
 AIRPORT_ONLY_AXIAL, AIRPORT_ONLY_ANGLE = 3000, 314          # lite の空港だけの陸の格子(full の地形と同じ)
 HOME_CFG = """[home]
@@ -483,12 +516,20 @@ def self_test():
     assert "Alt+4" in readme_play("full", None, "x") and "godot/GODOT-LICENSE.txt" in readme_play("lite", "linux", "x")
     names = [b[0] for b in BUNDLES]
     assert len(set(names)) == len(names) == 6
+    assert top_dir("full") == "daily-flight-play-full-" + TAG and top_dir("lite") != top_dir("full")
+    with tempfile.TemporaryDirectory() as rt:
+        for n in ("play-20261213-01", "play-20261213-02", "play-20261212-07", "x"):
+            os.mkdir(os.path.join(rt, n))
+        assert next_tag("20261213", rt).startswith("20261213-") and int(next_tag("20261213", rt).split("-")[1]) >= 3
+        assert int(next_tag("20260101", rt).split("-")[1]) == 1
     print("自己検査: OK")
 
 
 def main():
     ap = argparse.ArgumentParser(description="遊ぶだけの zip(ゲーム + データ [+ Godot])と、データ・編集用の zip を作る")
-    ap.add_argument("--out", help="出力先(既定: ~/work/daily-flight-on-space-colony-releases/play-<日付>/)")
+    ap.add_argument("--out", help="出力先(既定: ~/work/daily-flight-on-space-colony-releases/play-<版>/。版 = YYYYMMDD-NN)")
+    ap.add_argument("--tag", help="展開フォルダ名に入れる版の印(既定: 今日の日付 + 次の連番 = YYYYMMDD-NN。Release のタグ preview-<印> と揃える)")
+    ap.add_argument("--print-tag", action="store_true", help="次の版の印を表示して終わる(Release のタグを決めるとき。zip は作らない)")
     ap.add_argument("--only", action="append", default=[], help="指定の play-* だけ作る(複数可。データ zip は作らない)")
     ap.add_argument("--no-data-zips", action="store_true", help="データ zip・編集用ツールの zip は作らない")
     ap.add_argument("--verify", action="store_true", help="作った play-* を、展開して検証する")
@@ -497,15 +538,26 @@ def main():
     if args.self_test:
         self_test()
         return 0
+    global TAG
+    if args.tag is not None:
+        if not re.fullmatch(r"[0-9A-Za-z_-]+", args.tag):
+            print("エラー: --tag は、英数字・_・- だけ: %s" % args.tag, file=sys.stderr)
+            return 1
+        TAG = args.tag
+    else:
+        TAG = next_tag()
+    if args.print_tag:
+        print(TAG)
+        return 0
     user = paths.user_dir()
-    out = os.path.expanduser(args.out or "~/work/daily-flight-on-space-colony-releases/play-%s" % datetime.date.today().isoformat())
+    out = os.path.expanduser(args.out or os.path.join(RELEASES_ROOT, "play-%s" % TAG))
     names = [b[0] for b in BUNDLES]
     for o in args.only:
         if o not in names:
             print("エラー: --only %s は、ありません(あるのは: %s)" % (o, ", ".join(names)), file=sys.stderr)
             return 1
     chosen = [b for b in BUNDLES if not args.only or b[0] in args.only]
-    print("ユーザーデータ: %s\n出力先: %s" % (user, out))
+    print("ユーザーデータ: %s\n出力先: %s\n展開フォルダ名: %s / %s" % (user, out, top_dir("full"), top_dir("lite")))
     try:
         files = game_files()
         data_pkgs = prd.build_items(user, "edit", [], False, False)           # 地形 + 端の山 + モデル + edit-tools
