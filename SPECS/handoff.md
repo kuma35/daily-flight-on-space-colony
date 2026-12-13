@@ -25,16 +25,53 @@
    折り返さなくてよい(その前後で折り返す)。新しく書く・直す部分
    から守る(既存の行を一括で折り返し直さない)。
 
-## 最新の引き継ぎ(2026-12-11 リプレイの 5 件・標的カメラ・砲口・push と Release)
+## 最新の引き継ぎ(2026-12-12 標的カメラの規則・図解 4 ページ・Release preview-20261212)
 
-**状態**: `flight-in-colony`。**`7fb6a46` まで push 済み**(origin
-と同じ)。**未コミットの作業あり**(下の「その後の作業」)。Release は **`preview-20261211`**
-(prerelease。遊ぶ用 6 zip・`edit-tools.zip`・`SHA256SUMS`。zip の
-元のコミットは `463aa34`、タグのコミットは README の `7fb6a46`)。
-古い `preview-20261209` は、タグごと消した。出力フォルダ
-(`play-2026-12-11*`)も消した。ログインなしの取得と SHA256SUMS の
-照合は OK。**未 push の 16 コミットは、公開前に書き直した**(下の
-注意)。
+**状態**: `flight-in-colony`。**`13702d7` まで push 済み**(origin と同じ)。
+未コミットは、この節の追記だけ。Release は **`preview-20261212`**
+(prerelease。遊ぶ用 6 zip・`edit-tools.zip`・`SHA256SUMS`。zip の元の
+コミットは `ac1e532`、タグのコミットは README の `13702d7`)。古い
+`preview-20261211` はタグごと消した。出力フォルダ
+(`play-2026-12-09`・`play-2026-12-12`)も消した。ログインなしの取得と
+SHA256SUMS の照合は OK。GitHub Pages(`docs/`。4 ページ + 目次)は公開済み
+(https://kuma35.github.io/daily-flight-on-space-colony/)。
+
+**この日の変更**:
+1. 標的カメラ(リプレイの 9・0)の切り替え規則: 追う標的を状態で持つ。
+   撃破は爆発が収まるまで待つ(敵機 2.2 秒・バルーン 0.9 秒)・手動や
+   撃破以外の変更は即座・標的 0 は Chase。`f16_scene.gd` の
+   `_tgt_cam_update`、検査 `tools/checks/target_cam_check.gd`。
+   限界は `SPECS/replay.md`(書き出し開始のシークでリセット・待ちの
+   途中へのシークは待ちを再現しない・手動の 9/0 が Chase になると見回し
+   `;` は効かない)。
+2. F2 で「室内」を選んだとき、案内の 1 行を出す(`menu_ui.gd`)。
+3. `city.py purge` の表示を直した(残すものの列挙・`--yes` の案内)。
+4. 図解 `docs/menus.html`(F1〜F4 メニューの一覧)を追加。リプレイの
+   操作一覧に T・C、F9/F10 は「未割当」。artifact も同じ内容に更新済み
+   (slug と対応表は `SPECS/docs-pages.md`)。
+
+**次の作業**:
+1. user の実機確認(`SPECS/pending-checks.md` 先頭の節: 標的カメラの
+   規則 3 件・室内の案内・室内の向き・purge/restore)。F1〜F4 図解の、
+   claude の推測で書いた説明(F1 の「建物の灯り」「自機を初期位置に戻す」、
+   F2 のゲームモード 4 種、F4 の効果音の種類)を、user が見て直す。
+2. 前の節の残り(段階 4 の F8・F5・Ctrl+F8、見回し、Chase L/R、書き出し中の
+   表示、R5 音・R7、別 PC / Windows の確認)。
+3. 機種ごとの砲口の値の分離(将来)。
+4. 室内の `indoor_render_check.gd` は、2026-12-11 に回すと frame 25 の
+   撮影が「読み込み中」に当たった(向きの変更との関係は未調査)。
+
+**教訓**: push 前に `pending-checks.md` にホームの絶対パス(画像の参照)が
+入っていたことがあった。メモに画像のパスを書くときは `~/Pictures/…` の形に。
+artifact の URL は、必ずツールの応答(get_artifact)から取る(作り話を書かない)。
+
+---
+
+## 以前の節(2026-12-11)
+
+**状態(当時)**: `7fb6a46` まで push 済み。Release は `preview-20261211`
+(zip の元は `463aa34`、タグは README の `7fb6a46`)。
+
 
 **今回の変更**:
 1. k_f16 の砲口(ゲームの GUN の曳光弾)を、コックピット後ろの
