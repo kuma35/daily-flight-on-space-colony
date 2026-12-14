@@ -25,7 +25,64 @@
    折り返さなくてよい(その前後で折り返す)。新しく書く・直す部分
    から守る(既存の行を一括で折り返し直さない)。
 
-## 最新の引き継ぎ(2026-12-12 標的カメラの規則・図解 4 ページ・Release preview-20261212)
+## 最新の引き継ぎ(2026-12-14 UI 1920x1080・版の印・Release preview-20261214-01)
+
+**状態**: `flight-in-colony`。**`70e5998` まで push 済み**(origin と
+同じ)。Release は **`preview-20261214-01`**(prerelease。遊ぶ用 6 zip・
+`edit-tools.zip`・`SHA256SUMS`)。zip の元のコミットは `4a2a11e`、タグの
+コミットは README の `70e5998`。古い `preview-20261212` はタグごと消した。
+ログインなしの取得と SHA256SUMS の照合は OK。出力フォルダ
+`~/work/daily-flight-on-space-colony-releases/play-20261214-01/` は、
+別 PC に持っていく用に残している。
+
+**未コミット(伊丹・大阪の都市追加。作業中)**: `CREDITS.md`・
+`tools/gsi/provenance.sqlite`(追跡済みで変更あり)、未追跡の
+`tools/plateau/cities/itami.json`・`osaka.json`・
+`tools/plateau/plans/itami_cut_plan.json`。**追跡ファイルに未コミットの
+変更があると `pack_play_bundles.py` が止まる**ので、Release を作るときは
+`git stash push CREDITS.md tools/gsi/provenance.sqlite` で退避し、終わって
+から `git stash pop` で戻す(今回はそうした)。
+
+**この日の変更**:
+1. UI・HUD の基準を 1920x1080 にした(stretch)。マウスの見回しは
+   `event.screen_relative`(`tools/checks/stretch_check.gd`)。
+2. 遊ぶ用 zip の展開フォルダ名に版の印(`YYYYMMDD-NN`)を付けた
+   (`pack_play_bundles.py --print-tag` / `--tag`)。
+3. `bldg_fetch --plan` で、建物の無いデータセットを飛ばす。
+
+**2026-12-15 の追記**: `--compat`(gl_compatibility)だけ、昼が白っぽい
+との user 報告で、`scripts/light_keys.gd` に `COMPAT_LIGHT_SCALE`(0.5。
+太陽・環境光)と `COMPAT_HAZE_SCALE`(0.3。昼の霞)を足した(user が実機
+で決めた値)。環境変数で上書きできる(試すとき用)。zip(preview-20261214-01)
+には入っていない。次の Release から。
+
+**次の作業**:
+1. 別 PC・Windows での、今回の zip の動作確認(zip は開発機以外で未確認)。
+2. 伊丹・大阪の都市追加の続き(上の未コミット)。
+3. 前の節の「次の作業」(user の実機確認・F1〜F4 図解の説明の確認・
+   機種ごとの砲口の値の分離・`indoor_render_check.gd` の frame 25)。
+4. `pack_play_bundles.py` の運用上の落とし穴(75086bd の critic の指摘。
+   直していない):
+   - `--only` を `--tag` なしで使うと、別の版のフォルダに入り、zip の組が
+     分かれる(使い方 17〜19 行も `--tag` を示していない)。
+   - `--out` を替えて `--tag` を省くと、連番が進まない(`next_tag()` は
+     `RELEASES_ROOT` の `play-*` と git のタグしか見ない)。
+   - `git ls-remote` が失敗すると、黙って飛ばす(警告が無い)。
+   - `--self-test` が `git ls-remote` でネットワークに出る(遅い・結果が
+     origin しだい)。
+   - `release-push` の手順 11・12 の片づけ(古いタグ・`play-<版>/` の
+     削除)が、同日に作り直すときの版の印の使い回しを防ぐ手がかりを消す。
+     同じ日に作り直すときは、`--tag` で次の連番を明示する。
+
+**教訓**: スクラッチパッドのフォルダが無いと、`> ログ` のリダイレクトが
+失敗して、コマンド自体が実行されない(最初の pack が、何もせず失敗した)。
+先に `mkdir -p` する。
+
+---
+
+**(これより後ろは過去の引き継ぎ。特に必要なときだけ読む)**
+
+## 以前の節(2026-12-12。当時の最新: 標的カメラの規則・図解 4 ページ・Release preview-20261212)
 
 **状態**: `flight-in-colony`。**`13702d7` まで push 済み**(origin と同じ)。
 未コミットは、この節の追記だけ。Release は **`preview-20261212`**
