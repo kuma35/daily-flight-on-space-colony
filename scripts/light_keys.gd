@@ -61,6 +61,23 @@ const HAZE_COLOR := Color(0.92, 0.94, 0.96)
 ## 霞をどれだけ白へ寄せるか。ミラーが開いている度合いに比例させる。
 const DAYTIME_HAZE := 0.28
 
+## 互換レンダラー(`--compat` = gl_compatibility)のときだけ掛ける係数(2026-12-15)。
+## JP: 互換レンダラーは昼が白っぽく見える(user 報告)ので、太陽・環境光の強さと霞を弱める。
+## 値は仮。user が実機で見て調整する。1.0 で無効(Vulkan 系は影響しない)。
+## 開発用に、環境変数 COMPAT_LIGHT_SCALE / COMPAT_HAZE_SCALE で上書きできる(試すときだけ)。
+const COMPAT_LIGHT_SCALE := 0.5
+const COMPAT_HAZE_SCALE := 0.3
+
+
+static func _scale(name: String, default_value: float) -> float:
+	var v := OS.get_environment(name)
+	return v.to_float() if v.is_valid_float() else default_value
+
+
+## 互換レンダラーで動いているか。
+static func is_compat() -> bool:
+	return RenderingServer.get_current_rendering_method() == "gl_compatibility"
+
 
 ## 時刻 h をはさむ2つのキーフレームを線形補間する。
 static func sample(h: float) -> Dictionary:
@@ -77,11 +94,12 @@ static func sample(h: float) -> Dictionary:
 	var a_sun: Color = a["sun_color"]
 	var a_ambient: Color = a["ambient"]
 	var a_background: Color = a["background"]
+	var k := _scale("COMPAT_LIGHT_SCALE", COMPAT_LIGHT_SCALE) if is_compat() else 1.0
 	return {
-		"sun_energy": lerpf(a["sun_energy"], b["sun_energy"], t),
+		"sun_energy": lerpf(a["sun_energy"], b["sun_energy"], t) * k,
 		"sun_color": a_sun.lerp(b["sun_color"], t),
 		"ambient": a_ambient.lerp(b["ambient"], t),
-		"ambient_energy": lerpf(a["ambient_energy"], b["ambient_energy"], t),
+		"ambient_energy": lerpf(a["ambient_energy"], b["ambient_energy"], t) * k,
 		"background": a_background.lerp(b["background"], t),
 		"ceiling": lerpf(a["ceiling"], b["ceiling"], t),
 		"window": lerpf(a["window"], b["window"], t),
@@ -91,4 +109,5 @@ static func sample(h: float) -> Dictionary:
 ## 霧の色。日中は白い霞へ寄せ、夜は空の色のまま暗く沈ませる。
 static func fog_color(light: Dictionary) -> Color:
 	var background: Color = light["background"]
-	return background.lerp(HAZE_COLOR, light["window"] * DAYTIME_HAZE)
+	var haze := DAYTIME_HAZE * (_scale("COMPAT_HAZE_SCALE", COMPAT_HAZE_SCALE) if is_compat() else 1.0)
+	return background.lerp(HAZE_COLOR, light["window"] * haze)
