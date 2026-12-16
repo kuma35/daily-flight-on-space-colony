@@ -25,7 +25,79 @@
    折り返さなくてよい(その前後で折り返す)。新しく書く・直す部分
    から守る(既存の行を一括で折り返し直さない)。
 
-## 最新の引き継ぎ(2026-12-14 UI 1920x1080・版の印・Release preview-20261214-01)
+## 最新の引き継ぎ(2026-12-16 都市追加の説明ページ(本番)・`--compat` の明るさ)
+
+**状態**: `flight-in-colony`。`70e5998` まで push 済み。**未 push の
+コミットが 2 件**(`d653941` `--compat` の明るさ・`61d4d5c` handoff)。
+未コミットは、伊丹・大阪の都市追加の作業中分(`CREDITS.md`・
+`tools/gsi/provenance.sqlite`・未追跡の `itami.json`・`osaka.json`・
+`itami_cut_plan.json`)に加え、都市追加の説明ページ(`docs/city-add.html`・
+`docs/index.html` のカード。**artifact が未完成なので、意図的にコミットしない**)。
+Release は `preview-20261214-01` のまま(`--compat` の変更は入っていない。
+次の Release から)。
+
+**この日の変更**:
+1. `--compat`(gl_compatibility)だけ、昼の光と霞を弱めた(コミット済み。
+   `scripts/light_keys.gd`。光 0.5・霞 0.3。user が実機で決めた値)。
+
+**都市の追加・編集の説明ページ(HTML 版に決定。試作は参考)**: user 依頼は、
+`tools/city.py` による都市の追加・編集の説明を、図とスクリーンショット
+(city.py の Web 画面・ゲームのエディット画面)つきの、アーティファクトに
+すること。GitHub 公開前提(個人情報なし。都市名・地名は可)。push のたび・
+user の指示のたびに更新する。user が内容を直せること。計画:
+`~/.claude/plans/` の `pasted-content-id-4ec7-…md`(セッション固有。消えて
+いるかも)。例の都市は岡山(`SPECS/city-pipeline.md` と同じ)。
+1. **Docs 型の試作**(user が直接編集できる): アーティファクト
+   `95e4bedc-e428-49d4-a594-1b609e5f99fc`(`https://claude.ai/artifact/KWYwCjPhARMLckHCQgn12j`)。
+   init・doctor・plan の 3 節 + 表 1 + plan の地図画面の画像。user が文章・
+   表を加筆済み。**欠点**: Markdown に書き出すと、中央寄せと画像が落ちる
+   (画像は `[image: …]` の文字になる)。コメントも出ない。書き出しは、
+   Docs の `export`(`file` はタブの id `018ac558-74b8`)。
+   GitHub 風の見え方は、書き出した Markdown + 画像を pandoc(`-f gfm`)で
+   描画して確かめた(スクラッチパッドの `gh/preview.html`。消える。
+   Docs の画像は、書き出し後に `docs/img/` へ置いて `![](img/…)` に直す)。
+2. **HTML 版の試作**(コメントで直す。claude が反映): アーティファクト
+   `1a97a20e-635a-4702-ae25-4c9e01e1b286`(`https://claude.ai/artifact/4HTUdznVNpEumxHwxwnWPo`)。
+   同じ内容 + クリックで切り替わる流れ図。user が出したコメント(準備の
+   引用を 2 つに分ける・deactivate の改行・init の書式 + 例・`--pick` の
+   説明)は反映済み。元のファイルはスクラッチパッドにあったが消える。
+   `read_artifact` で取れる。
+3. 地図画面のスクリーンショットの撮り方: `cities/<名前>/planner.html`
+   (データ置き場)を `google-chrome --headless=new --no-sandbox
+   --window-size=1500,950 --virtual-time-budget=15000 --screenshot=…`
+   で撮れた(浜松で確認。lod2-map・course・airport・ゲームのエディット画面は
+   未撮影。claude が撮る方針。困難なら user が手伝う)。
+
+4. **比較資料**(2026-12-16 作成。HTML のアーティファクト。リポジトリには
+   入れない): `a80ddb49-3410-434d-ac14-5b761fb21709`(`https://claude.ai/artifact/Mkcs3gMsxaSgJZaLA2qb92`)。
+   要点: Docs の書き出しはサーバー側 10 ms だが、後の手作業が 6 手順
+   (HTML 版は 1)。書き出しで落ちるのは、未承認の提案 2 件(Docs 試作に
+   残してある)・画像 1・中央寄せ 1・コメント 3。「落ちる気がする」は実在。
+
+5. **決定(2026-12-16)**: HTML 版で本番。`docs/city-add.html` と目次の
+   カードを足した(未コミット。artifact の完成後にコミットする。user 指示)。artifact 本番: `86c1612b-ebba-449d-a33d-e6dbbb04a6ab`
+   (`https://claude.ai/artifact/He8XqNiWg6RoBjf9Qp8ddC`。引用モードつき)。運用は
+   `SPECS/docs-pages.md`。未: ゲームのエディット画面の画像・LOD2 以降の細部の見直し。
+
+**次の作業**:
+1. 説明ページ(`docs/city-add.html`)の続き: ゲームのエディット画面の画像を
+   足す(未撮影。claude が撮る方針。困難なら user が手伝う)。`tools/city.py`
+   を変えたら、同ページと artifact も直す(`SPECS/docs-pages.md`)。
+2. (済み)Docs 型の試作は、使わない(HTML 版に決定。試作は残してあるだけ)。
+3. 伊丹・大阪の都市追加の続き(未コミット分)。
+4. 前の節の「次の作業」(別 PC・Windows の確認ほか)。
+
+**教訓**: アーティファクトを編集するときは、コメントの引用が、直す箇所の
+目印になる(`read_comments` の anchor の quote)。Docs の `update` は、
+`ref` に本文ノード(`51169b56-cd18`)を使う(タブ id ではない)。Docs 型の
+dark mode では、表の罫線が見えにくい(見出しに背景色を付けると分かるが、
+user は戻した)。
+
+---
+
+**(これより後ろは過去の引き継ぎ。特に必要なときだけ読む)**
+
+## 以前の節(2026-12-14。当時の最新: UI 1920x1080・版の印・Release preview-20261214-01)
 
 **状態**: `flight-in-colony`。**`70e5998` まで push 済み**(origin と
 同じ)。Release は **`preview-20261214-01`**(prerelease。遊ぶ用 6 zip・

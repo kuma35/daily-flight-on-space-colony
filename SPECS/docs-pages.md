@@ -15,6 +15,7 @@
 | `docs/menus.html` | F1〜F4 メニューの一覧 | `ad46397e-1e4e-4490-97bf-8184bde21a68` |
 | `docs/replay-keys.html` | リプレイの操作一覧 | `cbad8e89-9642-4712-b74f-c596152eba9b` |
 | `docs/camera-track.html` | リプレイのカメラ・トラック 図解(第 2 版) | `6fc8175f-3bae-4d73-bc79-572b971ccd8b` |
+| `docs/city-add.html`(**未コミット。artifact の完成後に置く**。`docs/index.html` のカードも同時) | 都市の追加(city.py)の手順(2026-12-16) | `86c1612b-ebba-449d-a33d-e6dbbb04a6ab`(artifact 版は「引用モード」つき。下の注) |
 
 ## 更新の運用(user 決定 2026-12-11。常設)
 
@@ -35,6 +36,7 @@
 | リプレイのカメラの種類・トラック・編集停止・保存の規則 | camera-track(模型・5 章・追記)と replay-keys |
 | F1〜F4 のメニューの項目・ツールチップ・機体ごとの出る項目(`scripts/menu_ui.gd`・`scenes/menu_ui.tscn`) | menus(`ITEMS`・`KEYS`・`show` の機体の集合) |
 | ジョイスティックの割り当て | aircraft-keys(3 章)。リプレイは replay-keys(4 章) |
+| `tools/city.py` のコマンド・段階・引数の変更 | city-add(流れ図 `S`・各章のコマンド例。正本は `SPECS/city-pipeline.md`) |
 
 ## 書き方の注意
 
@@ -56,3 +58,14 @@
 - 2026-12-12: 「F1〜F4 メニューの一覧」(`menus.html`)を足した(user 指示。
   artifact を先に作って user が確認 → `docs/` へ。メニューの項目・説明は、
   `scripts/menu_ui.gd` と `scenes/menu_ui.tscn` のラベル・ツールチップから)。
+- 2026-12-16: 「都市の追加(city.py)」(`city-add.html`)を足した(user 指示)。
+  Docs 型と HTML 版の試作を比べ、**HTML 版に決定**(Docs の書き出しは、
+  未承認の提案・画像・中央寄せ・コメントが落ち、手順も多い)。
+  **artifact 版だけ、右下の「引用モード」つき**(箇所・選択した文をクリックすると、
+  引用がクリップボードにコピーされ、claude への入力欄に貼って指示できる。
+  user はコメントより楽、という要望)。`docs/` 版は、このモードと
+  `<meta name="claude:search">` を除く。生成: スクラッチパッドの `build.py`
+  (消える。`docs/city-add.html` を正本として直し、artifact へは同じ変更 +
+  引用モードを `edit_version` で当てる)。スクリーンショットは浜松の例
+  (`planner.html`・`lod2_map.html` を headless Chrome で撮り、JPEG で埋め込み)。
+  ゲームのエディット画面の画像は未(撮れていない)。
