@@ -1,12 +1,12 @@
 @echo off
 rem Python environment (.venv) for tools\ (adding / editing terrain). ASCII only (cmd.exe may read this file as CP932).
-rem   tool.bat                                     open a cmd window with .venv active (exit to leave)
-rem   tool.bat python tools\city.py plan osaka     run one command in .venv
+rem   tools.bat                                     open a cmd window with .venv active (exit to leave)
+rem   tools.bat python tools\city.py plan osaka     run one command in .venv
 rem Creates .venv and installs requirements.txt on the first run, and again when requirements.txt changes.
 setlocal
 set "HERE=%~dp0"
 if not exist "%HERE%.venv\Scripts\python.exe" (
-  echo [tool.bat] creating .venv
+  echo [tools.bat] creating .venv
   where py >nul 2>nul && (py -3 -m venv "%HERE%.venv") || (python -m venv "%HERE%.venv")
   if not exist "%HERE%.venv\Scripts\python.exe" (
     echo Python 3 was not found. Install Python 3.12 from https://www.python.org/ and try again.
@@ -18,14 +18,14 @@ for /f "skip=1 tokens=*" %%h in ('certutil -hashfile "%HERE%requirements.txt" SH
 set "OLD="
 if exist "%HERE%.venv\.requirements.sha256" set /p OLD=<"%HERE%.venv\.requirements.sha256"
 if not "%NOW%"=="%OLD%" (
-  echo [tool.bat] installing libraries: numpy, scipy, Pillow
+  echo [tools.bat] installing libraries: numpy, scipy, Pillow
   "%HERE%.venv\Scripts\python.exe" -m pip install -r "%HERE%requirements.txt" || exit /b 1
   >"%HERE%.venv\.requirements.sha256" echo %NOW%
 )
 call "%HERE%.venv\Scripts\activate.bat"
 cd /d "%HERE%"
 if "%~1"=="" (
-  echo [tool.bat] .venv is active in this window. Type exit to leave.
+  echo [tools.bat] .venv is active in this window. Type exit to leave.
   cmd /k
   exit /b 0
 )

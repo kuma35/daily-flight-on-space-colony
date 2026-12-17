@@ -47,7 +47,7 @@ EXCLUDE_RE = re.compile(r"(\.bak($|[-.])|\.bak-|~$|\.import$|\.tmp$)")
 MODEL_NAME = "k_f16"
 MODEL_CREDIT_URL = "https://sketchfab.com/3d-models/f-16-fighting-falcon-f4a4568d8a624026a675090852fb9546"
 TOOLS_INCLUDE = ("tools/city.py", "tools/city_slots.py", "tools/plateau/", "tools/gsi/", "tools/endcap/", "tools/joystick_probe.gd",
-                 "requirements.txt", "tool.sh", "tool.bat", "SPECS/city-pipeline.md", "SPECS/terrain-license.md", "LICENSE", "CREDITS.md")
+                 "requirements.txt", "tools.sh", "tools.bat", "SPECS/city-pipeline.md", "SPECS/terrain-license.md", "LICENSE", "CREDITS.md")
 
 
 class PackError(Exception):

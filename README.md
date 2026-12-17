@@ -306,13 +306,13 @@ githubの Releases のページからダウンロード、 または `gh` コマ
 **日本国内の公開データだけ**が対象です。
 
 ```sh
-bash tool.sh                         # .venv(numpy, scipy, Pillow)を用意して、有効な shell に入る(初回だけ作成。exit で戻る)
+bash tools.sh                         # .venv(numpy, scipy, Pillow)を用意して、有効な shell に入る(初回だけ作成。exit で戻る)
 python3 tools/city.py               # 引数なし: 使い方(具体例つき)
 ```
 
-`tool.sh` は、`.venv` が無ければ作って `requirements.txt` を入れます(システムの Python を汚しません)。
-`bash tool.sh python3 tools/city.py ...` のように、1 回だけ実行もできます。`source tool.sh` なら、今の shell で有効になります。
-Windows は `tool.bat`(同じ使い方。ただし Python のコマンドは `python3` ではなく `python`: `tool.bat python tools\city.py ...`)。
+`tools.sh` は、`.venv` が無ければ作って `requirements.txt` を入れます(システムの Python を汚しません)。
+`bash tools.sh python3 tools/city.py ...` のように、1 回だけ実行もできます。`source tools.sh` なら、今の shell で有効になります。
+Windows は `tools.bat`(同じ使い方。ただし Python のコマンドは `python3` ではなく `python`: `tools.bat python tools\city.py ...`)。
 
 流れ(`init` → `plan`(地図で範囲を決める)→ `terrain` → `photo` → `bldg` → …)と、
 都市を置く場所(セクタ)の決め方は、

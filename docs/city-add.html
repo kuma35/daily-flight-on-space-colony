@@ -50,9 +50,10 @@ figcaption{font-size:13.5px;color:var(--muted);margin-top:6px;text-align:center}
 <p class="mut"><a href="index.html">操作の図解の目次へ</a></p>
 
 <h2>0. 準備</h2>
-<p>リポジトリのフォルダ(<code>tool.sh</code> がある場所)で、これを実行する。Windows は <code>tool.bat</code>。</p>
-<pre><code>bash tool.sh</code></pre>
-<p>初回は、python venv 仮想環境(<code>.venv</code> フォルダ)を作り、必要なライブラリ(numpy・scipy・Pillow)を入れる。そのあと、仮想環境が有効な状態になる。終わるときは <code>exit</code>。<code>bash tool.sh python3 tools/city.py ...</code> のように、コマンドを付けると、その 1 回だけを仮想環境で実行する。今の端末で有効にしたいときは <code>source tool.sh</code>(終わるときは <code>deactivate</code>)。</p>
+<p>リポジトリのフォルダで、毎回、これを実行する(Windows は <code>tools.bat</code>)。初回は python venv 仮想環境(<code>.venv</code>)を作ってライブラリを入れ、そのあと、仮想環境が有効な状態になる。</p>
+<pre><code>bash tools.sh</code></pre>
+<p>初回だけ、全国の PLATEAU の索引を作る(約 3 分)。隣の市を探す <code>suggest</code>(5 章)が使う。</p>
+<pre><code>python3 tools/city.py catalog build</code></pre>
 <p>以下の <code>python3</code> は、この仮想環境のものを指す(Windows の仮想環境には <code>python3</code> が無いので <code>python</code> と読み替える)。生成物(元データ・途中の結果)は、データ置き場(環境変数 <code>FLIGHT_DATA</code>。git の外)に置かれる。</p>
 
 <h2>1. 全体の流れ</h2>
@@ -79,7 +80,6 @@ figcaption{font-size:13.5px;color:var(--muted);margin-top:6px;text-align:center}
 <tr><td>検索語</td><td>PLATEAU の目録から都市を探す語</td><td>日本語の市区町村名(例: <code>岡山</code>・<code>浜松</code>)。候補が 0 件なら、その市は PLATEAU に無い。一覧は、番号つきで出る。その中から <code>--pick</code> で選ぶ。</td></tr>
 </tbody></table></div>
 <p>識別子は、設定ファイル・作業フォルダ <code>cities/&lt;識別子&gt;/</code>・ゲームのライブラリ <code>terrain_library/&lt;識別子&gt;/</code>・計画のファイル名に使われる。間違えたら、設定ファイルを消して <code>init</code> をやり直す。<code>plan</code> などへ進んだあとは、計画(<code>tools/plateau/plans/&lt;識別子&gt;_*.json</code>)と、データ置き場の作業フォルダ <code>cities/&lt;識別子&gt;/</code> も消す(残っていると、<code>init</code> が断る)。</p>
-<div class="note">初回だけ、全国の索引を作る: <code>python3 tools/city.py catalog build</code>(約 3 分)。隣の市を探す <code>suggest</code>(5 章)が使う。</div>
 <div class="note">PLATEAU に無い市は、緯度経度が分かれば、標高タイルで作れる(<code>init &lt;識別子&gt; &lt;名前&gt; --gsi --at &lt;緯度&gt;,&lt;経度&gt;</code>)。詳しくは <code>SPECS/city-pipeline.md</code>。</div>
 
 <h2>3. doctor・coverage: データが揃っているか調べる</h2>

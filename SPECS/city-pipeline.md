@@ -18,9 +18,9 @@ PLATEAUの3D都市リストに載っている都市(市町村その他)を選ん
 
 ## 簡単な使い方
 
-**準備**: リポジトリ直下で `bash tool.sh`(Windows は `tool.bat`)。`.venv` が無ければ作り、
+**準備**: リポジトリ直下で `bash tools.sh`(Windows は `tools.bat`)。`.venv` が無ければ作り、
 `requirements.txt` を入れて(初回と、`requirements.txt` が変わったとき)、`.venv` が有効な shell に入る(`exit` で戻る。以下の `python3` が venv のものになる)。
-`bash tool.sh python3 tools/city.py ...` は 1 回だけ実行(Windows の `tool.bat` では `python tools\city.py ...`。venv に `python3` は無い)。`source tool.sh` は、今の shell で有効にする。
+`bash tools.sh python3 tools/city.py ...` は 1 回だけ実行(Windows の `tools.bat` では `python tools\city.py ...`。venv に `python3` は無い)。`source tools.sh` は、今の shell で有効にする。
 
 
 以下、 岡山市を例に使い方を説明する。

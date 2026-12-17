@@ -10,10 +10,10 @@ Claude は headless のチェックと、`DISPLAY=:0` での描画チェッ
 
 実機の起動: `godot4 --path .`(部屋から始まる。`E` で屋外へ)。
 
-## 2026-12-18 tool.sh / tool.bat / run.sh の統合(PC。未コミット)
+## 2026-12-18 tools.sh / tools.bat / run.sh の統合(PC。未コミット)
 
-- [ ] **Windows 11 で `tool.bat`**: 初回に `.venv` が作られ、ライブラリが入る。`tool.bat python tools\city.py` が動く。引数なしで `(.venv)` の cmd に入り、`exit` で戻る。
-- [x] Linux で `bash tool.sh`(`.venv` が有効な shell)・`source tool.sh`・`.venv` を消した状態からの初回作成を確認(user、2026-12-18。引数つきは Claude が scratchpad で確認)。
+- [ ] **Windows 11 で `tools.bat`**: 初回に `.venv` が作られ、ライブラリが入る。`tools.bat python tools\city.py` が動く。引数なしで `(.venv)` の cmd に入り、`exit` で戻る。
+- [x] Linux で `bash tools.sh`(`.venv` が有効な shell)・`source tools.sh`・`.venv` を消した状態からの初回作成を確認(user、2026-12-18。引数つきは Claude が scratchpad で確認)。
 - [x] リポジトリ直下の `bash run.sh --compat` が起動、`--verify` は「zip 版だけ」と出る(user、2026-12-18)。zip 版の `run.sh` が従来どおりであること(次の Release で)。
 
 ### メモ
