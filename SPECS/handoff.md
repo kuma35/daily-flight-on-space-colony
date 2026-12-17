@@ -25,7 +25,67 @@
    折り返さなくてよい(その前後で折り返す)。新しく書く・直す部分
    から守る(既存の行を一括で折り返し直さない)。
 
-## 最新の引き継ぎ(2026-12-16 都市追加の説明ページ(本番)・`--compat` の明るさ)
+## 最新の引き継ぎ(2026-12-18 tools.sh / run.sh・都市追加の説明ページ push 済み)
+
+**状態**: `flight-in-colony`。**`7136acf` まで push 済み**(origin
+と一致)。未コミットは、伊丹・大阪の都市追加の作業中分だけ
+(`CREDITS.md`・`tools/gsi/provenance.sqlite`・未追跡の
+`tools/plateau/cities/itami.json`・`osaka.json`・
+`tools/plateau/plans/itami_cut_plan.json`)。Release は
+`preview-20261214-01` のまま(今回の変更は、次の Release から)。
+user は出先に出る(remote-control で、このセッションを継続)。
+
+**この日の変更**(すべて push 済み):
+1. `README.md` の文言整理(`a8103c8`。NOTE・TIP・WARNING の
+   alert 記法。同じ NOTE が複数あるのは user の意図で、直さない)。
+2. **`tools.sh` / `tools.bat`**(`0abc8f1`・`7136acf`): `.venv` が
+   無ければ作り、`requirements.txt` が変われば入れ直す(印は
+   `.venv/.requirements.sha256`)。引数なし=venv 有効の shell、
+   引数あり=その中で実行、`source tools.sh` は今の shell で有効。
+   Windows の venv には `python3` が無いので `python` と読む。
+   当初 `tool.sh` と名付けたが、`tools/` に揃えて改名(user 判断)。
+3. **`run.sh` を、リポジトリ直下に 1 本に統合**: `game/` があれば
+   zip 版(従来どおり。`userdata/`・同梱 Godot・`--verify`)、無ければ
+   リポジトリ版(PATH の `godot4`、通常の `user://`)。
+   `tools/pack_play_bundles.py` は、この `run.sh` を読んで zip に詰める。
+   `tools/pack_release_data.py` の `TOOLS_INCLUDE` に tools.sh・tools.bat を
+   足し、`.sh` は実行権つき(0o755)にした。
+4. `docs/city-add.html`(都市の追加。「0. 準備」は、`bash tools.sh` と
+   `python3 tools/city.py catalog build` だけ)と、目次のカードを push。
+   artifact `86c1612b-ebba-449d-a33d-e6dbbb04a6ab` にも同じ変更を
+   当て済み(引用モードつきは artifact だけ)。
+5. README の「clone して、データ zip を足す」の起動を `bash run.sh` に。
+6. memory: `project_tool-sh-run-sh-plan`(実装済みに更新)。
+
+**確認の状況**: Linux(この PC)は、`bash tools.sh`・`source`・
+`.venv` を消した状態からの初回作成・`bash run.sh --compat`・
+`--verify` の文言まで、user が実機で確認済み。critic は、tools.sh の
+変更について呼び済み(指摘は直した)。
+
+**次の作業**:
+1. **Windows 11 で `tools.bat` を確認**(`SPECS/pending-checks.md`
+   2026-12-18 の節。初回作成・`tools.bat python tools\city.py`・引数なしで
+   `(.venv)` の cmd に入る)。critic の指摘で `endlocal & cmd /k` は
+   直したが、実機は未確認。
+2. 次の Release で、zip 版の `run.sh` が従来どおりか、edit-tools の zip
+   に `tools.sh`・`tools.bat` が実行権つきで入るかを確認(edit-tools は
+   `git ls-files` から作る。今はコミット済み)。
+3. 説明ページ(`docs/city-add.html`)の続き: ゲームのエディット画面の
+   画像・LOD2 以降の細部。`tools/city.py` を変えたら、同ページと
+   artifact も直す(`SPECS/docs-pages.md`)。
+4. 伊丹・大阪の都市追加の続き(未コミット分)。
+5. 前の節の「次の作業」(別 PC・Windows の確認ほか)。
+
+**教訓**: `git add` に、改名で無くなった旧名のパスを 1 つでも混ぜると、
+全体が失敗する(`pathspec did not match`)。コミットには、先に
+ステージした改名だけが入った。`git status` で、コミットの中身を
+必ず確かめる(今回は、amend して直した。push の前だった)。
+
+---
+
+**(これより後ろは過去の引き継ぎ。特に必要なときだけ読む)**
+
+## 以前の節(2026-12-16 都市追加の説明ページ(本番)・`--compat` の明るさ。当時の最新)
 
 **状態**: `flight-in-colony`。`70e5998` まで push 済み。**未 push の
 コミットが 2 件**(`d653941` `--compat` の明るさ・`61d4d5c` handoff)。
