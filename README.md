@@ -116,9 +116,13 @@ githubの Releases のページからダウンロード、 または `gh` コマ
 4. clone または zip を展開したフォルダ内(ユーザーデータのフォルダではない方)で、以下の通り起動します:
 
    ```sh
-   godot4 --path .
+   bash run.sh             # Linux。通常の起動
+   bash run.sh --compat    # Vulkan が使えない・古い GPU のとき(OpenGL の互換レンダラー)
    ```
 
+   `run.sh` は、PATH の `godot4`(または `godot`)を使います。別の場所の Godot を使うときは `GODOT=/path/to/godot bash run.sh`。
+   設定・地形のデータは、上の手順 3 でコピーした、この PC の通常のユーザーデータのフォルダを使います(遊ぶ用の zip の `userdata/` とは別)。
+   Windows(`run.bat` は、遊ぶ用の zip にだけあります)や、`run.sh` を使わないときは、直接 `godot4 --path .`(Windows は `godot --path .`)で起動します。
    Godot 内蔵のエディタで `project.godot` を開き、F5 キーで起動してもOK。
 
 > [!NOTE]
@@ -302,11 +306,13 @@ githubの Releases のページからダウンロード、 または `gh` コマ
 **日本国内の公開データだけ**が対象です。
 
 ```sh
-python3 -m venv .venv                # 初回だけ(システムの Python を汚さない)
-source .venv/bin/activate            # 作業のたびに(しないなら .venv/bin/python tools/city.py ... と書く)
-pip install -r requirements.txt      # 初回だけ。numpy, scipy, Pillow
+bash tool.sh                         # .venv(numpy, scipy, Pillow)を用意して、有効な shell に入る(初回だけ作成。exit で戻る)
 python3 tools/city.py               # 引数なし: 使い方(具体例つき)
 ```
+
+`tool.sh` は、`.venv` が無ければ作って `requirements.txt` を入れます(システムの Python を汚しません)。
+`bash tool.sh python3 tools/city.py ...` のように、1 回だけ実行もできます。`source tool.sh` なら、今の shell で有効になります。
+Windows は `tool.bat`(同じ使い方。ただし Python のコマンドは `python3` ではなく `python`: `tool.bat python tools\city.py ...`)。
 
 流れ(`init` → `plan`(地図で範囲を決める)→ `terrain` → `photo` → `bldg` → …)と、
 都市を置く場所(セクタ)の決め方は、

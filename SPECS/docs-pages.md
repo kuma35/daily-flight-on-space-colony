@@ -15,7 +15,7 @@
 | `docs/menus.html` | F1〜F4 メニューの一覧 | `ad46397e-1e4e-4490-97bf-8184bde21a68` |
 | `docs/replay-keys.html` | リプレイの操作一覧 | `cbad8e89-9642-4712-b74f-c596152eba9b` |
 | `docs/camera-track.html` | リプレイのカメラ・トラック 図解(第 2 版) | `6fc8175f-3bae-4d73-bc79-572b971ccd8b` |
-| `docs/city-add.html`(**未コミット。artifact の完成後に置く**。`docs/index.html` のカードも同時) | 都市の追加(city.py)の手順(2026-12-16) | `86c1612b-ebba-449d-a33d-e6dbbb04a6ab`(artifact 版は「引用モード」つき。下の注) |
+| `docs/city-add.html`(2026-12-18 にコミット。`docs/index.html` のカードも同時。「0. 準備」は tool.sh) | 都市の追加(city.py)の手順(2026-12-16) | `86c1612b-ebba-449d-a33d-e6dbbb04a6ab`(artifact 版は「引用モード」つき。下の注) |
 
 ## 更新の運用(user 決定 2026-12-11。常設)
 

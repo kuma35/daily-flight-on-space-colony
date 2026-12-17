@@ -226,25 +226,9 @@ def godot_license_text():
 
 # --- 起動スクリプト・説明 ---------------------------------------------------------------
 
-RUN_SH = r"""#!/usr/bin/env bash
-# 起動スクリプト(Linux)。user://(設定・地形のデータ)は、このフォルダの userdata/ を使う(この PC の既存のデータには触れない)。
-#   bash run.sh                          通常の起動(部屋から。Alt+4 で F-16)
-#   bash run.sh --compat                 互換レンダラー(OpenGL)で起動する。Vulkan が使えない・古い GPU 向け
-#   bash run.sh --verify                 コピー・展開が壊れていないかを確かめる(MANIFEST.sha256)。ゲームは起動しない
-#   bash run.sh res://scenes/f16.tscn    F-16 の飛行の場面から
-HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-if [ "${1:-}" = "--verify" ]; then
-	cd "$HERE" && sha256sum --quiet -c MANIFEST.sha256 && echo "OK: 壊れていない($(wc -l < MANIFEST.sha256) ファイル)"
-	exit $?
-fi
-EXTRA=()
-if [ "${1:-}" = "--compat" ]; then EXTRA=(--rendering-method gl_compatibility); shift; fi
-export XDG_DATA_HOME="${HERE}/userdata"
-GODOT="${GODOT:-$(ls "${HERE}"/godot/Godot_v*_linux.x86_64 2>/dev/null | head -n 1)}"
-[ -n "$GODOT" ] && [ -x "$GODOT" ] || GODOT="$(command -v godot4 || command -v godot || true)"
-[ -n "$GODOT" ] || { echo "Godot 4.7 が見つからない(godot/ に無く、PATH にも無い)。実行権が無いなら: chmod +x godot/Godot_v*" >&2; exit 1; }
-exec "$GODOT" "${EXTRA[@]}" --path "${HERE}/game" "$@"
-"""
+# 起動スクリプト(Linux)の正本は、リポジトリ直下の run.sh(game/ があれば zip 版として動く)
+with open(os.path.join(ROOT, "run.sh"), encoding="utf-8") as _f:
+    RUN_SH = _f.read()
 
 RUN_BAT = r"""@echo off
 rem Launcher for Windows. ASCII only (cmd.exe may read this file as CP932).
@@ -512,7 +496,7 @@ def self_test():
             assert (z.getinfo("x/run.sh").external_attr >> 16) & 0o777 == 0o755 and (z.getinfo("x/run.sh").external_attr >> 16) & 0o170000 == 0o100000
     bat = RUN_BAT
     assert bat.isascii() and "Godot_v*_win64.exe" in bat and "APPDATA" in bat and "XDG_DATA_HOME" in bat and "--rendering-method gl_compatibility" in bat
-    assert "XDG_DATA_HOME" in RUN_SH and "gl_compatibility" in RUN_SH
+    assert "XDG_DATA_HOME" in RUN_SH and "gl_compatibility" in RUN_SH and '"${HERE}/game"' in RUN_SH
     assert "Alt+4" in readme_play("full", None, "x") and "godot/GODOT-LICENSE.txt" in readme_play("lite", "linux", "x")
     names = [b[0] for b in BUNDLES]
     assert len(set(names)) == len(names) == 6

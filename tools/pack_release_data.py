@@ -47,7 +47,7 @@ EXCLUDE_RE = re.compile(r"(\.bak($|[-.])|\.bak-|~$|\.import$|\.tmp$)")
 MODEL_NAME = "k_f16"
 MODEL_CREDIT_URL = "https://sketchfab.com/3d-models/f-16-fighting-falcon-f4a4568d8a624026a675090852fb9546"
 TOOLS_INCLUDE = ("tools/city.py", "tools/city_slots.py", "tools/plateau/", "tools/gsi/", "tools/endcap/", "tools/joystick_probe.gd",
-                 "requirements.txt", "SPECS/city-pipeline.md", "SPECS/terrain-license.md", "LICENSE", "CREDITS.md")
+                 "requirements.txt", "tool.sh", "tool.bat", "SPECS/city-pipeline.md", "SPECS/terrain-license.md", "LICENSE", "CREDITS.md")
 
 
 class PackError(Exception):
@@ -90,7 +90,7 @@ def write_zip(zip_path, entries):
         for arc, src in sorted(entries, key=lambda e: e[0]):
             info = zipfile.ZipInfo(arc, date_time=ZIP_TIME)
             info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = 0o644 << 16
+            info.external_attr = (0o100000 | (0o755 if arc.endswith(".sh") else 0o644)) << 16  # JP: .sh は実行権つき
             if isinstance(src, bytes):
                 z.writestr(info, src, compresslevel=6)
             else:
