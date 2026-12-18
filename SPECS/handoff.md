@@ -27,8 +27,8 @@
 
 ## 最新の引き継ぎ(2026-12-18 tools.sh / run.sh・都市追加の説明ページ push 済み)
 
-**状態**: `flight-in-colony`。**`7136acf` まで push 済み**(origin
-と一致)。未コミットは、伊丹・大阪の都市追加の作業中分だけ
+**状態**: `flight-in-colony`。**`81c1c6f` まで push 済み**(origin
+と一致。この追記のコミットだけ、未 push)。未コミットは、伊丹・大阪の都市追加の作業中分だけ
 (`CREDITS.md`・`tools/gsi/provenance.sqlite`・未追跡の
 `tools/plateau/cities/itami.json`・`osaka.json`・
 `tools/plateau/plans/itami_cut_plan.json`)。Release は
@@ -56,6 +56,19 @@ user は出先に出る(remote-control で、このセッションを継続)。
    当て済み(引用モードつきは artifact だけ)。
 5. README の「clone して、データ zip を足す」の起動を `bash run.sh` に。
 6. memory: `project_tool-sh-run-sh-plan`(実装済みに更新)。
+7. **「スペースコロニー内の物理」(`docs/physics.html`。`81c1c6f`)**:
+   高度・飛ぶ向きによる体感の重力、ホイールブレーキの効き、36/18 で
+   上昇・降下したときのコリオリによる針路のずれ(図 7 つ・表)。目次に
+   カードを足した。artifact(引用モードつき):
+   `8d657f0d-28a9-496c-a9da-0ae45fbbffa8`。数字は式から出した理論値で、
+   **ゲームの実測との比較は未実施**。critic の指摘(空気の「風」の誤解・
+   針路のずれは atan)は直した。ブレーキの μ は 0.4(ゲームの
+   `MU_BRAKE` は 0.45。ページに断り書きあり)。ILS 自動着陸は、
+   コリオリを直接は打ち消さず、ローカライザの偏差のフィードバックで直す
+   (`f16_autoland.gd`)。「ローカライザ」の説明は足さない(user 決定)。
+8. **表記の統一**(`2d9f573`): 「ホイール」「スペースコロニー」
+   (「・」なし)「エアブレーキ」「フライ・バイ・ワイヤ」「コックピット」。
+   user のメモ(`pending-checks.md`)は、そのまま。
 
 **確認の状況**: Linux(この PC)は、`bash tools.sh`・`source`・
 `.venv` を消した状態からの初回作成・`bash run.sh --compat`・
@@ -70,11 +83,15 @@ user は出先に出る(remote-control で、このセッションを継続)。
 2. 次の Release で、zip 版の `run.sh` が従来どおりか、edit-tools の zip
    に `tools.sh`・`tools.bat` が実行権つきで入るかを確認(edit-tools は
    `git ls-files` から作る。今はコミット済み)。
-3. 説明ページ(`docs/city-add.html`)の続き: ゲームのエディット画面の
+3. 物理ページの数字を、ゲームで確かめる(36/18 の手動の進入・離陸での
+   針路のずれ、27 / 09 でのブレーキの効き)。ずれていたら、ページを直す。
+   正本は `docs/physics.html`(元ファイルのスクラッチパッドは消える)。
+   artifact へは同じ変更 + 引用モードを当てる(`SPECS/docs-pages.md`)。
+4. 説明ページ(`docs/city-add.html`)の続き: ゲームのエディット画面の
    画像・LOD2 以降の細部。`tools/city.py` を変えたら、同ページと
    artifact も直す(`SPECS/docs-pages.md`)。
-4. 伊丹・大阪の都市追加の続き(未コミット分)。
-5. 前の節の「次の作業」(別 PC・Windows の確認ほか)。
+5. 伊丹・大阪の都市追加の続き(未コミット分)。
+6. 前の節の「次の作業」(別 PC・Windows の確認ほか)。
 
 **教訓**: `git add` に、改名で無くなった旧名のパスを 1 つでも混ぜると、
 全体が失敗する(`pathspec did not match`)。コミットには、先に
