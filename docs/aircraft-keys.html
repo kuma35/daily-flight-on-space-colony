@@ -81,6 +81,13 @@ ul{margin:0;padding-left:1.2em;display:flex;flex-direction:column;gap:6px}
 li::marker{color:var(--muted)}
 code,kbd{font-family:var(--font-mono);font-size:.92em}
 @media (prefers-reduced-motion:no-preference){.key{transition:opacity .15s}}
+/* 機体の写真と模擬度 */
+.acgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px}
+.ac{display:flex;flex-direction:column;gap:8px}
+.ac img{width:100%;height:auto;display:block;border-radius:6px;border:1px solid var(--line);background:var(--key)}
+.ac h4{font:700 16px/1.4 var(--font-display);margin:0}
+.ac ul{margin:0;padding-left:1.2em;display:flex;flex-direction:column;gap:2px;font-size:14px}
+.ac .fm{font-size:13.5px;color:var(--muted)}
 </style>
 </head>
 <body>
@@ -130,6 +137,17 @@ code,kbd{font-family:var(--font-mono);font-size:.92em}
         <tr><td>ゲームの GUN・MSL・R・F</td><td colspan="5">全機種で同じ</td></tr>
       </tbody></table></div>
     <p style="color:var(--muted);font-size:13px">機種の諸元(<code>data/aircraft/*.json</code>)から書いた。UH-1J の「操縦の補助」は、✈ メニューの UH-1J のページのチェック(既定 ON)で切り替える。</p>
+    <h3 id="h-photo" style="font:700 17px/1.4 var(--font-display);margin:14px 0 0">機体ごとの模擬度</h3>
+    <p class="lead">写真は、ゲームの画面(出発「空中」の水平飛行を、左斜め前から)。<b>F-16 のフライトモデルは資料から起こしたもの</b>で、<b>ほかの機体は「それっぽい動き」</b>(実機とは合わないかもしれません)です。</p>
+    <div class="acgrid">
+      <div class="card ac"><h4>F-16</h4><img src="img/aircraft-f16.jpg" alt="F-16の外観(左斜め前から。空中・水平飛行)" loading="lazy" width="960" height="524"><div class="fm">フライトモデル: 資料から起こしたもの。</div><ul><li>動翼・エアブレーキが、外観で動く。</li><li>ギアは、収納状態と出した状態の切り替え。出したり入れたりのアニメーションは無い。</li><li>ゲームの GUN は、それらしい位置から出る。</li><li>ゲームの MSL は、翼の下には描かれていない。</li></ul></div>
+      <div class="card ac"><h4>F-4EJ</h4><img src="img/aircraft-f4ej.jpg" alt="F-4EJの外観(左斜め前から。空中・水平飛行)" loading="lazy" width="960" height="524"><div class="fm">フライトモデル: 形状・推力などから、一般的に導いた値。</div><ul><li>動翼・エアブレーキは機能するが、外観は動かない。</li><li>ギアは、収納状態と出した状態の切り替え。出したり入れたりのアニメーションは無い。</li><li>ゲームの GUN の発射位置は、実機と合っていない。</li><li>ゲームの MSL は、翼の下には描かれていない。</li><li>HUD は F-16 と同じ。</li></ul></div>
+      <div class="card ac"><h4>零戦</h4><img src="img/aircraft-a6m.jpg" alt="零戦の外観(左斜め前から。空中・水平飛行)" loading="lazy" width="960" height="524"><div class="fm">フライトモデル: 形状・推力などから、一般的に導いた値。</div><ul><li>動翼は、外観では動かない。</li><li>エアブレーキは、装備していない。</li><li>ギアは、収納状態と出した状態の切り替え。出したり入れたりのアニメーションは無い。</li><li>ゲームの GUN の発射位置は、実機と合っていない。</li><li>ゲームの MSL は、実機には無いが、装備している。</li><li>実機には無い HUD を、F-16 と同じ表示で装備している。</li></ul></div>
+      <div class="card ac"><h4>SPAD XIII</h4><img src="img/aircraft-spad13.jpg" alt="SPAD XIIIの外観(左斜め前から。空中・水平飛行)" loading="lazy" width="960" height="524"><div class="fm">フライトモデル: 形状・推力などから、一般的に導いた値。</div><ul><li>動翼は、外観では動かない。</li><li>エアブレーキは、装備していない。</li><li>ギアは収納できず、常に出した状態。</li><li>ゲームの GUN の発射位置は、実機と合っていない。</li><li>ゲームの MSL は、実機には無いが、装備している。</li><li>実機には無い HUD を、F-16 と同じ表示で装備している。</li></ul></div>
+      <div class="card ac"><h4>UH-1J</h4><img src="img/aircraft-uh1j.jpg" alt="UH-1Jの外観(左斜め前から。空中・水平飛行)" loading="lazy" width="960" height="524"><div class="fm">フライトモデル: 形状・推力などから、一般的に導いた値。</div><ul><li>動翼は、外観では動かない。</li><li>エアブレーキは、装備していない。</li><li>ギアの代わりにスキッドで、収納はできない。</li><li>ゲームの GUN の発射位置は、実機と合っていない。</li><li>ゲームの MSL は、実機には無いが、装備している。</li><li>実機には無い HUD を装備している。HUD はヘリ専用の表示。</li></ul></div>
+    </div>
+    <p style="color:var(--muted);font-size:13px">外観モデルの出典(Sketchfab): F-16「F-16 Fighting Falcon」k.botond431(CC BY 4.0)/ F-4EJ「F4」・零戦「A6m3」・UH-1J「Uh1」manilov.ap(CC BY 4.0)/ SPAD XIII「SPAD S.XIII C.1」mgg8(CC0 1.0)。詳しい出典・リンクは、リポジトリの <code>CREDITS.md</code> と、ゲーム内の ☰ メニュー →「クレジット」。</p>
+
   </section>
 
   <section aria-labelledby="h-js">

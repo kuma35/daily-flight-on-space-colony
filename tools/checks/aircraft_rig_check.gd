@@ -51,6 +51,7 @@ func _make_models() -> void:
 	_box(model, "gear", Vector3(0.1, 0.3, 0.1), Vector3(0, -0.4, 0.3))
 	_box(model, "wheel", Vector3(0.1, 0.2, 0.1), Vector3(0.3, -0.4, -0.2))             # 脚(rig.json の gear。脚を出したときだけ見える)
 	_box(model, "gear_door", Vector3(0.2, 0.02, 0.4), Vector3(-0.3, -0.25, -0.2))
+	_box(model, "hatch", Vector3(0.2, 0.02, 0.4), Vector3(0.3, -0.25, 0.4))            # 脚庫の扉(rig.json の source = gear_up で、脚を上げると閉じる)
 	_write(model, "test")
 	_write(model, "norig")
 	var f := FileAccess.open(Visual.model_dir("test").path_join("rig.json"), FileAccess.WRITE)
@@ -62,6 +63,13 @@ func _make_models() -> void:
 			{"nodes": ["ail_r"], "pivot": [-0.8, 0.0, -0.5], "axis": [1, 0, 0], "source": "da", "gain": -1.0},
 			{"nodes": ["rudder"], "pivot": [0, 0.5, -1.05], "axis": [0, 1, 0], "source": "dr", "gain": -1.0},
 			{"nodes": ["no_such_part"], "axis": [1, 0, 0], "source": "lef"},
+			{"nodes": ["hatch"], "pivot": [0.3, -0.25, 0.4], "axis": [0, 0, 1], "source": "gear_up", "gain": -90.0},
+		],
+		"patches": [
+			{"name": "fill", "y": -0.3, "polygon": [[0, 0], [1, 0], [1, 1], [0.5, 0.4], [0, 1]], "material_from": "gear_door", "uv": [0.4, 0.9], "color": [0.5, 0.5, 0.5, 1]},
+			{"name": "bad", "polygon": [[0, 0], [1, 0]]},
+			{"name": "ramp", "strip": [[[0, 0, 0], [1, 0, 0], [2, 0.1, 0]], [[0, 0, 1], [1, 0.2, 1], [2, 0.1, 1]]], "material_from": "gear_door"},
+			{"name": "bad_strip", "strip": [[[0, 0, 0], [1, 0, 0]], [[0, 0, 1]]]},
 		],
 		"hide": ["gear", "no_such_gear"],
 		"gear": ["wheel", "gear_door", "no_such_wheel", "gear"],
@@ -148,14 +156,31 @@ func _test_rig() -> void:
 	_expect("gear: made[gear] に 3 つ(見つからない 1 つは警告で無視。hide にもある 1 つは gear として扱う)", (made["gear"] as Array).size(), 3)
 	_expect("hide と gear の重複は警告に出る", Array(rig.warnings).filter(func(w): return w.contains("hide にもある")).size(), 1)
 	_expect("also の壊れた要素は警告に出る", Array(rig.warnings).filter(func(w): return w.contains("also の指定が壊れている")).size(), 1)
+	# patches: 脚を上げたときだけ見える板(脚庫のくぼみを埋める)。壊れた 1 枚は、警告して無視
+	_expect("patches: 板は 2 枚(平ら 1 + 帯 1。壊れた 2 枚は無視)", rig.gear_up_nodes.size(), 2)
+	_expect("patches: 壊れた指定は警告に出る", Array(rig.warnings).filter(func(w): return w.contains("polygon が 3 点以上")).size(), 1)
+	var fill: MeshInstance3D = rig.gear_up_nodes[0]
+	_expect("patches: 最初(脚が上がった姿)は見える", fill.visible, true)
+	_expect("patches: 凹んだ輪郭を、三角形にできる(5 点 → 3 枚)", (fill.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_INDEX].size(), 9)
+	_expect("patches: 材質を借りて、両面を描く", fill.mesh.surface_get_material(0) is BaseMaterial3D and (fill.mesh.surface_get_material(0) as BaseMaterial3D).cull_mode == BaseMaterial3D.CULL_DISABLED, true)
 	rig.set_gear(true)
+	var ramp: MeshInstance3D = rig.gear_up_nodes[1]
+	_expect("patches: strip は、3 点 × 2 本 = 四角 2 つ = 三角 4 枚", (ramp.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_INDEX].size(), 12)
+	_expect("patches: strip の法線は下向き", ((ramp.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_NORMAL] as PackedVector3Array)[1].y <= 0.0, true)
+	_expect("patches: set_gear(true) で隠れる", fill.visible, false)
 	_expect("set_gear(true): 脚が見える", wheel.visible and door.visible, true)
 	_expect("set_gear(true): hide にも書いた部品は、gear として見える(重複は警告して、gear を優先)", gear.visible, true)
 	rig.set_gear(false)
 	_expect("set_gear(false): また隠れる", not wheel.visible and not door.visible and not gear.visible, true)
-	_expect("舵面は 4 つ(見つからない 1 つは無視)", rig.surfaces.size(), 4)
+	_expect("patches: set_gear(false) でまた見える", fill.visible, true)
+	_expect("舵面は 5 つ(見つからない 1 つは無視)", rig.surfaces.size(), 5)
 	_expect("見つからない部品は警告に出る(舵面・hide・gear)", rig.warnings.size() >= 3, true)
 	# 水平尾翼: dh = -25(引く)で TE 上げ(後縁 = -Z 側が +Y へ)。gain -1 なので回転 +25°
+	rig.apply({"gear_up": 0.0})
+	var hatch: Node3D = _find(model, "hatch").get_parent()
+	_expect("gear_up = 0(脚を出す): 扉は元の向き", hatch.basis.is_equal_approx(Basis.IDENTITY), true)
+	rig.apply({"gear_up": 1.0})
+	_expect("gear_up = 1(脚を上げる): 扉が Z 軸まわりに -90° 回る", (hatch.basis * Vector3(1, 0, 0)).is_equal_approx(Vector3(0, -1, 0)), true)
 	rig.apply({"dh": -25.0})
 	var stab: Node3D = _find(model, "stab_r").get_parent()
 	var te_up: Vector3 = stab.basis * Vector3(0, 0, -1)

@@ -39,6 +39,7 @@ static func create(path := DEFAULT_MODEL) -> Dictionary:
 ## 舵面の対応表 `rig.json`(aircraft_rig.gd)。**フォルダが無い・名前が空・モデルを読めないときは、自作のジェット機**(動翼は動かない)。
 ## 戻り値: {"node": Node3D, "loaded": bool, "rig": AircraftRig か null, "gear": Array[Node3D]}。rig.json が無いモデルは、静止した外観(rig = null)。
 ## "gear_bottom_y" = 脚の最も低い点の、外観の中心からの高さ(m。脚が無ければ INF)。
+## "gear_up" = 脚を上げたときだけ見えるノード(rig.json の `patches`。脚庫のくぼみを埋める板)。
 ## "gear" = 脚を出したときだけ見えるノード(空港 段階 2。自作のジェット機は、脚の部品をまとめた 1 つ。モデルは rig.json の `gear`)。最初は見えない(脚が上がった姿)。
 ## ユーザーのモデルは、リポジトリに入れない。いつでも消去・差し替えできる(フォルダごと)。
 static func create_rigged(name: String, length := TARGET_LENGTH) -> Dictionary:
@@ -63,14 +64,16 @@ static func create_rigged(name: String, length := TARGET_LENGTH) -> Dictionary:
 	if rig_data.has("chase_min_m"):                # 追尾視点のズームで、寄れる最小のカメラ距離(m)。既定(外接球の外)を置き換える
 		holder.set_meta(&"chase_min_m", float(rig_data["chase_min_m"]))
 	var gear: Array[Node3D] = []
+	var gear_up: Array[Node3D] = []
 	if rig != null:
 		gear = rig.gear_nodes
+		gear_up = rig.gear_up_nodes
 	var airbrake = null                        # 外観のメッシュから切り出したエアブレーキの板(rig.json の airbrake。無ければ null = コードで足す板)
 	if typeof(rig_data.get("airbrake", null)) == TYPE_DICTIONARY:
 		airbrake = AircraftAirbrake.attach(holder, rig_data["airbrake"])
 	if typeof(rig_data.get("prop_carve", null)) == TYPE_DICTIONARY:        # モデルのプロペラの三角形を取り除く(代わりの羽根は、諸元の `prop` で足す)
 		remove_prop_mesh(holder, rig_data["prop_carve"])
-	return {"node": holder, "loaded": true, "rig": rig, "gear": gear, "gear_bottom_y": gear_bottom_y(holder, gear), "airbrake": airbrake}
+	return {"node": holder, "loaded": true, "rig": rig, "gear": gear, "gear_up": gear_up, "gear_bottom_y": gear_bottom_y(holder, gear), "airbrake": airbrake}
 
 
 ## 自作のジェット機(脚つき)。脚の部品は「Gear」の 1 つのノードにまとめ、最初は隠す(脚を出したときに見せる)。

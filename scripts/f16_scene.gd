@@ -369,6 +369,7 @@ var _own_visual_offset := Vector3.ZERO   # 外観の中心を、重心からず�
 var _own_gear_bottom := INF           # 外観の脚の最も低い点の高さ(外観の中心から。INF = 脚なし)
 var _own_airbrake = null              # 外観のメッシュから切り出したエアブレーキ(AircraftAirbrake。あれば、下の _own_brakes(コードの板)は使わない)
 var _own_brakes: Array = []           # スピードブレーキの板(左右 2 枚の蝶番ノード。外観の部品が無いので、コードで足す)
+var _own_gear_up: Array = []          # 脚を上げたときだけ見えるノード(rig.json の patches。脚庫のくぼみを埋める板)
 var _own_gear: Array = []             # 脚を出したときだけ見えるノード(自作のジェット機は「Gear」、モデルは rig.json の gear)。表示を切り替えるだけ
 ## いま乗っている機種(`AircraftSpec` の id)。メニューの機体のトグルが読む。
 var aircraft_type := "f16"
@@ -2288,6 +2289,7 @@ func _refresh_own_visual() -> void:
 		_own_visual = null
 	_own_rig = null
 	_own_gear = []
+	_own_gear_up = []
 	_own_brakes = []
 	_own_airbrake = null
 	var length: float = float(AircraftSpec.load_spec(aircraft_type).get("length_m", Visual.TARGET_LENGTH))
@@ -2295,6 +2297,7 @@ func _refresh_own_visual() -> void:
 	_own_visual = made["node"]
 	_own_rig = made["rig"]
 	_own_gear = made["gear"]
+	_own_gear_up = made.get("gear_up", [])
 	_own_gear_bottom = float(made.get("gear_bottom_y", INF))
 	_own_visual_offset = Vector3.ZERO
 	var spec_v: Dictionary = AircraftSpec.load_spec(aircraft_type)
@@ -2401,12 +2404,16 @@ func _apply_own_rig(alpha_deg: float) -> void:
 	for g in _own_gear:                                  # 脚を出したときだけ見える部品(着陸時の外観)。表示の切り替えだけ
 		if is_instance_valid(g) and (g as Node3D).visible != flight.gear_down:
 			(g as Node3D).visible = flight.gear_down
+	for g in _own_gear_up:                               # 脚を上げたときだけ見える部品(脚庫のくぼみを埋める板)
+		if is_instance_valid(g) and (g as Node3D).visible == flight.gear_down:
+			(g as Node3D).visible = not flight.gear_down
 	if _own_rig == null:
 		return
 	var s: Dictionary = flight.surfaces()
 	s["lef"] = flight.lef_deflection(alpha_deg)
 	s["flap"] = flight.flap_pos
 	s["airbrake"] = flight.airbrake_pos
+	s["gear_up"] = 0.0 if flight.gear_down else 1.0       # 脚を上げたら 1(rig.json の source = gear_up。扉を閉じる静止した姿。アニメーションは無い)
 	_own_rig.apply(s)
 
 
