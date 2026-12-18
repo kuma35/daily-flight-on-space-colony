@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>スペースコロニー内の物理</title>
+<style>
+/* 配色: 2 つの回転方向に 2 色(スピンワード=橙、アンチスピンワード=青)。ほかは灰色。 */
+:root{--bg:#f3f4f1;--surface:#fff;--ink:#1b2220;--muted:#59635f;--line:#d3d8d3;--soft:#eaede9;--spin:#c2410c;--anti:#1d4ed8;--spinbg:#fdeee4;--antibg:#e5edfc;--ok:#1a7f37;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#14181a;--surface:#1c2325;--ink:#e6ebe8;--muted:#9aa6a1;--line:#313b3d;--soft:#232b2d;--spin:#fb923c;--anti:#7aa5f2;--spinbg:#33261c;--antibg:#1b2a3d;--ok:#56d364;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#14181a;--surface:#1c2325;--ink:#e6ebe8;--muted:#9aa6a1;--line:#313b3d;--soft:#232b2d;--spin:#fb923c;--anti:#7aa5f2;--spinbg:#33261c;--antibg:#1b2a3d;--ok:#56d364;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.85 "Noto Sans JP","Hiragino Sans",system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:30px 16px 80px}
+h1{font:700 28px/1.3 "BIZ UDPGothic","Noto Sans JP",system-ui,sans-serif;margin:0 0 10px;text-wrap:balance}
+h2{font-size:21px;margin:46px 0 10px;padding-bottom:6px;border-bottom:2px solid var(--line);text-wrap:balance}
+h3{font-size:16px;margin:24px 0 6px}
+p{margin:0 0 12px}
+.lead{font-size:16px}
+.mut{color:var(--muted)}
+.sp{color:var(--spin);font-weight:600}.an{color:var(--anti);font-weight:600}
+code{font:13.5px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--soft);border:1px solid var(--line);border-radius:4px;padding:1px 5px}
+.eq{margin:0 0 14px;padding:10px 16px;background:var(--soft);border:1px solid var(--line);border-radius:8px;font:15px/1.7 ui-monospace,Menlo,Consolas,monospace;overflow-x:auto}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin:18px 0 8px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 14px}
+.card b{display:block;margin-bottom:2px}
+.card.sp{border-left:5px solid var(--spin);font-weight:400;color:inherit}.card.an{border-left:5px solid var(--anti);font-weight:400;color:inherit}
+.card.nu{border-left:5px solid var(--muted)}
+.tip{margin:0 0 14px;padding:10px 14px;border-left:4px solid var(--ok);background:var(--soft);border-radius:0 8px 8px 0}
+.tip b.tl{display:block;color:var(--ok);font-size:13px;letter-spacing:.04em}
+.note{margin:0 0 14px;padding:10px 14px;border-left:4px solid var(--muted);background:var(--soft);border-radius:0 8px 8px 0}
+figure{margin:0 0 20px;background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:12px 12px 8px}
+figure svg{display:block;width:100%;height:auto;max-width:100%}
+figcaption{font-size:13.5px;color:var(--muted);margin-top:6px;line-height:1.7}
+.tw{overflow-x:auto;margin:0 0 16px}
+table{width:100%;border-collapse:collapse;font-size:14.5px;min-width:480px}
+th,td{border:1px solid var(--line);padding:6px 10px;text-align:right;vertical-align:top;font-variant-numeric:tabular-nums}
+th{background:var(--soft);text-align:center}
+td:first-child,th:first-child{text-align:left}
+td.sp,td.an{font-weight:400}
+td.sp{color:var(--spin)}td.an{color:var(--anti)}
+/* 図の中の線・文字 */
+svg text{fill:var(--ink);font:12.5px "Noto Sans JP",system-ui,sans-serif;paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}
+svg .m{fill:var(--muted)}
+svg .ax{stroke:var(--muted);stroke-width:1;fill:none}
+svg .gr{stroke:var(--line);stroke-width:1;fill:none}
+svg .fl{stroke:var(--ink);stroke-width:2.5;fill:none}
+svg .ls{stroke:var(--spin);stroke-width:2.6;fill:none}
+svg .la{stroke:var(--anti);stroke-width:2.6;fill:none}
+svg .ln{stroke:var(--ink);stroke-width:2.4;fill:none}
+svg .ld{stroke:var(--muted);stroke-width:1.4;stroke-dasharray:5 4;fill:none}
+svg .ts{fill:var(--spin)}svg .ta{fill:var(--anti)}
+svg .fs{fill:var(--spin);stroke:none}svg .fa{fill:var(--anti);stroke:none}svg .fk{fill:var(--ink);stroke:none}
+svg .rw{fill:var(--soft);stroke:var(--muted);stroke-width:1}
+svg .ground{fill:var(--soft);stroke:none}
+.foot{margin-top:40px;font-size:13.5px;color:var(--muted)}
+.foot a{color:var(--anti)}
+@media (max-width:520px){h1{font-size:23px}th,td{padding:5px 7px}}
+</style>
+</head>
+<body>
+<main>
+<h1>スペースコロニー内の物理</h1>
+<p class="mut"><a href="index.html">操作の図解の目次へ</a></p>
+<p class="lead">回転する円筒の内側を地面にしたスペースコロニーでは、重力は「遠心力」です。地球の地表と同じ感覚で飛ぶと、離陸でも着陸でも、思わぬことが起きます。この解説は、<a href="https://github.com/kuma35/daily-flight-on-space-colony">Daily Flight on Space Colony</a> の設定(半径 3000 m・全長 30 km。内壁の重力が 1 G)で、数字を出しています。</p>
+
+<div class="cards">
+  <div class="card nu"><b>高度で重力が変わる</b>高度に比例して軽くなる。1500 m で半分、中心軸で 0 G。</div>
+  <div class="card sp"><b>スピンワードへ飛ぶと重い</b>回転と同じ向きに速く飛ぶほど、体感の重力が増える。</div>
+  <div class="card an"><b>アンチスピンワードへ飛ぶと軽い</b>速く飛ぶほど軽くなり、地上走行でホイールブレーキが効きにくくなる。</div>
+  <div class="card nu"><b>上昇すると針路が曲がる</b>滑走路 36/18 で上がると、コリオリで針路がスピンワード側へずれる。</div>
+</div>
+
+<h2>1. 地球と何が違うか</h2>
+<p>地球の重力は、地面へ向かう一定の力です。コロニーの「重力」は、回転している床が、乗っているものを内向きに押すことで生まれる、見かけの力です。外から見る(慣性系)と、何もしなければ、物はまっすぐ進みます。床が回って、その進路に追いつくので、床の上では「落ちた」ように感じます。</p>
+<figure>
+<svg viewBox="0 0 640 400" role="img" aria-label="コロニーの断面。半径 3000 m の円の内側が床で、中心の軸は重力 0 G、高度 1500 m で 0.5 G、床で 1 G。床は反時計回りに秒速 171.6 m で動く。">
+  <defs>
+    <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fk"/></marker>
+    <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fs"/></marker>
+  </defs>
+  <circle cx="200" cy="200" r="170" class="fl"/>
+  <circle cx="200" cy="200" r="3.5" class="fk"/>
+  <line x1="200" y1="200" x2="200" y2="370" class="ld"/>
+  <text x="210" y="196">回転軸(0 G。無重力)</text>
+  <circle cx="200" cy="285" r="3.5" class="fk"/><text x="210" y="289">高度 1500 m: 0.5 G</text>
+  <circle cx="200" cy="370" r="3.5" class="fk"/><text x="210" y="392" style="font-weight:600">床(高度 0 m): 1 G</text>
+  <path d="M262 380 L340 380" class="ls" marker-end="url(#a2)"/>
+  <text x="262" y="366" class="ts" text-anchor="start">床の速さ 171.6 m/s</text>
+  <text x="20" y="28" class="m">断面図(軸に沿って見る)</text>
+  <g transform="translate(400,60)">
+    <text x="0" y="0" style="font-weight:600">コロニーの数字</text>
+    <text x="0" y="26" class="m">半径 R</text><text x="120" y="26">3000 m</text>
+    <text x="0" y="50" class="m">角速度 ω</text><text x="120" y="50">0.0572 rad/s</text>
+    <text x="0" y="74" class="m">1 周する時間</text><text x="120" y="74">約 110 秒</text>
+    <text x="0" y="98" class="m">床の速さ ωR</text><text x="120" y="98">171.6 m/s</text>
+    <text x="0" y="122" class="m">床の重力 ω²R</text><text x="120" y="122">9.81 m/s²</text>
+  </g>
+  <text x="400" y="230" class="m">矢印の向き(橙)が</text>
+  <text x="400" y="250" class="m">スピンワード。床が進む</text>
+  <text x="400" y="270" class="m">向き(回転と同じ向き)。</text>
+  <text x="400" y="296" class="m">逆向きが</text>
+  <text x="400" y="316" class="m">アンチスピンワード。</text>
+</svg>
+<figcaption>図 1. 回転の中心から見た断面。床の速さは、半径 × 角速度。1 周が約 110 秒(毎分 0.55 回転)の、ゆっくりした回転でも、床は秒速 171.6 m(時速 618 km)で動いている。</figcaption>
+</figure>
+<div class="eq">体感の重力 = ω² × r(r は回転軸からの距離)<br>床の上(r = R)で 1 G(9.81 m/s²)になるように、ω が決まっている</div>
+
+<h2>2. 高度で重力が変わる</h2>
+<p>体感の重力は、回転軸からの距離 r に比例します。高度 h で飛ぶと r = R − h なので、重力は高度に比例して、まっすぐ減ります。地球のように「高度が上がっても、ほぼ同じ」にはなりません。</p>
+<div class="eq">g(h) = ω² (R − h) = 1 G × (1 − h / 3000 m)</div>
+<figure>
+<div id="c-alt"></div>
+<figcaption>図 2. 高度と体感の重力。中心軸(高度 3000 m)で 0 G になる。</figcaption>
+</figure>
+<div class="tw"><table id="t-alt"></table></div>
+<p>上るほど機体が軽くなるので、同じ速度でも、必要な揚力が減ります。高度 1500 m で、必要な揚力は半分です。</p>
+<div class="note">軸に近い所では、外から見た空気の速さは ω r で、軸から 500 m の所で約 29 m/s です。ただし、空気は床と一緒に回っているので、中を飛ぶ機体から見れば、どこでも無風です。</div>
+
+<h2>3. 回転と同じ向き・逆向きに飛ぶ</h2>
+<p>床は秒速 171.6 m で、回転と同じ向き(スピンワード)に動いています。床に対して秒速 v で飛ぶと、外から見た速さは、向きによって変わります。</p>
+<ul>
+<li><span class="sp">スピンワード(回転と同じ向き)</span>: 外から見て 171.6 + v。速いほど、遠心力が増える。</li>
+<li><span class="an">アンチスピンワード(回転と逆向き)</span>: 外から見て 171.6 − v。速いほど、遠心力が減る。</li>
+</ul>
+<p>体感の重力は、外から見た速さの 2 乗を、半径で割った値です。</p>
+<div class="eq">体感の重力 = (ωR ± v)² / R　　(+ はスピンワード、− はアンチスピンワード)</div>
+<figure>
+<div id="c-g"></div>
+<figcaption>図 3. 床に対する速さと、体感の重力(床の近く)。<span class="an">青</span>は逆向き(アンチスピンワード)、<span class="sp">橙</span>はスピンワード。点線は 1 G。秒速 171.6 m(約 334 kt)で逆向きに飛ぶと、外から見て止まるので 0 G になる。それより速いと、外から見て逆向きに進むので、また重くなる。</figcaption>
+</figure>
+<div class="tw"><table id="t-g"></table></div>
+<p>スピンワードに飛ぶと、水平に飛ぶだけで、機体に大きな荷重がかかります。秒速 250 m(約 486 kt)で約 6 G、マッハ 1 相当(秒速 340 m)で約 9 G です。F-16 の 9 G 制限に近づきます。逆に、アンチスピンワードでは、遅い速度でも軽くなるので、ふわふわします。</p>
+
+<h2>4. アンチスピンワードでは、地上走行でホイールブレーキが効きにくい</h2>
+<p>ホイールブレーキが生む減速は、車輪を床に押しつける力に比例します。その力が体感の重力なので、<b>重力が小さい向きに走っているときは、同じブレーキを踏んでも、減速が弱い</b>のです。</p>
+<div class="eq">ブレーキの減速 = μ × 体感の重力　　(μ = 摩擦係数。ここでは 0.4 とした)</div>
+<figure>
+<div id="c-b"></div>
+<figcaption>図 4. 滑走中の速さと、ブレーキで得られる減速(μ = 0.4)。地球の地表は、速さによらず約 3.9 m/s²(灰色の線)。<span class="an">アンチスピンワード(滑走路 27 への着陸)</span>は、接地の直後がいちばん弱く、止まるにつれて、強くなる。<span class="sp">スピンワード(滑走路 09)</span>は、強く効くが、実機はブレーキ自体に限界がある。</figcaption>
+</figure>
+<div class="tw"><table id="t-b"></table></div>
+<p>つまり、アンチスピンワードの着陸は、接地してから止まるまでが長くなります。接地して車輪に荷重がかかりにくいので、跳ねやすくもなります。これは、操作の不具合ではなく、物理の結果です。止まる直前になると、体感の重力が 1 G に戻ってきて、ブレーキが本来の強さになります。</p>
+<p>逆に、スピンワードの着陸は、車輪に大きな荷重がかかるので、接地の速度に気をつけます。降下の速さ(沈下率)が大きいと、接地の衝撃が強くなります。</p>
+
+<h2>5. 滑走路 36/18 から上昇すると、針路がずれる</h2>
+<p>滑走路 36 と 18 は、スペースコロニーの軸と平行です(長さ方向)。軸に沿って水平に移動する限り、コリオリの力は働きません。機体は滑走路に沿って、まっすぐ走って、離陸します。</p>
+<p>ところが、離陸して<b>上昇すると、機体は軸へ近づく向きに動く</b>ことになります。軸に近づくと、周りの半径が小さくなるので、回転の速さ(角運動量)を保ったまま、機体は床より先へ進みます。床から見ると、機体が<span class="sp">スピンワード側へ流される</span>ように見えます。これがコリオリの力です。</p>
+<div class="eq">コリオリの加速度 = 2 ω × (上昇の速さ)<br>例: 上昇 25 m/s のとき、2 × 0.0572 × 25 = 2.86 m/s²(0.29 G)が、横向きにかかる</div>
+<figure>
+<svg viewBox="0 0 640 330" role="img" aria-label="滑走路 36 から離陸した機体の針路は、上昇につれて、図の右(スピンワード)へ曲がる。滑走路 18 から離陸した機体も、同じく図の右へ曲がる。機体から見ると、36 では右へ、18 では左へ曲がる。">
+  <defs>
+    <marker id="b1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fk"/></marker>
+    <marker id="b2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fs"/></marker>
+  </defs>
+  <rect x="20" y="30" width="460" height="280" rx="8" class="ground"/>
+  <rect x="236" y="60" width="28" height="220" class="rw"/>
+  <line x1="250" y1="66" x2="250" y2="274" class="ld"/>
+  <text x="250" y="52" text-anchor="middle" class="m">軸の向き(30 km)</text>
+  <!-- 36: 下から上へ -->
+  <path d="M250 274 L250 215 Q250 130 330 70" class="ln" marker-end="url(#b1)" style="stroke:var(--ink)"/>
+  <circle cx="250" cy="274" r="4" class="fk"/><text x="226" y="290" text-anchor="end" class="m">36 の離陸点</text>
+  <text x="338" y="76">36 の機体は、右へ曲がる</text>
+  <!-- 18: 上から下へ -->
+  <path d="M250 66 L250 125 Q250 210 330 268" class="ln" marker-end="url(#b1)" style="stroke:var(--muted)"/>
+  <circle cx="250" cy="66" r="4" class="fk"/><text x="226" y="82" text-anchor="end" class="m">18 の離陸点</text>
+  <text x="338" y="264" class="m">18 の機体は、左へ曲がる</text>
+  <path d="M500 210 L610 210" class="ls" marker-end="url(#b2)"/>
+  <text x="500" y="196" class="ts" style="font-weight:600">スピンワード</text>
+  <text x="500" y="236" class="m">どちらも図の右へ</text>
+  <text x="500" y="256" class="m">流される</text>
+  <text x="30" y="52" class="m">上空から見た図(略図)</text>
+</svg>
+<figcaption>図 5. 36 から離陸して上昇する機体は、進行方向の右へ、18 から離陸した機体は左へ曲がる。どちらも、床から見ると同じ向き(スピンワード)への流れ。曲がりの大きさは、見やすいように誇張している。</figcaption>
+</figure>
+
+<h3>当て舵を行わず手放しにすると、どれだけ曲がるか</h3>
+<p>機体が空気の中を、軸の向きに速さ V で飛んでいるとします。上昇で受ける横向きの加速度 2ω × (上昇の速さ)は、進路を横へ曲げます。進路の曲がる角度は、上昇の速さによらず、<b>上昇した高度だけで決まります</b>。</p>
+<div class="eq">針路のずれ = atan(2 ω × 高度 / V)　(ずれが小さいときは、ほぼ 2 ω × 高度 / V ラジアン)</div>
+<p>上昇が速くても遅くても、同じ高度に着いたときの曲がりは、同じです(速く上るほど、短い時間でずれる)。遅い機体ほど、同じ高度で大きく曲がります。</p>
+<figure>
+<div id="c-d"></div>
+<figcaption>図 6. 上昇した高度と、針路のずれ(補正しない場合の目安)。V は軸方向の対気速度。降下すると、逆向き(アンチスピンワード側)にずれる。</figcaption>
+</figure>
+<div class="tw"><table id="t-d"></table></div>
+<p>たとえば、離陸の後に、軸方向の速さ 120 m/s(約 233 kt)で、高度 500 m まで上がると、補正しなければ、針路が約 25° スピンワード側へ曲がります。滑走路の延長線から、横へ外れていきます。対策は、<b>あらかじめスピンワードと反対側へ機首を向けて上がる</b>ことです。コリオリの力は、上昇している間だけ働くので、水平飛行にもどれば止みます。ただし、ずれた針路は、自分で戻す必要があります。</p>
+<div class="note">上の針路のずれは、空気の抵抗や揚力、機体の姿勢制御を含めない、単純なモデルの値です。実際の機体は、横滑りをすると、機首が風上へ向く性質があり、ずれの出方が少し変わります。目安として読んでください。</div>
+
+<h2>6. 軸方向の水平飛行から降下すると</h2>
+<p>5 章の逆です。軸に沿って水平に飛んでいる機体が、降下すると、<b>機体は軸から遠ざかる向きに動く</b>ことになります。軸から遠ざかると、周りの半径が大きくなるので、回転の速さ(角運動量)を保ったまま、機体は床より遅れます。床から見ると、機体が<span class="an">アンチスピンワード側へ流される</span>ように見えます。</p>
+<div class="eq">コリオリの加速度 = 2 ω × (降下の速さ)<br>針路のずれ = atan(2 ω × 降下した高さ / V)</div>
+<p>大きさは、上昇のときと同じです。向きだけが逆で、36 の機体は左へ、18 の機体は右へ曲がります。</p>
+<figure>
+<svg viewBox="0 0 640 330" role="img" aria-label="滑走路 36 へ降下して進入する機体は、補正しないと、針路が図の左(アンチスピンワード)へずれる。滑走路 18 へ進入する機体も、図の左へずれる。機体から見ると、36 では左へ、18 では右へずれる。">
+  <defs>
+    <marker id="c1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fk"/></marker>
+    <marker id="c2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fa"/></marker>
+  </defs>
+  <rect x="20" y="30" width="460" height="280" rx="8" class="ground"/>
+  <rect x="236" y="100" width="28" height="140" class="rw"/>
+  <line x1="250" y1="106" x2="250" y2="234" class="ld"/>
+  <text x="470" y="52" text-anchor="end" class="m">軸の向き(30 km)</text>
+  <text x="30" y="52" class="m">上空から見た図(略図)</text>
+  <!-- 36: 下(南)から滑走路へ。補正しないと左へ流れる -->
+  <path d="M250 300 L250 275 Q250 200 160 120" class="ln" marker-end="url(#c1)"/>
+  <circle cx="250" cy="300" r="4" class="fk"/><text x="262" y="304" class="m">36 の進入の始まり</text>
+  <text x="30" y="114" class="m">36 の機体は、左へずれる</text>
+  <!-- 18: 上(北)から滑走路へ。補正しないと図の左へ流れる -->
+  <path d="M250 40 L250 62 Q250 140 160 210" class="ln" marker-end="url(#c1)" style="stroke:var(--muted)"/>
+  <circle cx="250" cy="40" r="4" class="fk"/><text x="262" y="44" class="m">18 の進入の始まり</text>
+  <text x="30" y="224" class="m">18 の機体は、右へずれる</text>
+  <path d="M610 210 L500 210" class="la" marker-end="url(#c2)"/>
+  <text x="610" y="196" class="ta" text-anchor="end" style="font-weight:600">アンチスピンワード</text>
+  <text x="610" y="236" class="m" text-anchor="end">どちらも図の左へ</text>
+  <text x="610" y="256" class="m" text-anchor="end">流される</text>
+</svg>
+<figcaption>図 7. 降下して進入する機体は、補正しなければ、アンチスピンワード側(図の左)へずれて、滑走路の中心線から外れる。曲がりの大きさは、見やすいように誇張している。</figcaption>
+</figure>
+
+<h3>降下の速さと、横向きの力</h3>
+<p>針路を保つには、この横向きの加速度を、翼の揚力の横成分で打ち消します。つまり、<b>スピンワード側へ、一定のバンク角を取り続ける</b>(当て舵)ことになります。降下が速いほど、必要なバンク角は大きくなります。</p>
+<div class="tw"><table id="t-v"></table></div>
+<h3>例: 36 / 18 の最終進入</h3>
+<p>最終進入の 3° のパスを、速さ 80 m/s(約 156 kt)で降りると、降下の速さは約 4 m/s です。滑走路の 5 km 手前で、高度は約 260 m なので、補正しないと、針路は着陸までに<b>約 20° アンチスピンワード側へ</b>ずれます。進入の間じゅう、スピンワード側へ約 3° のバンクを取り続けると、滑走路の中心線に乗ったまま降りられます。</p>
+<div class="tip"><b class="tl">TIP</b>滑走路 36/18 への ILS 自動着陸では、このずれを、ローカライザの偏差を見ながら、自動的に直しています。</div>
+<p>降りるほど、体感の重力が大きくなる点にも注意します。高度 1000 m で 0.67 G、床で 1 G です。同じ速度でも、降下しながら引き起こすときの荷重が、少しずつ増えます。</p>
+<div class="note">上の値は、5 章と同じく、空気の抵抗や揚力、機体の姿勢制御を含めない、単純なモデルの目安です。</div>
+
+<h2>7. 地球との比較</h2>
+<div class="tw"><table>
+<tr><th></th><th>地球の地表</th><th>スペースコロニーの床</th></tr>
+<tr><td>重力の源</td><td style="text-align:left">質量(地面へ向かう)</td><td style="text-align:left">回転(見かけの遠心力)</td></tr>
+<tr><td>高度を上げる</td><td style="text-align:left">ほとんど変わらない</td><td style="text-align:left">高度に比例して減る(3000 m で 0 G)</td></tr>
+<tr><td>飛ぶ向き</td><td style="text-align:left">重力は変わらない</td><td style="text-align:left">回転と同じ向き=重くなる、逆向き=軽くなる</td></tr>
+<tr><td>地上滑走のブレーキ</td><td style="text-align:left">向きによらず、一定</td><td style="text-align:left">向きと速さで効きが変わる</td></tr>
+<tr><td>上昇・降下</td><td style="text-align:left">針路は変わらない(地球のコリオリは小さい)</td><td style="text-align:left">コリオリで、横へ曲がる(軸方向の飛行でも)</td></tr>
+<tr><td>地平線</td><td style="text-align:left">水平に見える</td><td style="text-align:left">床が先で、上へ反って見える</td></tr>
+</table></div>
+
+<h2>前提と限界</h2>
+<ul>
+<li>数字はすべて、式から出した理論値です。空気の抵抗・揚力・機体の姿勢制御・床の凹凸は、含めていません。</li>
+<li>ゲームの中の動きは、同じ式(遠心力とコリオリ)で計算していますが、機体の挙動は、このページの単純なモデルと、細部が違います。</li>
+<li>半径 3000 m・全長 30 km は、このゲームの設定です。実在する設計案(オニールのアイランド 3 号は半径約 3.2 km)に近い大きさですが、同じではありません。</li>
+</ul>
+
+<p class="foot">Daily Flight on Space Colony の解説。ソースと文書は <a href="https://github.com/kuma35/daily-flight-on-space-colony">GitHub のリポジトリ</a>。</p>
+</main>
+
+<script>
+(function(){
+  var R=3000, W=0.05718445, V=W*R, G=9.80665;
+  function el(n,a,t){var e=document.createElementNS('http://www.w3.org/2000/svg',n);for(var k in a)e.setAttribute(k,a[k]);if(t!=null)e.textContent=t;return e}
+  /* 折れ線グラフを描く */
+  function chart(id,o){
+    var host=document.getElementById(id),Wd=640,H=o.h||320,L=58,Rm=20,T=18,B=50;
+    var svg=el('svg',{viewBox:'0 0 '+Wd+' '+H,role:'img','aria-label':o.label});
+    function X(x){return L+(x-o.x0)/(o.x1-o.x0)*(Wd-L-Rm)}
+    function Y(y){return H-B-(y-o.y0)/(o.y1-o.y0)*(H-B-T)}
+    o.xt.forEach(function(x){svg.appendChild(el('line',{x1:X(x),y1:T,x2:X(x),y2:H-B,'class':'gr'}));svg.appendChild(el('text',{x:X(x),y:H-B+18,'text-anchor':'middle','class':'m'},String(x)))});
+    o.yt.forEach(function(y){svg.appendChild(el('line',{x1:L,y1:Y(y),x2:Wd-Rm,y2:Y(y),'class':'gr'}));svg.appendChild(el('text',{x:L-8,y:Y(y)+4,'text-anchor':'end','class':'m'},String(y)))});
+    svg.appendChild(el('line',{x1:L,y1:H-B,x2:Wd-Rm,y2:H-B,'class':'ax'}));
+    svg.appendChild(el('line',{x1:L,y1:T,x2:L,y2:H-B,'class':'ax'}));
+    svg.appendChild(el('text',{x:(L+Wd-Rm)/2,y:H-10,'text-anchor':'middle'},o.xl));
+    svg.appendChild(el('text',{x:14,y:(T+H-B)/2,'text-anchor':'middle',transform:'rotate(-90 14 '+(T+H-B)/2+')'},o.yl));
+    (o.hl||[]).forEach(function(h){svg.appendChild(el('line',{x1:L,y1:Y(h.y),x2:Wd-Rm,y2:Y(h.y),'class':'ld'}));if(h.t)svg.appendChild(el('text',{x:Wd-Rm-4,y:Y(h.y)-5,'text-anchor':'end','class':'m'},h.t))});
+    o.s.forEach(function(s){
+      var pts=[],n=160;for(var i=0;i<=n;i++){var x=o.x0+(o.x1-o.x0)*i/n,y=s.f(x);if(y>=o.y0-1e-9&&y<=o.y1+1e-9)pts.push(X(x).toFixed(1)+','+Y(y).toFixed(1))}
+      svg.appendChild(el('polyline',{points:pts.join(' '),'class':s.c,'stroke-linejoin':'round'}));
+      if(s.lx!=null)svg.appendChild(el('text',{x:X(s.lx),y:Y(s.f(s.lx))+(s.ly||-8),'class':s.tc,'text-anchor':s.ta||'start'},s.t));
+    });
+    host.appendChild(svg);
+  }
+  function table(id,head,rows){
+    var t='<tr>'+head.map(function(h){return '<th>'+h+'</th>'}).join('')+'</tr>';
+    rows.forEach(function(r){t+='<tr>'+r.map(function(c,i){return '<td'+(c&&c.k?' class="'+c.k+'"':'')+'>'+(c&&c.k?c.v:c)+'</td>'}).join('')+'</tr>'});
+    document.getElementById(id).innerHTML=t;
+  }
+  var f1=function(x){return x.toFixed(1)}, f2=function(x){return x.toFixed(2)};
+  function kt(ms){return Math.round(ms*1.9438)}
+
+  /* 2. 高度と重力 */
+  chart('c-alt',{label:'高度と体感の重力。高度 0 m で 1 G、1500 m で 0.5 G、3000 m で 0 G の右下がりの直線。',x0:0,x1:3000,y0:0,y1:1,xt:[0,500,1000,1500,2000,2500,3000],yt:[0,0.25,0.5,0.75,1],xl:'高度 h(m)',yl:'体感の重力(G)',
+    s:[{f:function(h){return 1-h/R},c:'ln',lx:1850,ly:-14,t:'g = 1 − h/3000',tc:'m'}]});
+  table('t-alt',['高度 h','回転軸からの距離 r','体感の重力'],
+    [0,100,500,1000,1500,2000,3000].map(function(h){return [h+' m',(R-h)+' m',f2(1-h/R)+' G'+(h==0?'(床)':h==3000?'(軸。無重力)':'')]}));
+
+  /* 3. 向きと体感の重力 */
+  var gs=function(v){return (V+v)*(V+v)/R/G}, ga=function(v){return (V-v)*(V-v)/R/G};
+  chart('c-g',{label:'床に対する速さと体感の重力。スピンワードは速さとともに増え、秒速 250 m で約 6 G。アンチスピンワードは秒速 171.6 m で 0 G になる。',x0:0,x1:250,y0:0,y1:7,xt:[0,50,100,150,200,250],yt:[0,1,2,3,4,5,6,7],xl:'床に対する速さ v(m/s)',yl:'体感の重力(G)',
+    hl:[{y:1,t:'1 G'}],
+    s:[{f:gs,c:'ls',lx:120,ly:-12,t:'スピンワード',tc:'ts',ta:'end'},{f:ga,c:'la',lx:60,ly:24,t:'アンチスピンワード',tc:'ta'}]});
+  var vs=[0,50,100,150,171.6,200,250];
+  table('t-g',['床に対する速さ v','(kt)','スピンワード','アンチスピンワード'],
+    vs.map(function(v){return [(v==171.6?'171.6':v)+' m/s',kt(v),{k:'sp',v:f2(gs(v))+' G'},{k:'an',v:f2(ga(v))+' G'+(v==171.6?'(外から見て止まる)':'')}]}));
+
+  /* 4. ブレーキ */
+  var mu=0.4, bs=function(v){return mu*(V+v)*(V+v)/R}, ba=function(v){return mu*(V-v)*(V-v)/R};
+  chart('c-b',{label:'滑走の速さとブレーキの減速(摩擦係数 0.4)。地球は約 3.9 m/s² で一定。アンチスピンワードは 0 m/s で約 3.9 m/s²、80 m/s で約 1.1 m/s² と、速いほど弱い。スピンワードは 80 m/s で約 8.4 m/s²。',h:340,x0:0,x1:80,y0:0,y1:10,xt:[0,10,20,30,40,50,60,70,80],yt:[0,2,4,6,8,10],xl:'床に対する滑走の速さ(m/s)',yl:'ブレーキの減速(m/s²)',
+    hl:[{y:mu*G,t:'地球の地表 3.9 m/s²'}],
+    s:[{f:bs,c:'ls',lx:50,ly:-14,t:'スピンワード(09)',tc:'ts',ta:'start'},{f:ba,c:'la',lx:45,ly:26,t:'アンチスピンワード(27)',tc:'ta'}]});
+  table('t-b',['滑走の速さ','地球の地表','スピンワード(09)','アンチスピンワード(27)'],
+    [0,20,40,60,80].map(function(v){return [v+' m/s('+kt(v)+' kt)',f1(mu*G)+' m/s²',{k:'sp',v:f1(bs(v))+' m/s²'},{k:'an',v:f1(ba(v))+' m/s²'}]}));
+
+
+  /* 6. 降下の速さと横向きの力 */
+  table('t-v',['降下の速さ','横向きの加速度','(G)','針路を保つバンク角'],
+    [4,25,50,100].map(function(v){var a=2*W*v;return [v+' m/s'+(v==4?'(進入 3°。80 m/s のとき)':''),{k:'an',v:f2(a)+' m/s²'},f2(a/G)+' G',{k:'an',v:f1(Math.atan(a/G)*180/Math.PI)+'°'}]}));
+
+  /* 5. 針路のずれ */
+  var dpsi=function(h,v){return Math.atan(2*W*h/v)*180/Math.PI};
+  chart('c-d',{label:'高度と針路のずれ。速さ 80 m/s の機体は高度 500 m で約 36 度、120 m/s で約 26 度、200 m/s で約 16 度。',x0:0,x1:1000,y0:0,y1:60,xt:[0,200,400,600,800,1000],yt:[0,10,20,30,40,50,60],xl:'上昇した高度(m)',yl:'針路のずれ(度)',
+    s:[{v:80,c:'ls'},{v:120,c:'ln'},{v:200,c:'la'},{v:300,c:'ld'}].map(function(q){return {f:function(h){return dpsi(h,q.v)},c:q.c,lx:q.v==80?600:q.v==120?1000:q.v==200?1000:1000,ly:q.v==80?-8:-8,t:'V = '+q.v+' m/s',tc:q.v==80?'ts':q.v==200?'ta':'m',ta:'end'}})});
+  table('t-d',['軸方向の速さ V','高度 100 m','高度 300 m','高度 500 m','高度 1000 m'],
+    [80,120,200,300].map(function(v){return [v+' m/s('+kt(v)+' kt)'].concat([100,300,500,1000].map(function(h){return {k:'sp',v:Math.round(dpsi(h,v))+'°'}}))}));
+})();
+</script>
+</body>
+</html>

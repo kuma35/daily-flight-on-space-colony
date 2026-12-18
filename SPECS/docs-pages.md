@@ -16,6 +16,7 @@
 | `docs/replay-keys.html` | リプレイの操作一覧 | `cbad8e89-9642-4712-b74f-c596152eba9b` |
 | `docs/camera-track.html` | リプレイのカメラ・トラック 図解(第 2 版) | `6fc8175f-3bae-4d73-bc79-572b971ccd8b` |
 | `docs/city-add.html`(2026-12-18 にコミット。`docs/index.html` のカードも同時。「0. 準備」は tools.sh) | 都市の追加(city.py)の手順(2026-12-16) | `86c1612b-ebba-449d-a33d-e6dbbb04a6ab`(artifact 版は「引用モード」つき。下の注) |
+| `docs/physics.html`(2026-12-18。引用モードなし・`claude:search` なし) | スペースコロニー内の物理(高度・向きによる重力、ホイールブレーキ、コリオリによる針路のずれ) | `8d657f0d-28a9-496c-a9da-0ae45fbbffa8`(引用モードつき) |
 
 ## 更新の運用(user 決定 2026-12-11。常設)
 
@@ -37,6 +38,7 @@
 | F1〜F4 のメニューの項目・ツールチップ・機体ごとの出る項目(`scripts/menu_ui.gd`・`scenes/menu_ui.tscn`) | menus(`ITEMS`・`KEYS`・`show` の機体の集合) |
 | ジョイスティックの割り当て | aircraft-keys(3 章)。リプレイは replay-keys(4 章) |
 | `tools/city.py` のコマンド・段階・引数の変更 | city-add(流れ図 `S`・各章のコマンド例。正本は `SPECS/city-pipeline.md`) |
+| 重力・コリオリ・ブレーキの物理(`scripts/colony_physics.gd`・`f16_flight.gd`・`f16_autoland.gd`)の変更 | physics(式・表・図 7 つ。数字は理論値で、ゲームの実測との比較は未実施) |
 
 ## 書き方の注意
 
