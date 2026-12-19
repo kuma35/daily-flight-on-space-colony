@@ -2973,6 +2973,8 @@ func _update_view() -> void:
 		var gear_shift := 0.0
 		if flight.gear_down and _own_gear_bottom < 1.0e8:
 			gear_shift = -(flight.WHEEL_Z - flight.wheel_depth) - _own_gear_bottom
+		elif flight.gear_fixed and flight.ROTOR_RADIUS > 0.0:     # ヘリ(スキッド): 外観は、潰れも凹みもしない。ばねの沈み(wheel_depth)の分だけ外観を上げて、スキッドを接地面に「置く」(外観の底 = 車輪の位置 = WHEEL_Z)
+			gear_shift = flight.wheel_depth
 		var vis_local := Transform3D(Basis.IDENTITY, Vector3(0.0, gear_shift, 0.0) + _own_visual_offset)
 		if _own_ground_level:                                  # 地上(接地中)は、主脚の接地点のまわりに、機首を下げて、外観を水平に見せる(橇の先端と車輪が、そろって地面に着く)。離陸すると、ゆっくり元の機首上げに戻る
 			_ground_level_blend = move_toward(_ground_level_blend, 1.0 if flight.wow else 0.0, 2.0 * get_process_delta_time())
