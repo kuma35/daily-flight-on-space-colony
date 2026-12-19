@@ -15,12 +15,15 @@ var physics
 var _shared_fcs
 var _ts
 var _ap = null
+var spec := {}                     # 機種の諸元(空 = F-16)
 
 
 ## real = true なら、user://terrain の実データ(浜松・倉敷・奥多摩。空港は浜松)を使う。合成の陸でなく、実際の地形・河(窓)の上を飛ぶ。
-func _init(p_physics, real := false) -> void:
+func _init(p_physics, real := false, p_spec := {}) -> void:
 	physics = p_physics
+	spec = p_spec
 	_shared_fcs = FCS.new()
+	_shared_fcs.apply_spec(spec)
 	if real:
 		_ts = SetScript.new()
 		_ts.load_base("user://terrain")
@@ -39,6 +42,12 @@ func _init(p_physics, real := false) -> void:
 	f.airport = _ap
 	_ts = SetScript.new()
 	_ts.add_field(f)
+
+
+## この機種の進入速度(m/s)。行列の速さ(F-16 の 80 m/s を基準に書いてある)を、この比で掛けて使う。
+func speed_scale() -> float:
+	var f = Flight.new(physics, spec)
+	return Autoland.approach_speed(f, spec.is_empty()) / Autoland.APPROACH_SPEED
 
 
 func approach(name: String) -> Dictionary:
@@ -65,10 +74,10 @@ func run(name: String, along: float, lateral: float, alt_off: float, speed := 82
 	var angle: float = float(ap["td_angle"]) + rad_to_deg(dy / 3000.0)
 	var axial: float = float(ap["td_axial"]) + dx
 	var alt: float = along * tan(deg_to_rad(3.0)) + alt_off
-	var fl = Flight.new(physics)
+	var fl = Flight.new(physics, spec)
 	fl.terrain = _ts
 	fl.gear_down = true
-	fl.flap_pos = 20.0
+	fl.flap_pos = fl.FLAP_MAX_DEG
 	fl.pos = physics.surface_position(angle, axial, alt)
 	var up: Vector3 = physics.up_at(fl.pos)
 	var dirv := Vector3(d.x, 0.0, 0.0) if d.x != 0.0 else (physics.spinward_at(fl.pos) as Vector3).normalized() * d.y
@@ -84,10 +93,11 @@ func run(name: String, along: float, lateral: float, alt_off: float, speed := 82
 	_shared_fcs.reset()
 	_shared_fcs.prepare(fl)
 	var fcs = FCS.new()
+	fcs.apply_spec(spec)
 	fcs.share_tables_from(_shared_fcs)
 	fcs.reset()
 	var al = Autoland.new()
-	al.reset(throttle)
+	al.reset(throttle, fl, fcs.direct, Autoland.approach_speed(fl, spec.is_empty()))
 	var course: float = ap["heading"]
 	var out := {"touched": false, "done": false, "crashed": false, "reason": "", "td_along": 1.0e9, "td_sink": 0.0, "lateral": 0.0, "max_lat": 0.0, "t": 0.0,
 		"al_phase": "", "along_end": 0.0, "min_speed": 1.0e9, "max_alpha": -90.0}
@@ -98,10 +108,11 @@ func run(name: String, along: float, lateral: float, alt_off: float, speed := 82
 		var data: Dictionary = fl.flight_data()
 		var heading := heading_of(fl)
 		var vs: float = fl.vel.dot(physics.up_at(fl.pos))
-		var done: bool = al.update(dev, course, heading, float(data["roll_deg"]), vs, fl.vel.length(), float(data["altitude"]), fl.wow, float(data["felt_g"]), DT, float(data["pitch_deg"]))
+		var done: bool = al.update(dev, course, heading, float(data["roll_deg"]), vs, fl.vel.length(), float(data["altitude"]), fl.wow, float(data["felt_g"]), DT, float(data["pitch_deg"]), fl.omega)
 		fl.throttle = al.throttle
 		fl.brake = al.brake
 		fl.airbrake = al.airbrake
+		al.align_attitude(fl, physics.up_at(fl.pos), Vector3(d.x, 0.0, 0.0) if d.x != 0.0 else (physics.spinward_at(fl.pos) as Vector3).normalized() * d.y, float(data["altitude"]), DT)
 		fcs.update(fl, al.stick_pitch, al.stick_roll, al.pedal, DT)
 		fl.step(DT)
 		t += DT

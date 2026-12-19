@@ -110,6 +110,7 @@ tools/snapshot.sh hud-f16 "F-16 風 HUD を追加"    # 第2引数の一行説�
 - Godot 4.7.1 を `~/bin/Godot_v4.7.1-stable_linux.x86_64` にインストール済み、`~/bin/godot4` からシンボリックリンクで起動可能(PATH登録済み)。
 - **`tools/` の Python は、プロジェクトの `.venv/`(numpy・scipy・Pillow。`requirements.txt`)で動かす**(2026-12-09 user 指示。システムの Python を汚さないため)。用意と有効化は `bash tools.sh`(2026-12-18。Windows は `tools.bat`。引数があればその中で実行、`source tools.sh` も可)、または `.venv/bin/python tools/xxx.py`。起動は、リポジトリ直下の `run.sh`(zip 版と共通。`game/` があれば zip 版として動く)。`.venv/` は git・zip に入れない。
 - `godot4 --headless --quit-after N --path .` でエディタ無しの起動・実行時エラー確認ができる。
+- **スクリプトを変えた直後は、検査の前に `godot4 --headless --quit-after 5 --path .` で、読み込めること(Parse Error が無いこと)を確かめる**(2026-12-19)。場面スクリプトが読み込めないと、検査(`f16_scene_check.gd` など)が同じエラーを無限に出してメモリが膨らみ、OOM で PC・Emacs が落ちた。重い検査は、メモリ上限・`nice` つきで 1 本ずつ(`~/.claude/CLAUDE.md` の「重い処理の実行」)。
 - 実機確認はユーザーが `! godot4 --path .` で行う運用。
 - ユーザーデータ(`user://`。設定・チェックの PNG・ログ)は `~/.local/share/godot/app_userdata/Daily Flight on Space Colony/`。
   プロジェクト名 `config/name` から決まる(2026-10-30 に元プロジェクトの `Daily Life on Space Colony` から変更。元の保存先とは別で、元のデータは移していない。引き継ぐべきものが無かったため)。

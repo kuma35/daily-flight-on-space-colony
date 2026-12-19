@@ -16,6 +16,7 @@ extends RefCounted
 ##     "hide": ["<ノード名>"],                常に隠すノード
 ##     "patches": [{"name": "fill_L", "y": 1.636, "polygon": [[x, z], ...], "material_from": "<ノード名>", "uv": [u, v], "color": [r, g, b, a]}],
 ##                                           脚を上げたときだけ見える平らな板(脚庫のくぼみを、翼の下面と同じ高さで埋める)。下記
+##     "brighten": [{"nodes": ["<ノード名>"], "mul": 1.0, "emission": 0.0, "metallic": 0.0}]   部品の材質を調整する(2026-12-19。材質は複製。mul = 色の倍率、emission = 自己発光(材質の色×この値)、metallic = 金属度。glTF は metallic の既定が 1 で、指定の無い材質は、環境光で照らされず、影で真っ黒になる)
 ##     "gear": ["<脚・脚庫の扉のノード名>"]   脚を出したときだけ見えるノード(車輪・脚柱・扉。空港 段階 2。アニメーションは無く、表示を切り替えるだけ)
 ##   }
 ## - patches: 脚を上げたとき(飛行中)だけ見える、水平な板。脚庫のくぼみを、周りの面と同じ高さで埋める(扉は `gear` で隠す)。
@@ -73,6 +74,18 @@ static func attach(model: Node3D, rig: Dictionary):
 			else:
 				node.visible = false
 				hidden_nodes.append(node)
+	var bright_list = rig.get("brighten", [])
+	if typeof(bright_list) == TYPE_ARRAY:
+		for b in bright_list:
+			if typeof(b) != TYPE_DICTIONARY or typeof(b.get("nodes", null)) != TYPE_ARRAY:
+				inst.warnings.append("brighten の指定が {nodes, mul} でない: %s" % str(b))
+				continue
+			for n in b["nodes"]:
+				var bnode := _find(model, str(n))
+				if bnode == null:
+					inst.warnings.append("明るくする部品が見つからない: %s" % n)
+				else:
+					_brighten(bnode, _num(b.get("mul", 1.0), 1.0), _num(b.get("emission", 0.0), 0.0), _num(b.get("metallic", -1.0), -1.0))
 	var gear_list = rig.get("gear", [])
 	if typeof(gear_list) == TYPE_ARRAY:
 		for n in gear_list:
@@ -102,6 +115,27 @@ static func attach(model: Node3D, rig: Dictionary):
 	for w in inst.warnings:
 		push_warning("rig.json: " + w)
 	return inst
+
+
+## ノード(とその子)の材質の色(アルベド)を mul 倍にし、emission > 0 なら自己発光を足し、metallic >= 0 なら金属度を置く。材質は複製して、元の資源は変えない。
+static func _brighten(node: Node, mul: float, emission: float, metallic: float) -> void:
+	if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+		var mi := node as MeshInstance3D
+		for si in mi.mesh.get_surface_count():
+			var m = mi.get_active_material(si)
+			if m is BaseMaterial3D:
+				var d := (m as BaseMaterial3D).duplicate() as BaseMaterial3D
+				d.albedo_color = Color(d.albedo_color.r * mul, d.albedo_color.g * mul, d.albedo_color.b * mul, d.albedo_color.a)
+				if metallic >= 0.0:
+					d.metallic = metallic
+				if emission > 0.0:
+					d.emission_enabled = true
+					d.emission = Color(d.albedo_color.r, d.albedo_color.g, d.albedo_color.b)
+					d.emission_texture = d.albedo_texture
+					d.emission_energy_multiplier = emission
+				mi.set_surface_override_material(si, d)
+	for c in node.get_children():
+		_brighten(c, mul, emission, metallic)
 
 
 ## 脚の表示を切り替える(rig.json の `gear` のノード)。

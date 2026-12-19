@@ -25,7 +25,97 @@
    折り返さなくてよい(その前後で折り返す)。新しく書く・直す部分
    から守る(既存の行を一括で折り返し直さない)。
 
-## 最新の引き継ぎ(2026-12-18 tools.sh / run.sh・都市追加の説明ページ push 済み)
+## 最新の引き継ぎ(2026-12-19 自動着陸の機種対応)
+
+**状態**: `flight-in-colony`、`890e596` から**未コミット**。user 要望:
+F-4EJ・零戦・SPAD XIII で ILS 自動着陸、UH-1J は滑走路の交差点へ
+(進入角 9°・垂直降下なし)。実装済み・headless 試験は合格(下)。
+**次**: critic のレビュー → user の確認 → コミット。実機の確認は
+`SPECS/pending-checks.md` 末尾の「2026-12-19 自動着陸の機種対応」。
+
+**変更**: `scripts/f16_autoland.gd`(機種の値・直結 FCS・尾輪式の
+3 点姿勢・速度のアンチワインドアップ)、`scripts/heli_autoland.gd`
+(新規)、`scripts/f16_scene.gd`(`_toggle_autoland`・
+`_start_heli_autoland`・`_step_heli_autoland`)、`scripts/airport.gd`
+(`crossing()`)、検査(`autoland_check`・`autoland_matrix_check`・
+`autoland_sim` は `AC=<機種>`、`heli_autoland_check` 新規)、
+`docs/aircraft-keys.html` と artifact、`SPECS/aircraft-types.md`・
+`airport.md`。詳細は `aircraft-types.md` の「自動着陸の機種対応」。
+
+**試験結果**: 行列試験 F-16・零戦・SPAD は 90/90、F-4EJ は 89/90
+(1 件の沈下 3.42 m/s。墜落の上限 4.5 より下。高速・ずれの極端な件)。
+ヘリ 11 ケース合格(仰角 7.4〜10.7°・着陸帯から約 4 m・沈下 0.3〜0.6
+m/s。背を向けた開始・パスより高い・低空の開始を含む)。critic の
+指摘(加速度の機首軸への回転・横ずれ中に降りない・高さ下限 10 m と
+30 m までの上昇・着陸帯の固定・滑走中はコレクティブを下げない)は
+反映済み。場面側(U の開始・解除)は headless では未試験(実機で)。
+**仮の値**(ヘリの進入角・減速など)は user の実機確認で直す。
+個別の再現: `AC=<機種> godot4 --headless --script <one.gd>` 型の
+単発は、`autoland_sim.gd` の `run()` を使う。
+
+---
+**(これより後ろは過去の引き継ぎ。特に必要なときだけ読む)**
+
+## (当時の最新)2026-12-18 夜 F-4EJ の脚庫・機体ごとの模擬度・Release preview-20261218-01
+
+**状態**: `flight-in-colony`。**`890e596` まで push 済み**(origin と
+一致)。Release は **`preview-20261218-01`**(Pre-release。zip の元は
+`2d6b965`、タグは `890e596`。古い `preview-20261214-01` は Release・
+タグとも消した)。**この追記は未コミット**(user 指示。コミットしない)。
+未コミット: `SPECS/handoff.md` のほか、伊丹・大阪の都市追加の作業中分
+(`CREDITS.md`・`tools/gsi/provenance.sqlite`・未追跡の
+`tools/plateau/cities/itami.json`・`osaka.json`・
+`tools/plateau/plans/itami_cut_plan.json`)。Release の作成のとき、
+`CREDITS.md`・`provenance.sqlite` を `git stash` で退避して戻した
+(`pack_play_bundles.py` は、追跡ファイルの未コミットで止まるため)。
+古い `~/work/daily-flight-on-space-colony-releases/play-<日付>/` は
+残してある(消してよいか、user に聞く)。
+
+**この日の変更**(push 済み。`2d6b965`):
+1. **機体ごとの模擬度**(`docs/aircraft-keys.html` + `docs/img/` の写真 5 枚
+   + artifact `1c1bbe8d-4558-4f69-ab1e-2d3ed05bafa6`)。写真は
+   `tools/checks/aircraft_photo_render_check.gd`(新規。
+   `DISPLAY=:0 godot4 --path . --script res://tools/checks/aircraft_photo_render_check.gd -- <機種> [前 0.9] [左 0.9] [上 0.25] [保存先]`)。
+   引用モードは、artifact だけ(公開の docs には入れない。user 決定)。
+2. **rig.json の新機能**(`scripts/aircraft_rig.gd`。詳細は
+   `SPECS/aircraft-visual.md` の rig.json):
+   - `source: "gear_up"`(脚上げで 1。扉を閉じた姿に置く。即時)。
+     `max_deg` の既定が 90 なので、超えるときは `max_deg` も書く。
+   - **`patches`**: 脚上げだけ見える板。水平な `polygon`、または
+     点列 2 本を結ぶ `strip`。材質は借りて複製(両面・つや消し)、面ごと
+     に頂点を分けた平らな陰、巻き順は外向き(裏向きだと、両面描画で
+     法線が反転して、ぼけた陰が出る。ゲームで確認済み)。
+3. **F-4EJ の脚庫**(外観モデルと `rig.json` は `user://models/f4ej/`。
+   リポジトリ外。元は `rig.json.bak-20261218`): 主脚のハッチ
+   (`stvork_gl`・`stvork_gl01`)は、蝶番で閉じる案をやめ(形から蝶番を
+   決められない。user 決定)、`gear` で隠して、くぼみを `patches` の
+   `fill_L`・`fill_R` で面一に埋めた。ノーズギア: 右へ開いた板
+   `Object01` を +90° で閉じ(`gear_up`)、前の扉 `stvorka_nos` は捨てて
+   (`gear` に入れて隠す)、`nose_ramp`(`strip`。両側に壁つき)で、
+   `Object01` の前端と前の胴体の下面をつないだ。user がゲームで確認済み。
+4. critic のレビュー済み(妥当な 4 件を直した)。見送り: 材質が
+   ShaderMaterial のとき、`_fit` の外形に patch が入ること、
+   場面側の切り替え(`_own_gear_up`)の検査が無いこと。
+
+**次の作業**:
+1. 古い `play-<日付>/` フォルダを消してよいか、user に聞く。
+2. 新しい Release(`preview-20261218-01`)の確認(別 PC・Windows。
+   今回は開発機以外では未確認と、本文に書いた)。
+3. 前の節の「次の作業」(Windows の `tools.bat`・物理ページの数字・
+   city-add の続き・伊丹・大阪の続き)は、そのまま有効。
+4. 他の機体(零戦・UH-1J など)で、脚庫の扉が垂れ下がる等があれば、
+   同じ手順(Blender で形を調べ、`gear` と `patches`)で直せる。
+
+**教訓**: Blender の `matrix_world` は、`matrix_basis` を戻した直後は
+`view_layer.update()` するまで古い値のまま(続けて回すと二重に回る)。
+Godot の両面描画の材質は、裏向きの面の法線を反転する。巻き順は、
+外向きの法線(時計回りが表)に合わせる。
+
+---
+
+**(これより後ろは過去の引き継ぎ。特に必要なときだけ読む)**
+
+## 以前の節(2026-12-18 tools.sh / run.sh・都市追加の説明ページ push 済み。当時の最新)
 
 **状態**: `flight-in-colony`。**`81c1c6f` まで push 済み**(origin
 と一致。この追記のコミットだけ、未 push)。未コミットは、伊丹・大阪の都市追加の作業中分だけ

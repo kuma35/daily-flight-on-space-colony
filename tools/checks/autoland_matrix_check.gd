@@ -2,6 +2,7 @@ extends SceneTree
 ## JP: 自動着陸の行列試験(位置・高さ・速さ・向きのずれを振る。「確実に成功する」の定義)。headless で動く。
 ##
 ##   godot4 --headless --path . --script res://tools/checks/autoland_matrix_check.gd [-- 36 verbose]
+##   AC=a6m godot4 ... (機種の指定。f4ej・a6m・spad13。速さは、F-16 の 80 m/s を基準に、その機種の進入速度の比で掛ける)
 ##
 ## 引数: 進入の名前(36 / 18 / 36r / 18r。無ければ全部)・verbose(失敗した件の経過を出す)。
 
@@ -15,7 +16,12 @@ var _total := 0
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
-	var sim = Sim.new(root.get_node("ColonyPhysics"), "real" in args)
+	var spec := {}
+	if OS.get_environment("AC") != "":
+		spec = load("res://scripts/aircraft_spec.gd").load_spec(OS.get_environment("AC"))
+		print("機種 %s の諸元で実行" % OS.get_environment("AC"))
+	var sim = Sim.new(root.get_node("ColonyPhysics"), "real" in args, spec)
+	var vs: float = sim.speed_scale()
 	var only := ""
 	var verbose := false
 	for a in args:
@@ -26,10 +32,10 @@ func _initialize() -> void:
 		else:
 			only = a
 	var plan := {
-		"36": _matrix_axial(),
-		"18": _matrix_axial(),
-		"36r": _matrix_random(2, 30, 2000.0, 70.0, 110.0),
-		"18r": _matrix_random(3, 30, 2000.0, 70.0, 110.0),
+		"36": _matrix_axial(vs),
+		"18": _matrix_axial(vs),
+		"36r": _matrix_random(2, 30, 2000.0, 70.0 * vs, 110.0 * vs),
+		"18r": _matrix_random(3, 30, 2000.0, 70.0 * vs, 110.0 * vs),
 	}
 	for key in ["36", "18", "36r", "18r"]:
 		var name: String = key.trim_suffix("r")
@@ -50,14 +56,14 @@ func _initialize() -> void:
 
 
 ## 軸方向(36 / 18)。[along, 横, 高さのずれ, 速さ, スロットル, 向きのずれ]
-func _matrix_axial() -> Array:
+func _matrix_axial(vs: float) -> Array:
 	var out: Array = []
 	for along in [3000.0, 6000.0]:
 		for lat in [-150.0, 0.0, 150.0]:
 			for alt in [-30.0, 30.0]:
-				out.append([along, lat, alt, 80.0, 0.25, 0.0])
+				out.append([along, lat, alt, 80.0 * vs, 0.25, 0.0])
 	for v in [70.0, 100.0, 130.0]:
-		out.append([5000.0, 0.0, 0.0, v, 0.1, 0.0])
+		out.append([5000.0, 0.0, 0.0, v * vs, 0.1, 0.0])
 	return out
 
 

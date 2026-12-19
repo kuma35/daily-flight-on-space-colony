@@ -284,6 +284,12 @@ func ils_approaches() -> Array:
 	return out
 
 
+## 2 本の滑走路の交差点(十字の中央。ヘリの自動着陸の着陸帯。2026-12-19)。コロニーの座標 {"angle"(度)、"axial"(m)}。
+func crossing() -> Dictionary:
+	var c := to_world(CROSS_S, 0.0)
+	return {"angle": c.x, "axial": c.y}
+
+
 ## 進入 ap(`ils_approaches` の要素)に対する、位置(角度・軸方向・床からの高さ alt)の偏差:
 ## {"along"(接地点までの、進入に沿う距離 m。手前が正)、"lateral"(コースから右へ m)、"loc_deg"(横のずれ角。右が正)、"elev_deg"(仰角)、"gs_deg"(グライドパスからの縦のずれ。上が正)}。
 ## 床に沿った座標で計算する(軸方向 = x、円周方向 = 半径 3000 m の弧)。

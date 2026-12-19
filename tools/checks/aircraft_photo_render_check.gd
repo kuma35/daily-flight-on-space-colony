@@ -46,6 +46,8 @@ func _initialize() -> void:
 func _physics_process(_delta: float) -> bool:
 	_frames += 1
 	if _frames == 5:
+		if OS.get_environment("GEAR") != "":
+			_scene.flight.gear_down = true                     # 環境変数 GEAR=1: 脚を出した姿を撮る
 		_scene.toggle_third_person()                       # 追尾視点にして、外観モデルを出す
 		for c in _scene.get_children():
 			if c is CanvasLayer:

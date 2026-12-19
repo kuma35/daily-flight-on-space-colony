@@ -1022,6 +1022,47 @@ func _test_autoland() -> void:
 			_expect("最終進入 %s: 5 秒後も、墜落せず、コースに乗っている(横 5 m 以内・パスから縦 0.3° 以内・距離が縮んでいる)" % pair[1], [not _scene.flight.crashed, absf(float(dv5["lateral"])) < 5.0, absf(float(dv5["gs_deg"])) < 0.3, float(dv5["along"]) < float(dv["along"]) - 200.0], [true, true, true, true])
 			_key(KEY_U, true)
 			_key(KEY_U, false)
+	# 機種ごとの最終進入(2026-12-19): 速さ = その機種の自動着陸の進入速度。U で始まり、5 秒後も墜落せずコースに乗っている
+	var router = root.get_node("SceneRouter")
+	for ac in ["f4ej", "a6m", "spad13"]:
+		router.aircraft_type = ac
+		_scene.fcs = null                                          # 機種ごとの FCS を作り直す(本来は、機種の切り替えで場面が読み込み直される)
+		ui.start_mode = 5
+		_scene.reset_to_start()
+		_run(0.1)
+		var v_app: float = _scene.Autoland.approach_speed(_scene.flight, false)
+		_expect("最終進入 36(%s): 速さ = 進入速度 %.0f m/s・脚を出す・ILS の指示器が出る" % [ac, v_app], [absf(_scene.flight.vel.length() - v_app) < 3.0, _scene.flight.gear_down, _scene.hud.ils_on], [true, true, true])
+		_key(KEY_U, true)
+		_key(KEY_U, false)
+		_run(0.1)
+		_expect("最終進入 36(%s): U で自動着陸が始まる" % ac, _scene._autoland != null, true)
+		_run(5.0)
+		_expect("最終進入 36(%s): 5 秒後も、墜落していない" % ac, _scene.flight.crashed, false)
+		_key(KEY_U, true)
+		_key(KEY_U, false)
+	# UH-1J の最終進入(2026-12-19): 交差点の手前 1.5 km・25 m/s・パスの下。U でヘリの自動着陸が始まり、近づいて、墜落しない
+	router.aircraft_type = "uh1j"
+	_scene.fcs = null
+	for m in [5, 6, 7]:
+		ui.start_mode = m
+		_scene.reset_to_start()
+		_run(0.1)
+		var cr: Dictionary = _scene.shell.terrain.airports()[0].crossing()
+		var pc: Vector3 = physics.surface_position(float(cr["angle"]), float(cr["axial"]), 1.0)
+		var dist0: float = (Vector2(_scene.flight.pos.x - pc.x, 0.0) + Vector2(0.0, deg_to_rad(wrapf(physics.angle_deg_at(_scene.flight.pos) - float(cr["angle"]), -180.0, 180.0)) * physics.RADIUS)).length()
+		var spd0: float = _scene.flight.vel.length()
+		_expect("UH-1J 最終進入(開始 %d): 交差点の手前 1.5 km 前後(1.3〜1.7 km)・速さ 25 m/s 前後・高さ 100 m 以上・墜落していない(距離 %.0f m・速さ %.1f)" % [m, dist0, spd0], [dist0 > 1300.0, dist0 < 1700.0, absf(spd0 - 25.0) < 3.0, physics.altitude_at(_scene.flight.pos) > 100.0, not _scene.flight.crashed], [true, true, true, true, true])
+		_key(KEY_U, true)
+		_key(KEY_U, false)
+		_run(0.1)
+		_expect("UH-1J 最終進入(開始 %d): U でヘリの自動着陸が始まる" % m, _scene._autoland != null, true)
+		_run(10.0)
+		var dist1: float = (Vector2(_scene.flight.pos.x - pc.x, 0.0) + Vector2(0.0, deg_to_rad(wrapf(physics.angle_deg_at(_scene.flight.pos) - float(cr["angle"]), -180.0, 180.0)) * physics.RADIUS)).length()
+		_expect("UH-1J 最終進入(開始 %d): 10 秒後も墜落せず、交差点に近づいている(%.0f m → %.0f m)" % [m, dist0, dist1], [not _scene.flight.crashed, dist1 < dist0 - 100.0], [true, true])
+		_key(KEY_U, true)
+		_key(KEY_U, false)
+	router.aircraft_type = "f16"
+	_scene.fcs = null
 	ui.start_mode = 0
 	_scene.reset_to_start()
 	_scene.flight.gear_down = true                                 # 以降の検査は、脚を出して進入する

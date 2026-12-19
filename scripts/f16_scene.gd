@@ -22,6 +22,7 @@ const ReplayWorld = preload("res://scripts/replay_world.gd")
 const ReplayDebrief = preload("res://scripts/replay_debrief.gd")
 const AirportScript = preload("res://scripts/airport.gd")
 const Autoland = preload("res://scripts/f16_autoland.gd")
+const HeliAutoland = preload("res://scripts/heli_autoland.gd")
 const TouchControlsScript = preload("res://scripts/android/touch_controls.gd")
 const ApproachRings = preload("res://scripts/approach_rings.gd")
 
@@ -130,9 +131,15 @@ const AUTOLAND_MAX_GS_DEV := 1.0
 const AUTOLAND_MAX_LOC_DEV := 2.5
 ## 軸方向(36 / 18)の、始められる速さ(m/s。約 214 kt まで)と、コースとの向きの差(度)。`autoland_matrix_check.gd` の範囲と同じ。
 ## 円周方向(27)の自動着陸は中止(2026-11-26。手動で着陸できたため。`SPECS/airport.md`)。
+## (F-16 の値。ほかの機種は、進入速度の比で掛ける: `Autoland.approach_speed`)
 const AUTOLAND_MAX_SPEED := 110.0
 const AUTOLAND_MAX_HEADING_DEV := 15.0
 const MS_TO_KT := 1.943844
+## ヘリの自動着陸(`heli_autoland.gd`。2026-12-19): 着陸帯(2 本の滑走路の交差点)から、始められる距離(m)の範囲と、高さの上限(進入角のパスの高さ + これ)。
+const HELI_AUTOLAND_MAX_DIST := 5000.0
+const HELI_AUTOLAND_MIN_DIST := 300.0
+const HELI_AUTOLAND_MAX_ELEV_DEG := 10.0
+const HELI_AUTOLAND_MIN_AGL := 10.0
 ## 見回しの最大の角度(度)と、視線が動く速さ(度/秒)。HAT は -1 / 0 / +1 の 3 値なので、速さで滑らかにつなぐ。
 const LOOK_YAW_MAX := 90.0
 const LOOK_PITCH_MAX := 90.0
@@ -348,6 +355,7 @@ var _td_crash_shown := false
 ## ILS 自動着陸のデモ(`f16_autoland.gd`。U キー)。動いていなければ null。動いている間の進入・開始時のレバーの位置・画面に出す短い文(と、残り秒)。
 var _autoland = null
 var _al_approach := {}
+var _heli_pad := {}                       # ヘリの自動着陸の着陸帯(開始のときの空港の交差点。{"angle", "axial"})。動いていなければ空
 var _al_lever0 := 0.0
 var _al_msg := ""
 var _al_msg_time := 0.0
@@ -759,15 +767,24 @@ const FINAL_START_ALONG_CIRC := 3000.0
 const FINAL_START_SPEED_AXIAL := 80.0
 const FINAL_START_SPEED_CIRC := 55.0
 const FINAL_START_THROTTLE := 0.25
+## ヘリの最終進入からの出発(2026-12-19 user 指示。U で自動着陸を、すぐ体験できる): 交差点の手前の距離(m)・そこの仰角(度。ヘリの進入角 9° より低い = パスの下から、パスへ乗る)・速さ(m/s)
+const HELI_FINAL_DIST := 1500.0
+const HELI_FINAL_ELEV_DEG := 7.0
+const HELI_FINAL_SPEED := 25.0
 ## Android では、接地中の THR 0% で自動のホイールブレーキ(`_auto_wheel_brake`)
 static var AUTO_WHEEL_BRAKE := OS.has_feature("android")
+
+
+## 最終進入からの出発の速さ(m/s): その機種の自動着陸の進入速度(`Autoland.approach_speed`。F-16 は 80)。円周方向(27)は、その 55/80(手動の練習用)。
+func _final_start_speed(circ: bool) -> float:
+	var v_app: float = Autoland.approach_speed(flight, aircraft_type == AircraftSpec.DEFAULT_NAME)
+	return v_app * (FINAL_START_SPEED_CIRC / FINAL_START_SPEED_AXIAL if circ else 1.0)
 
 
 ## 最終進入からの出発(メニューの「出発」が 36F / 18F / 27F で、その進入がある(空港を置いた陸が読まれている)とき)。
 ## 進入パス(3°)の上・コースの上・接地点の手前から、脚・フラップを出し、進入速度で、進む向きへ。無ければ、空の辞書。空港が複数あるときは、屋外から乗った位置に最も近い空港。
 func _final_start() -> Dictionary:
-	if flight != null and flight.ROTOR_RADIUS > 0.0:           # ヘリには、固定翼の最終進入(速い・フラップ・脚)の出発は合わない
-		return {}
+	var heli: bool = flight != null and flight.ROTOR_RADIUS > 0.0   # ヘリは、固定翼の最終進入(速い・フラップ・脚)でなく、2 本の滑走路の交差点への、ヘリの進入(`HeliAutoland`)の手前から始める
 	var mode: int = UiState.start_mode
 	var terrain = shell.terrain if shell != null else null
 	if mode <= 0 or terrain == null:
@@ -777,6 +794,8 @@ func _final_start() -> Dictionary:
 		return {}
 	name = name.trim_suffix("F")
 	var from_outdoor: Dictionary = SceneRouter.f16_start
+	if heli:
+		return _heli_final_start(name, terrain, from_outdoor)
 	var best := {}
 	var best_d := INF
 	for ap in terrain.ils_approaches():
@@ -793,8 +812,37 @@ func _final_start() -> Dictionary:
 			best_d = d
 			var dir: Vector2 = ap["dir"]
 			var fwd: Vector3 = Vector3(dir.x, 0.0, 0.0) if dir.x != 0.0 else (ColonyPhysics.spinward_at(p) as Vector3).normalized() * dir.y
-			best = {"angle": ColonyPhysics.angle_deg_at(p), "axial": p.x, "altitude": ColonyPhysics.altitude_at(p), "speed": FINAL_START_SPEED_CIRC if circ else FINAL_START_SPEED_AXIAL,
+			best = {"angle": ColonyPhysics.angle_deg_at(p), "axial": p.x, "altitude": ColonyPhysics.altitude_at(p), "speed": _final_start_speed(circ),
 				"heading": signf(dir.x) if dir.x != 0.0 else 1.0, "fwd": fwd, "final": true}
+
+	return best
+
+
+## ヘリの最終進入からの出発: 進入 name(36 など)の向きで、2 本の滑走路の交差点の手前 HELI_FINAL_DIST(m)・仰角 HELI_FINAL_ELEV_DEG の高さから、交差点へ向かう(U でヘリの自動着陸 = `HeliAutoland`)。
+## 空港が複数あるときは、屋外から乗った位置(あれば)に最も近い空港。
+func _heli_final_start(name: String, terrain, from_outdoor: Dictionary) -> Dictionary:
+	var best := {}
+	var best_d := INF
+	for a in terrain.airports():
+		for ap in a.ils_approaches():
+			if ap["name"] != name:
+				continue
+			var cr: Dictionary = a.crossing()
+			var dir: Vector2 = ap["dir"]
+			var pc: Vector3 = ColonyPhysics.surface_position(float(cr["angle"]), float(cr["axial"]), 1.0)
+			var fwd: Vector3 = Vector3(dir.x, 0.0, 0.0) if dir.x != 0.0 else (ColonyPhysics.spinward_at(pc) as Vector3).normalized() * dir.y
+			var p: Vector3 = pc - fwd * HELI_FINAL_DIST                        # 交差点から、進入の向きの手前(円周方向(27)は接線の 1.5 km なので、床に沿った距離は約 1.4 km)
+			var angle: float = ColonyPhysics.angle_deg_at(p)
+			var axial: float = p.x
+			var d := 0.0
+			if not from_outdoor.is_empty():
+				var da: float = deg_to_rad(wrapf(angle - float(from_outdoor["angle_deg"]), -180.0, 180.0)) * ColonyPhysics.RADIUS
+				d = Vector2(da, axial - float(from_outdoor["axial_m"])).length()
+			if not best.is_empty() and d >= best_d:
+				continue
+			best_d = d
+			best = {"angle": angle, "axial": axial, "altitude": HELI_FINAL_DIST * tan(deg_to_rad(HELI_FINAL_ELEV_DEG)), "speed": HELI_FINAL_SPEED,
+				"heading": signf(dir.x) if dir.x != 0.0 else 1.0, "fwd": fwd, "final": true, "heli_final": true, "air_trim": true}
 	return best
 
 
@@ -885,12 +933,17 @@ func reset_to_start() -> void:
 	flight.throttle = throttle
 	if start.get("air_trim", false) and not on_ground:            # 空中の出発(F-16 以外): 水平飛行の釣り合い(ヘリはホバー)で始める
 		_apply_air_trim(fwd, right, up, "%s|%.3f|%.3f|%.3f|%d" % [aircraft_type, float(start["angle"]) + 0.0, float(start["axial"]) + 0.0, float(start["altitude"]) + 0.0, int(signf(start["heading"]))])
-	if start.get("final", false):                                 # 最終進入からの出発: 脚・フラップ最大・3° の降下・進入速度。スロットルは、進入速度を保つ値(自動着陸の試験と同じ)
+	if start.get("heli_final", false):                            # ヘリの最終進入からの出発: ホバーの推力(`_apply_air_trim`)のまま、前進の速さと、少し機首下げ
+		flight.vel = fwd * float(start["speed"])
+		flight.basis = Basis(right, deg_to_rad(-4.0)) * Basis(right, up, -fwd)
+	elif start.get("final", false):                               # 最終進入からの出発: 脚・フラップ最大・3° の降下・進入速度。スロットルは、進入速度を保つ値(自動着陸の試験と同じ)
 		var glide := deg_to_rad(-AirportScript.ILS_GLIDE_DEG)
 		flight.gear_down = true
 		flight.flap_pos = flight.FLAP_MAX_DEG
 		flight.vel = (fwd * cos(glide) + up * sin(glide)) * float(start["speed"])
-		flight.basis = Basis(right, deg_to_rad(5.0)) * Basis(right, up, -fwd)
+		# 機首の角度: F-16 は 5°(従来)。ほかは、その機種の AOA 指示器の進入の帯の中央の迎角(速度ベクトルは 3° 下向き)
+		var pitch0: float = 5.0 if aircraft_type == AircraftSpec.DEFAULT_NAME else 0.5 * (hud.aoa_band_low + hud.aoa_band_high) - AirportScript.ILS_GLIDE_DEG
+		flight.basis = Basis(right, deg_to_rad(pitch0)) * Basis(right, up, -fwd)
 		flight.pitch_trim_dh = 0.0
 		throttle = FINAL_START_THROTTLE
 		flight.throttle = throttle
@@ -980,7 +1033,7 @@ func _physics_process(delta: float) -> void:
 			throttle = 0.0
 			flight.brake = 1.0
 	flight.throttle = throttle
-	fcs.heli_assist = UiState.heli_assist
+	fcs.heli_assist = UiState.heli_assist or _autoland != null        # ヘリの自動着陸は、補助ありの操縦の意味で出す(`heli_autoland.gd`)
 	fcs.update(flight, stick_pitch, stick_roll, pedal, delta)
 	var p_before: Vector3 = flight.pos
 	flight.step(delta)
@@ -2425,8 +2478,8 @@ func _toggle_autoland() -> void:
 		return
 	if flight.crashed:
 		return
-	if aircraft_type != AircraftSpec.DEFAULT_NAME:
-		_say_autoland("AUTOLAND: この機種は手動で(自動着陸は F-16 だけ。ILS の針は使える)", true)
+	if flight.ROTOR_RADIUS > 0.0:                                  # ヘリ: ILS でなく、着陸帯(滑走路の交差点)へ降りる
+		_start_heli_autoland()
 		return
 	if not hud.ils_on or _ils_sel < 0 or _ils_sel >= _ils_all.size():
 		_say_autoland("AUTOLAND: ILS の進入が範囲に入っていない(脚を出して、進入路へ)", true)
@@ -2440,8 +2493,10 @@ func _toggle_autoland() -> void:
 		_say_autoland("AUTOLAND: 進入路に乗ってから(接地点の手前 %d m 以上・針がほぼ中央)" % int(AUTOLAND_MIN_ALONG), true)
 		return
 	var speed_now: float = flight.vel.length()
-	if speed_now > AUTOLAND_MAX_SPEED:
-		_say_autoland("AUTOLAND: 速度を落としてから(%d kt 以下。いま %d kt)" % [int(AUTOLAND_MAX_SPEED * MS_TO_KT), int(speed_now * MS_TO_KT)], true)
+	var v_base: float = Autoland.approach_speed(flight, aircraft_type == AircraftSpec.DEFAULT_NAME)       # 進入速度(m/s。1 G)。F-16 は 80
+	var speed_max: float = AUTOLAND_MAX_SPEED * v_base / Autoland.APPROACH_SPEED
+	if speed_now > speed_max:
+		_say_autoland("AUTOLAND: 速度を落としてから(%d kt 以下。いま %d kt)" % [int(speed_max * MS_TO_KT), int(speed_now * MS_TO_KT)], true)
 		return
 	if absf(wrapf(heading_deg() - float(_al_approach["heading"]), -180.0, 180.0)) > AUTOLAND_MAX_HEADING_DEV:
 		_say_autoland("AUTOLAND: 機首をコースに向けてから(%d° 以内)" % int(AUTOLAND_MAX_HEADING_DEV), true)
@@ -2450,7 +2505,7 @@ func _toggle_autoland() -> void:
 	flight.gear_down = true
 	_al_log_begin(dev0)
 	_autoland = Autoland.new()
-	_autoland.reset(throttle)
+	_autoland.reset(throttle, flight, fcs.direct, v_base)
 	_al_lever0 = _lever()
 	_say_autoland("AUTOLAND 開始(ILS %s)。操縦入力で解除" % _al_approach["name"])
 
@@ -2709,10 +2764,16 @@ func _step_autoland(delta: float) -> void:
 	if flight.crashed or _user_override() or not flight.gear_down:
 		_cancel_autoland("AUTOLAND 解除(操縦入力)" if not flight.crashed else "AUTOLAND 終了(墜落)")
 		return
+	if flight.ROTOR_RADIUS > 0.0:
+		_step_heli_autoland(delta)
+		return
 	var d: Dictionary = flight.flight_data()
 	var dev: Dictionary = AirportScript.ils_deviation(_al_approach, ColonyPhysics.angle_deg_at(flight.pos), flight.pos.x, float(d["altitude_abs"]))
 	var vs: float = flight.vel.dot(ColonyPhysics.up_at(flight.pos))
-	var done: bool = _autoland.update(dev, float(_al_approach["heading"]), heading_deg(), float(d["roll_deg"]), vs, flight.vel.length(), float(d["altitude"]), flight.wow, float(d["felt_g"]), delta, float(d["pitch_deg"]))
+	var done: bool = _autoland.update(dev, float(_al_approach["heading"]), heading_deg(), float(d["roll_deg"]), vs, flight.vel.length(), float(d["altitude"]), flight.wow, float(d["felt_g"]), delta, float(d["pitch_deg"]), flight.omega)
+	var course_d: Vector2 = _al_approach["dir"]                  # 接地の直前の姿勢合わせ(バンク 0°・機首を滑走路へ。主脚の左右を同時に接地させる)
+	var course_v := Vector3(course_d.x, 0.0, 0.0) if course_d.x != 0.0 else (ColonyPhysics.spinward_at(flight.pos) as Vector3).normalized() * course_d.y
+	_autoland.align_attitude(flight, ColonyPhysics.up_at(flight.pos), course_v, float(d["altitude"]), delta)
 	stick_pitch = _autoland.stick_pitch
 	stick_roll = _autoland.stick_roll
 	pedal = _autoland.pedal
@@ -2726,6 +2787,90 @@ func _step_autoland(delta: float) -> void:
 		_al_parked = true
 		_release_lever()
 		_say_autoland("AUTOLAND 完了(停止)")
+
+
+## ヘリの着陸帯(最も近い空港の、2 本の滑走路の交差点)までの位置: {"rel": Vector2(軸方向, スピンワード。着陸帯から見た自機の位置 m)、"pad": {"angle", "axial"}}。空港が無ければ空。
+func _heli_pad_rel() -> Dictionary:
+	var angle: float = ColonyPhysics.angle_deg_at(flight.pos)
+	if _autoland != null and not _heli_pad.is_empty():            # 自動着陸の最中は、開始のときの着陸帯に固定(空港が複数あっても、途中で入れ替えない)
+		return {"rel": Vector2(flight.pos.x - float(_heli_pad["axial"]), deg_to_rad(wrapf(angle - float(_heli_pad["angle"]), -180.0, 180.0)) * AirportScript.RADIUS), "pad": _heli_pad}
+	if shell == null or shell.terrain == null:
+		return {}
+	var best := {}
+	var best_d := 1.0e12
+	for ap in shell.terrain.airports():
+		var pad: Dictionary = ap.crossing()
+		var rel := Vector2(flight.pos.x - float(pad["axial"]), deg_to_rad(wrapf(angle - float(pad["angle"]), -180.0, 180.0)) * AirportScript.RADIUS)
+		if rel.length() < best_d:
+			best_d = rel.length()
+			best = {"rel": rel, "pad": pad}
+	return best
+
+
+## 機体の水平の速度: (軸方向, スピンワード)(m/s)。
+func _heli_vel_h() -> Vector2:
+	var spinward: Vector3 = ColonyPhysics.spinward_at(flight.pos)
+	var v_spin := 0.0
+	if spinward.length_squared() > 0.5:
+		v_spin = flight.vel.dot(spinward.normalized())
+	return Vector2(flight.vel.x, v_spin)
+
+
+## ヘリの自動着陸を始める(U)。着陸帯が 5 km 以内・300 m 以上離れている・進入角で降りられる高さ(高すぎない)が条件。
+func _start_heli_autoland() -> void:
+	var info: Dictionary = _heli_pad_rel()
+	if info.is_empty():
+		_say_autoland("AUTOLAND: 空港が無い(着陸帯は、空港の滑走路の交差点)", true)
+		return
+	var rel: Vector2 = info["rel"]
+	var dist: float = rel.length()
+	if dist > HELI_AUTOLAND_MAX_DIST:
+		_say_autoland("AUTOLAND: 着陸帯(滑走路の交差点)まで %d m 以内に(いま %d m)" % [int(HELI_AUTOLAND_MAX_DIST), int(dist)], true)
+		return
+	if dist < HELI_AUTOLAND_MIN_DIST:
+		_say_autoland("AUTOLAND: 着陸帯から %d m 以上離れてから(進入角で降りるため。いま %d m)" % [int(HELI_AUTOLAND_MIN_DIST), int(dist)], true)
+		return
+	var d: Dictionary = flight.flight_data()
+	var agl: float = float(d["altitude"])
+	if flight.wow or agl < HELI_AUTOLAND_MIN_AGL:
+		_say_autoland("AUTOLAND: 高度 %d m 以上に上がってから(地上・低空では始めない)" % int(HELI_AUTOLAND_MIN_AGL), true)
+		return
+	if agl > HeliAutoland.HOVER_AGL + dist * tan(deg_to_rad(HELI_AUTOLAND_MAX_ELEV_DEG)):
+		_say_autoland("AUTOLAND: 高すぎる(進入角 %d° で降りられる高さまで下げてから)" % int(HeliAutoland.GLIDE_DEG), true)
+		return
+	var thr_hover: float = flight.MASS * ColonyPhysics.SURFACE_GRAVITY / flight.ROTOR_THRUST_MAX
+	_al_parked = false
+	_heli_pad = info["pad"]
+	_autoland = HeliAutoland.new()
+	_autoland.reset(rel, agl, thr_hover, throttle)
+	_al_approach = {"name": "PAD(交差点)", "kind": "pad", "heading": _autoland.course}
+	_al_log_begin({"along": dist, "lateral": 0.0, "loc_deg": 0.0, "gs_deg": 0.0})
+	_al_lever0 = _lever()
+	_say_autoland("AUTOLAND 開始(着陸帯 = 滑走路の交差点。進入角 %d°)。操縦入力で解除" % int(HeliAutoland.GLIDE_DEG))
+
+
+## ヘリの自動着陸の 1 ステップ。
+func _step_heli_autoland(delta: float) -> void:
+	var info: Dictionary = _heli_pad_rel()
+	if info.is_empty():
+		_cancel_autoland("AUTOLAND 解除(着陸帯が無い)")
+		return
+	var d: Dictionary = flight.flight_data()
+	var vs: float = flight.vel.dot(ColonyPhysics.up_at(flight.pos))
+	var rel: Vector2 = info["rel"]
+	var done: bool = _autoland.update(rel, _heli_vel_h(), heading_deg(), float(d["pitch_deg"]), float(d["roll_deg"]), float(d["altitude"]), vs, flight.wow, float(d["felt_g"]), delta)
+	stick_pitch = _autoland.stick_pitch
+	stick_roll = _autoland.stick_roll
+	pedal = _autoland.pedal
+	throttle = _autoland.throttle
+	var c := Vector2(cos(deg_to_rad(_autoland.course)), sin(deg_to_rad(_autoland.course)))
+	_al_log_step({"along": -rel.dot(c), "lateral": rel.dot(Vector2(-c.y, c.x))}, d, delta)
+	if done:
+		_al_log_end("DONE")
+		_autoland = null
+		_al_parked = true
+		_release_lever()
+		_say_autoland("AUTOLAND 完了(着陸)")
 
 
 ## 操縦入力があるか(自動着陸を、その場で解除する)。キー・ジョイスティックのスティック・ペダル・スロットルのキー・レバーの動き・ブレーキ。
