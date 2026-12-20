@@ -17,6 +17,11 @@ https://maps.gsi.go.jp/development/ichiran.html
 コロニーの両端に貼った山(富士山など)は、地理院タイル(標高タイル)と地理院タイル(年度別空中写真、全国最新写真(シームレス))(国土地理院)を加工して作成しました。
 https://maps.gsi.go.jp/development/ichiran.html
 
+## ワールドガチャの地形
+
+一部の地形・建物は、ワールドガチャで作った架空の地形・街(外部の地図データは使っていない)を取り込んだもの。
+使用ツール: ワールドガチャ(MIYADAIKU) https://oyasumi-gamedev.com/tools/worldgacha/
+
 ## 建物と地形
 
 建物と地形は、3D都市モデル(Project PLATEAU)(国土交通省)の次のデータを加工して作成しました。著作権は各地方公共団体に帰属します。

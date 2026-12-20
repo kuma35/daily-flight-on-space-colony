@@ -24,6 +24,8 @@ JP: 都市 1 つぶんの、陸(帯)の作成の全工程を、設定ファイ�
     python3 tools/city.py <都市> lod2          選んだ LOD2 を変換(lod2_to_strip.py)
     python3 tools/city.py <都市> course        エアレースのリングと射撃のバルーンを、帯の上に置く(course_editor.py + map_server.py。置き場所はユーザーが決める)
     python3 tools/city.py <都市> airport       空港(滑走路・誘導路・エプロン・格納庫・管制塔。固定のレイアウト)を、帯の上に置く(airport_editor.py + map_server.py。置き場所はユーザーが決める)
+    python3 tools/city.py <都市> gacha [--name N]   ワールドガチャの地形(複数)を、この陸へ貼る計画の地図を開く(gacha.py plan。新しい陸 <都市>_gacha_<N> を作る。N を省くと g1, g2, …。取り込みは gacha.py import)
+    python3 tools/city.py gacha-import <名前> <map.geojson> <height.png>   ワールドガチャの書き出し(2 ファイル)を取り込む(gacha.py import)。gacha のページの「新しい書き出しを取り込む」からもできる
     python3 tools/city.py <都市> install       ゲームのライブラリへ入れる(`user://terrain_library/<都市>/`)
     python3 tools/city.py <都市> check         出来上がりの検査(ファイル・整合・出典)
     python3 tools/city.py <都市> purge [--yes] [--force]   建物の生の GML(bldg_raw_*・gml_cache。数 GB)を消す。--yes が無ければ一覧だけ(消さない)。帯・箱・LOD2・ライブラリ・出典(purged.json)は残す
@@ -711,6 +713,27 @@ def do_airport(c, args):
         serve_map(c, c.airport_html, args)
     finally:
         publish_airport(c)
+
+
+def do_gacha(c, args):
+    """Open the World Gacha planning page for this land (JP: この陸へ、ワールドガチャの地形(複数)を貼る計画のページを開く。派生の陸は <都市>_gacha_<名前>。SPECS/worldgacha.md)."""
+    need(os.path.join(c.library, "meta.json"), "ライブラリ(帯の写真・高さ)", "python3 tools/city.py %s install" % c.name)
+    if "_gacha_" in c.name:
+        raise CityError("派生の陸(%s)には貼れない。元の陸に貼る(派生の重ねがけをしない)" % c.name)
+    cmd = [tool("gacha/gacha.py"), "plan", "--base", c.name]
+    if getattr(args, "gacha_name", None):
+        cmd += ["--name", args.gacha_name]
+    if getattr(args, "port", 0):
+        cmd += ["--port", str(args.port)]
+    if getattr(args, "no_browser", False):
+        cmd += ["--no-browser"]
+    src = os.path.join(paths.user_dir(), "gacha_sources")
+    have = sorted(n for n in (os.listdir(src) if os.path.isdir(src) else []) if os.path.exists(os.path.join(src, n, "source.json")))
+    print("取り込み済みの書き出し: %s" % ("・".join(have) or "なし"))
+    print("新しい書き出しは、ページの「新しい書き出しを取り込む」か、python3 tools/city.py gacha-import <名前> <map.geojson> <height.png> で取り込む(手順: SPECS/worldgacha.md の先頭)")
+    print("ブラウザで、ガチャ地形を足して置く。「保存して貼る」で、新しい陸を作る(ライブラリ。元の陸は変えない)。終わるには、ページの「終了」か Ctrl-C。")
+    print("使うには(ゲームを終了してから): python3 tools/city.py assign <新しい陸> <セクタ>")
+    run(cmd)
 
 
 def do_lod2(c, args):
@@ -1498,7 +1521,7 @@ def ensure_gsi_dem_credit():
 COMMANDS = {
     "status": do_status, "doctor": do_doctor, "coverage": do_coverage, "plan": do_plan, "terrain": do_terrain, "strip": do_strip,
     "bldg": do_bldg, "photo": do_photo, "lod2-map": do_lod2_map, "lod2": do_lod2, "install": do_install, "check": do_check, "all": do_all,
-    "course": do_course, "airport": do_airport, "suggest": do_suggest, "add": do_add, "remove": do_remove, "lod2-scan": do_lod2_scan,
+    "course": do_course, "airport": do_airport, "gacha": do_gacha, "suggest": do_suggest, "add": do_add, "remove": do_remove, "lod2-scan": do_lod2_scan,
     "purge": do_purge, "restore": do_restore,
 }
 
@@ -1706,6 +1729,11 @@ def main(argv=None):
         if argv[0] == "slots":
             do_slots()
             return 0
+        if argv[0] == "gacha-import":
+            if len(argv) != 4:
+                raise CityError("使い方: python3 tools/city.py gacha-import <名前> <map.geojson> <height.png>(ワールドガチャで書き出した、同じ生成の 2 ファイル)")
+            run([tool("gacha/gacha.py"), "import"] + [os.path.abspath(os.path.expanduser(a)) if i else a for i, a in enumerate(argv[1:])])
+            return 0
         if argv[0] == "assign":
             do_assign(argv[1:])
             return 0
@@ -1723,6 +1751,7 @@ def main(argv=None):
         ap.add_argument("--add", action="store_true", help="suggest: 候補をすべて足す(--yes が要る)")
         ap.add_argument("--yes", action="store_true", help="suggest --add の確認")
         ap.add_argument("--force", action="store_true", help="入力が変わっていなくても再実行する")
+        ap.add_argument("--name", dest="gacha_name", help="gacha: 新しい陸の名前の後ろ(<都市>_gacha_<名前>)。省くと g1, g2, …(未使用の番号)。既存の計画の名前なら、それを開く")
         ap.add_argument("--pull", action="store_true", help="course: ライブラリの course.json(ゲーム内のコース作成モードが書く)を、plans/<都市>_course.json へ書き戻す")
         ap.add_argument("--no-serve", action="store_true", help="plan / lod2-map: 地図を配らず、HTML を作るだけ")
         ap.add_argument("--no-browser", action="store_true", help="plan / lod2-map: ブラウザを自動で開かない")

@@ -209,6 +209,7 @@ python3 tools/city.py <名前> lod2-map    # (任意)LOD2 の建物を選ぶ地�
 python3 tools/city.py <名前> install     # ゲームのライブラリへ(user://terrain_library/<名前>/)
 python3 tools/city.py <名前> course      # (任意)エアレースのリングと射撃のバルーンを置く編集ページ(install のあと。下の「コース」)
 python3 tools/city.py <名前> airport     # (任意)空港(固定のレイアウト)を置く編集ページ(install のあと。`SPECS/airport.md`)
+python3 tools/city.py <名前> gacha [--name N]  # (任意)ワールドガチャの地形(複数)を貼った、派生の陸 <名前>_gacha_<N> を作る計画のページ(install のあと。`SPECS/worldgacha.md`。取り込みは gacha.py import)
 python3 tools/city.py <名前> check       # 出来上がりの検査
 python3 tools/city.py list / slots                      # 一覧と、いまの割り当て
 python3 tools/city.py assign 0=<名前> 2=<名前> 4=<名前>   # セクタへ割り当てる(軽い処理。ゲームを終了してから)。→ ゲームで確認。外す: unassign <名前|セクタ>

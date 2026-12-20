@@ -1,0 +1,31 @@
+{
+ "base": "okutama2",
+ "gacha": "danchi",
+ "as": "okutama2_danchi",
+ "place": {
+  "a_m": 8018,
+  "s_m": -38,
+  "bearing_deg": 90
+ },
+ "crop": {
+  "x": [
+   -1000,
+   1000
+  ],
+  "y": [
+   -1000,
+   1000
+  ]
+ },
+ "base_m": "auto",
+ "feather_m": 300,
+ "paste": "free_or_zero",
+ "ponds": true,
+ "rivers": false,
+ "buildings": {
+  "min_side": 4,
+  "min_height": 3,
+  "max_spread": 2.5,
+  "max_count": 3000
+ }
+}
