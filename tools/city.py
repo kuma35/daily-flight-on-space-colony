@@ -41,6 +41,7 @@ JP: 都市 1 つぶんの、陸(帯)の作成の全工程を、設定ファイ�
 出力は git の外(各ツールが確認する)。
 """
 import argparse
+import datetime
 import hashlib
 import json
 import os
@@ -128,7 +129,7 @@ def load_config(name):
     cfg.setdefault("terrain_source", "plateau")
     ds = cfg.get("datasets")
     if cfg["terrain_source"] == "gsi" and ds is None:
-        ds = cfg["datasets"] = []                                 # 標高タイルの都市は、PLATEAU の ZIP が無くてよい(PLATEAU の建物を足すのは未対応: 帯の出典に PLATEAU が入らず、check が NG になる)
+        ds = cfg["datasets"] = []                                 # 標高タイルの都市は、PLATEAU の ZIP が無くてよい(PLATEAU の建物を足すと、帯の出典に PLATEAU は入らないので、install が meta.json に足す)
     if not isinstance(ds, list) or (not ds and cfg["terrain_source"] != "gsi"):
         raise CityError("設定の datasets(PLATEAU の ZIP の一覧)が無い")
     for d in ds:
@@ -774,6 +775,20 @@ def do_install(c, args):
             src = os.path.join(c.strip, f)
             if os.path.exists(src):
                 shutil.copy2(src, os.path.join(c.library, f))
+        if c.gsi and c.has_bldg:                                   # 標高タイルの都市に PLATEAU の建物だけを足したとき: 帯の出典には PLATEAU が無いので、設定の datasets から足す(check の出典の検査のため)
+            mp = os.path.join(c.library, "meta.json")
+            with open(mp, encoding="utf-8") as f:
+                m = json.load(f)
+            plateau = m.setdefault("sources", {}).setdefault("plateau", [])
+            have = {e.get("city") for e in plateau}
+            for d in c.cfg["datasets"]:
+                if d["bldg"] and d["display"] not in have:
+                    plateau.append({"city": d["display"], "code": d["code"], "fiscal_year": d["fiscal_year"],
+                                    "dataset_url": "https://www.geospatial.jp/ckan/dataset/plateau-%s-%s-%s" % (d["code"], d["romaji"], d["fiscal_year"]),
+                                    "retrieved": datetime.datetime.now().astimezone().isoformat(timespec="seconds")})
+            with open(mp, "w", encoding="utf-8") as f:
+                json.dump(m, f, ensure_ascii=False, indent=1)
+                f.write("\n")
         if c.cfg.get("sector") is None:                            # セクタ未割り当て: 印を付ける(割り当ては city.py assign / city_slots.py use --sector N)
             mp = os.path.join(c.library, "meta.json")
             with open(mp, encoding="utf-8") as f:

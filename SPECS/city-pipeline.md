@@ -387,7 +387,7 @@ python3 tools/city.py kasaoka doctor                        # 必要なタイル
 python3 tools/city.py kasaoka all                           # terrain → strip → bldg(建物なし)→ photo → lod2(飛ばす)→ install → check
 ```
 
-- **設定**: `terrain_source`(`plateau` 既定 / `gsi`)。`gsi` のとき `datasets` は空でよい。`params.gsi_dem` = `layers`(優先順。既定 dem5a → dem5b → dem5c → dem10b)・`pad_m`(帯の余白。700)・`sleep`(取得の間隔。0.25 秒)。PLATEAU の建物だけを足したいときは `dem: none, bldg: true` のデータセットを書く(**未対応**: 帯の `sources.plateau` に PLATEAU の出典が入らず、`check` が NG になる。`bldg_to_strip.py` が出典を足す対応が要る。`add` は PLATEAU の索引が要る)。
+- **設定**: `terrain_source`(`plateau` 既定 / `gsi`)。`gsi` のとき `datasets` は空でよい。`params.gsi_dem` = `layers`(優先順。既定 dem5a → dem5b → dem5c → dem10b)・`pad_m`(帯の余白。700)・`sleep`(取得の間隔。0.25 秒)。PLATEAU の建物だけを足したいときは `dem: none, bldg: true` のデータセットを書く(帯の出典には PLATEAU が入らないので、`install` が、設定 `datasets` の `bldg: true` の市を、ライブラリの `meta.json` の `sources.plateau` に足す(2026-12-20。伊丹で `check` が NG だった)。`add` は PLATEAU の索引が要る)。
 - **terrain 段階**: `tools/gsi/dem_to_region.py`(中で `dem_fetch.py` が標高タイルを取得)が、`dem_mosaic_multi.py` と**同じ形式**の `region/` を作る。strip 以降・写真・Godot は、変更なし。
   - 取得: 帯 + 余白にかかる z15 のタイルだけ。タイルごとに、層の優先順で、欠測が 0.1 % 未満になるまで次の層も取る(DEM10B は z14)。1 枚 約 100 KB。キャッシュ `~/work/daily-flight-on-space-colony-data/gsi/dem/`(git の外)、出所は `tools/gsi/provenance.sqlite` の `tiles`(役割 `dem:<層>`)、404 は `probes` に残して取り直さない。`--refresh` は `If-None-Match` の条件付き取得。間隔 0.25 秒。
   - 格子: 全国の格子(基準緯度 0.25° 刻み)。升(10 m)の値 = 升の中の 3×3 の点の平均。層は**升ごと**に決める(上位の層に値があればそれ)。どの層も無い升は mask=False で、最も近い値で埋める(海・範囲の外)。`dem_layer.npy` に、升ごとの層を残す(層の境の不連続の確認用)。湖・川の判定はしない(`water.npy` は全部 False)。
