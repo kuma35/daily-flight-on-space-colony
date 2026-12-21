@@ -78,6 +78,9 @@ def environment():
 
 
 def main(argv):
+    for st in (sys.stdout, sys.stderr):                       # 端末の文字コードが cp1252 などでも、日本語の表示で落ちない
+        if hasattr(st, "reconfigure"):
+            st.reconfigure(encoding="utf-8", errors="replace")
     out_dir = argv[argv.index("--out") + 1] if "--out" in argv else None
     only = argv[argv.index("--only") + 1] if "--only" in argv else None
     tests = [t for t in discover() if not only or only in t[0]]

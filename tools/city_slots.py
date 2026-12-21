@@ -415,8 +415,12 @@ def self_test():
     if can_lock:
         os.chmod(slot_dir, 0o555)
     try:
-        cmd_use("d", force=True)
-        check("枠が書けないときは、エラーになる", not can_lock)           # root は書けてしまうので、root のときは飛ばす
+        if not can_lock:                                          # 書込みを止められない環境(Windows・root)では、use d が成功して枠の a を外すので、実行しない
+            print("  (書込みを止められない環境なので、この検査は飛ばす)")
+            check("枠が書けないときは、エラーになる(この環境では飛ばした)", True)
+        else:
+            cmd_use("d", force=True)
+            check("枠が書けないときは、エラーになる", False)
     except (SlotError, OSError, PermissionError):
         check("枠が書けないときは、エラーになる", True)
     finally:
