@@ -58,3 +58,20 @@ def mp_context():
     if want not in mp.get_all_start_methods():
         want = "fork" if "fork" in mp.get_all_start_methods() else "spawn"
     return mp.get_context(want)
+
+
+def console_safe():
+    """Make printing Japanese never crash on a narrow console encoding (JP: 日本語の print が、端末の文字コードで落ちないようにする).
+
+    JP: リダイレクト・パイプ(端末でない)のときは UTF-8 にする(ログを読めるように)。端末のときは文字コードを変えず、
+    表せない文字を `?` にする。Windows の Python 3.12 は、パイプの既定が cp1252 で、日本語の print が UnicodeEncodeError になる。
+    """
+    for st in (sys.stdout, sys.stderr):
+        if hasattr(st, "reconfigure"):
+            try:
+                if st.isatty():
+                    st.reconfigure(errors="replace")
+                else:
+                    st.reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass

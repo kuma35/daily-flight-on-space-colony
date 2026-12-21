@@ -460,6 +460,7 @@ def self_test():
 
 def main():
     """Command line entry point (JP: コマンドラインの入口)."""
+    paths.console_safe()
     argv = sys.argv[1:]
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__)

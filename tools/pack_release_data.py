@@ -390,6 +390,7 @@ def self_test():
 
 
 def main():
+    paths.console_safe()
     ap = argparse.ArgumentParser(description="リポジトリ外のデータを、ダウンロード用の zip に詰める")
     ap.add_argument("--kit", choices=("play", "edit"), default="play", help="play = A(遊ぶだけ)/ edit = B(+ 編集用ツール)")
     ap.add_argument("--city", action="append", default=[], help="ライブラリの都市を、個別に足す(複数可)")

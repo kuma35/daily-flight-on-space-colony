@@ -1709,6 +1709,7 @@ QUICKSTART = """city.py の簡単な使い方(詳しくは --help と SPECS/city
 
 def main(argv=None):
     """Command line entry point (JP: コマンドラインの入口)."""
+    paths.console_safe()
     argv = list(sys.argv[1:] if argv is None else argv)
     if not argv:
         print(QUICKSTART)
