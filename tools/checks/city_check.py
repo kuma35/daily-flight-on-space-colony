@@ -27,6 +27,20 @@ os.makedirs(city.PLANS)
 fails = 0
 
 
+def _can_link():
+    """Whether symlinks can be made here (JP: シンボリックリンクを作れるか。Windows は、管理者か開発者モードが要る)."""
+    a, b = os.path.join(TMP, "_lnk_a"), os.path.join(TMP, "_lnk_b")
+    open(a, "w", encoding="utf-8").close()
+    try:
+        os.symlink(a, b)  # win-ok: 失敗したら False
+        return True
+    except (OSError, NotImplementedError):
+        return False
+
+
+CAN_LINK = _can_link()
+
+
 def check(msg, ok):
     """Print and count one result (JP: 1 項目の結果を出して数える)."""
     global fails
@@ -49,7 +63,7 @@ def done(c, stage):
     for out in c.outputs(stage):
         if os.path.splitext(out)[1]:
             os.makedirs(os.path.dirname(out), exist_ok=True)
-            open(out, "a").close()
+            open(out, "a", encoding="utf-8").close()
         else:
             os.makedirs(out, exist_ok=True)
     c.write_stamp(stage, c.digest(stage), 1.0)
@@ -82,7 +96,7 @@ check("dem の値が不正なら断る", "dem" in (raises(lambda: city.City("t5"
 write_cfg("t6", params={"bldg": {"min_height": 20}, "mapping": "plane"})
 c6 = city.City("t6")
 check("params は、深い所だけ上書きされ、残りは既定のまま", c6.cfg["params"]["bldg"]["min_height"] == 20 and c6.cfg["params"]["bldg"]["min_side"] == 10.0 and c6.cfg["params"]["mapping"] == "plane")
-check("名前がファイル名と違うと断る", "name" in (raises(lambda: (json.dump({"name": "other"}, open(os.path.join(city.CITIES, "t7.json"), "w")), city.City("t7"))[1]) or ""))
+check("名前がファイル名と違うと断る", "name" in (raises(lambda: (json.dump({"name": "other"}, open(os.path.join(city.CITIES, "t7.json"), "w", encoding="utf-8")), city.City("t7"))[1]) or ""))
 
 write_cfg("g1", terrain_source="gsi", datasets=[])
 g1 = city.City("g1")
@@ -345,7 +359,7 @@ def make_lib(name, sector, unassigned=False):
         m["sector_unassigned"] = True
     json.dump(m, open(os.path.join(d, "meta.json"), "w", encoding="utf-8"))
     open(os.path.join(d, "height.f32"), "wb").write(b"x" * 4)
-    open(os.path.join(d, "lod2", "lod2.json"), "w").write("{}")
+    open(os.path.join(d, "lod2", "lod2.json"), "w", encoding="utf-8").write("{}")
 
 
 for n_, s_ in (("ka", 0), ("kb", 2), ("kc", 4)):
@@ -356,27 +370,27 @@ _gr = city_slots.godot_running
 city_slots.godot_running = lambda: False                              # 試験: Godot は動いていないことにする
 with redirect_stdout(io.StringIO()):
     city.do_assign(["0=ka", "2=kb", "4=kc"])
-check("assign: 3 つをまとめて割り当てる(リンク)", [os.path.islink(os.path.join(ud_slot, n_, "height.f32")) for n_ in ("ka", "kb", "kc")] == [True] * 3
-      and [json.load(open(os.path.join(ud_slot, n_, "meta.json")))["sector"] for n_ in ("ka", "kb", "kc")] == [0, 2, 4])
+check("assign: 3 つをまとめて割り当てる(リンク。作れない環境ではコピー)", [os.path.islink(os.path.join(ud_slot, n_, "height.f32")) for n_ in ("ka", "kb", "kc")] == ([True] * 3 if CAN_LINK else [False] * 3)
+      and [json.load(open(os.path.join(ud_slot, n_, "meta.json"), encoding="utf-8"))["sector"] for n_ in ("ka", "kb", "kc")] == [0, 2, 4])
 buf = io.StringIO()
 with redirect_stdout(buf):
     city.do_assign(["0=kc", "4=ka"])                                     # 入れ替え(1 回の指定で)
-check("assign: セクタの入れ替えができる(0 と 4)。割り当て後に、いまの表が出る", [json.load(open(os.path.join(ud_slot, n_, "meta.json")))["sector"] for n_ in ("ka", "kb", "kc")] == [4, 2, 0]
+check("assign: セクタの入れ替えができる(0 と 4)。割り当て後に、いまの表が出る", [json.load(open(os.path.join(ud_slot, n_, "meta.json"), encoding="utf-8"))["sector"] for n_ in ("ka", "kb", "kc")] == [4, 2, 0]
       and "セクタ 0  kc" in buf.getvalue() and "セクタ 4  ka" in buf.getvalue())
 check("assign: セクタ 0 の注意(部屋・家のある陸)が出る", "部屋" in buf.getvalue())
 before = sorted(os.listdir(ud_slot))
 check("assign: ライブラリに無い都市があれば、何も変えずに断る(install を案内)", "install" in (raises(lambda: city.do_assign(["0=ka", "2=nothing"])) or "") and sorted(os.listdir(ud_slot)) == before
-      and json.load(open(os.path.join(ud_slot, "ka", "meta.json")))["sector"] == 4)
+      and json.load(open(os.path.join(ud_slot, "ka", "meta.json"), encoding="utf-8"))["sector"] == 4)
 check("assign: セクタが 0/2/4 でなければ断る", "0 / 2 / 4" in (raises(lambda: city.do_assign(["1=ka"])) or ""))
 check("assign: 同じセクタ・同じ都市の重複は断る", "重複" in (raises(lambda: city.do_assign(["0=ka", "0=kb"])) or "") or "複数" in (raises(lambda: city.do_assign(["0=ka", "2=ka"])) or ""))
 buf2 = io.StringIO()
 with redirect_stdout(buf2):
     city.do_assign(["kb", "2"])
-check("assign: <都市> <セクタ> の形で 1 つ割り当てられる", json.load(open(os.path.join(ud_slot, "kb", "meta.json")))["sector"] == 2)
+check("assign: <都市> <セクタ> の形で 1 つ割り当てられる", json.load(open(os.path.join(ud_slot, "kb", "meta.json"), encoding="utf-8"))["sector"] == 2)
 check("assign: セクタ 2 の注意(仮のエアレースのコース)が出る", "エアレース" in buf2.getvalue())
 with redirect_stdout(io.StringIO()):
     city.do_assign(["kn", "2"])                                          # セクタ未割り当てで作った都市を、2 に(kb は外れる)
-sm = json.load(open(os.path.join(ud_slot, "kn", "meta.json")))
+sm = json.load(open(os.path.join(ud_slot, "kn", "meta.json"), encoding="utf-8"))
 check("assign: セクタ未割り当てで作った都市も、セクタを指定して割り当てられる(同じセクタの都市は外れる)", sm["sector"] == 2 and "sector_unassigned" not in sm and not os.path.exists(os.path.join(ud_slot, "kb")))
 with redirect_stdout(io.StringIO()):
     city.do_unassign(["kn"])
@@ -399,12 +413,12 @@ print("\n[course(リング・バルーンの設定)]")
 import types
 import map_server  # noqa: E402
 fake = types.SimpleNamespace(name="ka", library=os.path.join(ud_lib, "ka"), course=os.path.join(work_tmp_course := os.path.join(ud_lib, "..", "ka_course.json")))
-with open(fake.course, "w") as _f:
+with open(fake.course, "w", encoding="utf-8") as _f:
     json.dump({"version": 1, "rings": [], "balloons": []}, _f)
 with redirect_stdout(io.StringIO()):
     city.publish_course(fake)
 check("publish_course: ライブラリへ course.json を入れる", os.path.isfile(os.path.join(fake.library, "course.json")))
-check("publish_course: 枠にも見える(リンク)", os.path.islink(os.path.join(ud_slot, "ka", "course.json")))
+check("publish_course: 枠にも見える(リンク。作れない環境では、コピーなので見えない)", os.path.islink(os.path.join(ud_slot, "ka", "course.json")) == CAN_LINK)
 fake2 = types.SimpleNamespace(name="nolib", library=os.path.join(ud_lib, "nolib"), course=fake.course)
 buf = io.StringIO()
 with redirect_stdout(buf):
@@ -419,28 +433,28 @@ check("pull_course: plans に無ければ、ライブラリから書き戻す", 
 with redirect_stdout(io.StringIO()):
     got = city.pull_course(pull)
 check("pull_course: 同じなら何もしない", got is False)
-with open(_pc, "w") as _f:
+with open(_pc, "w", encoding="utf-8") as _f:
     _f.write('{"version": 1, "rings": [{"angle_deg": 1, "axial_m": 2, "agl_m": 30}], "balloons": []}')
 _lib_c = os.path.join(fake.library, "course.json")
 os.utime(_lib_c, (1, 1))                                   # ライブラリを古くする
 buf = io.StringIO()
 with redirect_stdout(buf):
     got = city.pull_course(pull)
-check("pull_course: plans のほうが新しければ、上書きしない(注意を出す)", got is False and "上書きしない" in buf.getvalue() and '"agl_m": 30' in open(_pc).read())
+check("pull_course: plans のほうが新しければ、上書きしない(注意を出す)", got is False and "上書きしない" in buf.getvalue() and '"agl_m": 30' in open(_pc, encoding="utf-8").read())
 with redirect_stdout(io.StringIO()):
     got = city.pull_course(pull, force=True)
-check("pull_course: force なら上書きする", got and '"agl_m": 30' not in open(_pc).read())
+check("pull_course: force なら上書きする", got and '"agl_m": 30' not in open(_pc, encoding="utf-8").read())
 nolib = types.SimpleNamespace(name="x", library=os.path.join(ud_lib, "nolib"), course=_pc)
 with redirect_stdout(io.StringIO()):
     check("pull_course: ライブラリに course.json が無ければ False", city.pull_course(nolib) is False)
 # publish_course: 違うライブラリの course.json(ゲーム内で作った分)は、退避してから上書きする
 _lib_c2 = os.path.join(fake.library, "course.json")
-with open(_lib_c2, "w") as _f:
+with open(_lib_c2, "w", encoding="utf-8") as _f:
     _f.write('{"version": 1, "rings": [{"angle_deg": 9, "axial_m": 9, "agl_m": 99}], "balloons": []}')
 with redirect_stdout(io.StringIO()):
     city.publish_course(fake)
 _baks = [n for n in os.listdir(fake.library) if n.startswith("course.json.bak-")]
-check("publish_course: 違うライブラリの course.json は、退避してから上書きする", len(_baks) == 1 and '"agl_m": 99' in open(os.path.join(fake.library, _baks[0])).read() and open(_lib_c2, "rb").read() == open(fake.course, "rb").read())
+check("publish_course: 違うライブラリの course.json は、退避してから上書きする", len(_baks) == 1 and '"agl_m": 99' in open(os.path.join(fake.library, _baks[0]), encoding="utf-8").read() and open(_lib_c2, "rb").read() == open(fake.course, "rb").read())
 check("map_server: <都市>_course.json を保存してよい名前に含む", "abc_course.json" in map_server.allowed_names("abc"))
 
 print("\n[purge・restore(生の GML の削除と取り直し)]")
@@ -454,9 +468,9 @@ os.makedirs(cp.work, exist_ok=True)
 for _s in ("terrain", "strip", "bldg"):
     done(cp, _s)
 os.makedirs(os.path.join(cp.gml_cache, "k"), exist_ok=True)
-with open(os.path.join(cp.gml_cache, "k", "a.gml"), "w") as _f:
+with open(os.path.join(cp.gml_cache, "k", "a.gml"), "w", encoding="utf-8") as _f:
     _f.write("x" * 100)
-with open(os.path.join(cp.bldg_raw, "a.gml"), "w") as _f:
+with open(os.path.join(cp.bldg_raw, "a.gml"), "w", encoding="utf-8") as _f:
     _f.write("x" * 100)
 os.makedirs(os.path.join(cp.work, "bldg_raw_oldkey"), exist_ok=True)         # 古い鍵の置き場も消す対象
 keep = [cp.strip, cp.region, cp.bldg_strip]
@@ -477,7 +491,7 @@ with redirect_stdout(io.StringIO()):
     city.do_purge(cp, ns(yes=True))                                         # 消すものが無い: 何もしない(落ちない)
 check("purge: 消すものが無ければ、何もしない", cp.purged)
 os.makedirs(cp.bldg_raw, exist_ok=True)
-with open(os.path.join(cp.bldg_raw, "b.gml"), "w") as _f:
+with open(os.path.join(cp.bldg_raw, "b.gml"), "w", encoding="utf-8") as _f:
     _f.write("x")
 check("bldg が済でないと、purge は断る(--force なら消す)", (lambda: (os.remove(cp.stamp_path("bldg")), raises(lambda: city.do_purge(cp, ns(yes=True))))[1])() is not None and os.path.isdir(cp.bldg_raw))
 with redirect_stdout(io.StringIO()):

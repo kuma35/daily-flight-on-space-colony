@@ -269,7 +269,7 @@ def self_test():
             return urllib.request.urlopen(req).status
         except urllib.error.HTTPError as e:
             return e.code
-    check("許された名前は保存できる", post("abc_cut_plan.json", b'{"a": 1}') == 200 and json.load(open(os.path.join(tmp, "abc_cut_plan.json")))["a"] == 1)
+    check("許された名前は保存できる", post("abc_cut_plan.json", b'{"a": 1}') == 200 and json.load(open(os.path.join(tmp, "abc_cut_plan.json"), encoding="utf-8"))["a"] == 1)
     check("picks も保存できる", post("abc_lod2_picks.json", b"[]") == 200)
     check("ほかの都市の名前は断る", post("xyz_cut_plan.json", b"{}") == 400)
     check("経路の抜け道は断る", post("..%2Fevil.json", b"{}") in (400, 404) and not os.path.exists(os.path.join(os.path.dirname(tmp), "evil.json")))

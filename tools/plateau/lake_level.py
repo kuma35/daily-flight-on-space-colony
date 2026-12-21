@@ -86,7 +86,7 @@ def level_lakes(height, flags, thetas, radius, cell_m, extend_max_m, min_cells, 
         added = cur & ~comp
         water = cur
         h[water] = zw
-        f[water] = (f[water] & ~(FLAG_CUT | FLAG_RIVER)) | FLAG_COVERED | FLAG_LAKE
+        f[water] = (f[water] & (~(FLAG_CUT | FLAG_RIVER) & 0xFF)) | FLAG_COVERED | FLAG_LAKE
         info.append([zw, n_cells, int(added.sum())])
         if edge_wall_m > 0.0:
             wall = build_edge_wall(h, f, zw, edge_wall_m, edge_band, edge_margin, edge_taper, edge_seed)
@@ -141,7 +141,7 @@ def build_edge_wall(h, f, zw, wall_m, band, margin, taper, seed=1):
         raise_ = covered & (target > sub) & (prof * ax_w[:, None] > 0.0)
         sub = np.where(raise_, target, sub)
         land = raise_ & (target > zw + 1.0)                           # 水位 + 1 m を超えた所は、陸
-        fs[land] = (fs[land] & ~(FLAG_LAKE | FLAG_CUT | FLAG_RIVER)) | FLAG_COVERED
+        fs[land] = (fs[land] & (~(FLAG_LAKE | FLAG_CUT | FLAG_RIVER) & 0xFF)) | FLAG_COVERED
         h[:, cols] = sub
         f[:, cols] = fs
         w = np.zeros_like(lake)

@@ -50,7 +50,10 @@ def godot_running():
     """Whether a Godot process is running (the game reads user://terrain) (JP: Godot が動いているか。ゲームが枠を読んでいる間は変えない)."""
     # プロセス名で探す(-i = 大文字小文字を区別しない。`godot4` も `Godot_v4.7.1-stable_linux.x86_64` も)。コマンド行(-f)では探さない
     # (パスに godot を含む別のプロセス、例 `.local/share/godot`、を、起動中と誤判定しないため)
-    r = subprocess.run(["pgrep", "-i", "godot"], capture_output=True, text=True)
+    if sys.platform == "win32":                           # Windows には pgrep が無い。tasklist のイメージ名(CSV の 1 列目)で探す
+        r = subprocess.run(["tasklist", "/FO", "CSV", "/NH"], capture_output=True, text=True, errors="replace")
+        return any(line.lower().lstrip('"').startswith("godot") for line in r.stdout.splitlines())
+    r = subprocess.run(["pgrep", "-i", "godot"], capture_output=True, text=True)  # win-ok: Linux / macOS だけ(上で Windows は分けた)
     mine = str(os.getpid())
     return any(line.strip() and line.strip() != mine for line in r.stdout.splitlines())
 
@@ -217,7 +220,14 @@ def cmd_use(name, sector=None, copy=False, force=False):
             if copy:
                 shutil.copytree(s_, d_) if os.path.isdir(s_) else shutil.copy2(s_, d_)
             else:
-                os.symlink(os.path.abspath(s_), d_)
+                try:
+                    os.symlink(os.path.abspath(s_), d_)  # win-ok: 失敗したらコピーへ
+                except (OSError, NotImplementedError):      # Windows は、管理者か開発者モードでないと作れない。コピーに切り替える
+                    if not copy:
+                        print("  シンボリックリンクを作れないので、コピーに切り替える。注意: ゲームで編集したコース(course.json)は、枠のコピーにだけ書かれ、"
+                              "ライブラリへ戻らない(次の use で消える)。Windows は、設定の開発者モードを入れるとリンクできる")
+                    copy = True
+                    shutil.copytree(s_, d_) if os.path.isdir(s_) else shutil.copy2(s_, d_)
         meta["sector"] = sec
         meta.pop("sector_unassigned", None)                  # 割り当てたので、未割り当ての印は外す(枠の meta.json だけ。ライブラリの元は、そのまま)
         with open(os.path.join(tmp, "meta.json"), "w", encoding="utf-8") as f:
@@ -310,6 +320,8 @@ def cmd_migrate(apply, replace_library=False, force=False):
 
 def self_test():
     """Self test on a temporary user data folder (JP: 一時フォルダで、置く・外す・移行を自己検査する)."""
+    import contextlib
+    import io
     import tempfile
     tmp = tempfile.mkdtemp()
     os.environ["FLIGHT_USERDATA"] = os.path.join(tmp, "ud")
@@ -321,6 +333,21 @@ def self_test():
         print(("  OK " if ok else "  NG ") + msg)
         fails += 0 if ok else 1
 
+    def can_link():
+        """Whether symlinks can be made here (JP: リンクを作れるか。Windows は管理者か開発者モードが要る)."""
+        a, b = os.path.join(tmp, "_lnk_a"), os.path.join(tmp, "_lnk_b")
+        open(a, "w", encoding="utf-8").close()
+        try:
+            os.symlink(a, b)  # win-ok: 失敗したら False
+            return True
+        except (OSError, NotImplementedError):
+            return False
+
+    def link_ok(path):
+        """The path is a link (or a copy, where links cannot be made) (JP: リンク。リンクを作れない環境ではコピーでもよい)."""
+        return os.path.islink(path) or not CAN_LINK
+
+    CAN_LINK = can_link()
     slot_dir, lib_dir, _ = dirs()
 
     def make(base, name, sector, body=b"x" * 10):
@@ -330,7 +357,7 @@ def self_test():
             json.dump({"sector": sector, "axial_cells": 1, "angle_cells": 1}, f)
         with open(os.path.join(d, "height.f32"), "wb") as f:
             f.write(body)
-        with open(os.path.join(d, "lod2", "lod2.json"), "w") as f:
+        with open(os.path.join(d, "lod2", "lod2.json"), "w", encoding="utf-8") as f:
             f.write("{}")
     make(slot_dir, "a", 4)                                  # 旧い実フォルダ(セクタ 4)
     make(slot_dir, "b", 0)
@@ -344,7 +371,7 @@ def self_test():
     check("--yes なしでは、何も変えない", not os.path.exists(os.path.join(lib_dir, "a")) and not os.path.islink(os.path.join(slot_dir, "a", "height.f32")))
     cmd_migrate(True, force=True)
     check("migrate: ライブラリへ入った", read_meta(os.path.join(lib_dir, "a")) is not None and read_meta(os.path.join(lib_dir, "b")) is not None)
-    check("migrate: 枠はリンクの形になった", os.path.islink(os.path.join(slot_dir, "a", "height.f32")) and os.path.exists(os.path.join(slot_dir, "a", MARKER)))
+    check("migrate: 枠はリンクの形になった(リンクを作れない環境ではコピー)", link_ok(os.path.join(slot_dir, "a", "height.f32")) and os.path.exists(os.path.join(slot_dir, "a", MARKER)))
     check("migrate: 枠から読める(リンクの先)", open(os.path.join(slot_dir, "a", "height.f32"), "rb").read() == b"x" * 10)
     check("migrate: 元の実フォルダを退避した", len(os.listdir(os.path.join(paths.data_root(), "backup"))) == 2)
     cmd_use("c", force=True)
@@ -352,9 +379,21 @@ def self_test():
     check("use: ライブラリの a は残る", read_meta(os.path.join(lib_dir, "a")) is not None and os.path.exists(os.path.join(lib_dir, "a", "height.f32")))
     cmd_use("a", sector=2, force=True)
     check("use --sector: meta.json の sector だけ書き換わる", read_meta(os.path.join(slot_dir, "a"))["sector"] == 2 and read_meta(os.path.join(lib_dir, "a"))["sector"] == 4)
-    check("use --sector: meta.json は実ファイル・ほかはリンク", not os.path.islink(os.path.join(slot_dir, "a", "meta.json")) and os.path.islink(os.path.join(slot_dir, "a", "height.f32")))
+    check("use --sector: meta.json は実ファイル・ほかはリンク", not os.path.islink(os.path.join(slot_dir, "a", "meta.json")) and link_ok(os.path.join(slot_dir, "a", "height.f32")))
     cmd_use("a", copy=True, force=True)
     check("use --copy: 実ファイルになる", not os.path.islink(os.path.join(slot_dir, "a", "height.f32")) and read_meta(os.path.join(slot_dir, "a"))["sector"] == 4)
+    _sym = os.symlink                                        # リンクを作れない環境(Windows の開発者モードなし)を、ここで再現する  # win-ok: 試験用に差し替える
+    def _no_symlink(*a, **k):
+        raise OSError("symlink を作れない(試験)")
+    os.symlink = _no_symlink  # win-ok: 試験用に差し替える
+    try:
+        with contextlib.redirect_stdout(io.StringIO()) as _buf:
+            cmd_use("a", force=True)
+    finally:
+        os.symlink = _sym  # win-ok: 元に戻す
+    check("use: リンクを作れないときは、コピーに切り替わる(実ファイル・内容が同じ・警告が出る)",
+          not os.path.islink(os.path.join(slot_dir, "a", "height.f32")) and open(os.path.join(slot_dir, "a", "height.f32"), "rb").read() == b"x" * 10
+          and "コピーに切り替える" in _buf.getvalue() and json.load(open(os.path.join(slot_dir, "a", MARKER), encoding="utf-8"))["mode"] == "copy")
     check("use(同じ都市の置き直し)で、同じセクタの c は外れる", not os.path.exists(os.path.join(slot_dir, "c")))
     cmd_unuse("a", force=True)
     check("unuse: 枠から外れ、ライブラリは残る", not os.path.exists(os.path.join(slot_dir, "a")) and read_meta(os.path.join(lib_dir, "a")) is not None)
@@ -372,15 +411,18 @@ def self_test():
     # 途中で失敗しても、枠は元のまま(リンクを作れない状況: ライブラリの都市に、壊れた特殊なファイルは作れないので、置き場を読み取り専用にして試す)
     make(lib_dir, "d", 4, b"z" * 5)
     cmd_use("a", copy=True, force=True)
-    os.chmod(slot_dir, 0o555)
+    can_lock = sys.platform != "win32" and os.geteuid() != 0     # win-ok: Windows は chmod で書込みを止められない。root は書けてしまうので、どちらも飛ばす
+    if can_lock:
+        os.chmod(slot_dir, 0o555)
     try:
         cmd_use("d", force=True)
-        check("枠が書けないときは、エラーになる", os.geteuid() == 0)           # root は書けてしまうので、root のときは飛ばす
+        check("枠が書けないときは、エラーになる", not can_lock)           # root は書けてしまうので、root のときは飛ばす
     except (SlotError, OSError, PermissionError):
         check("枠が書けないときは、エラーになる", True)
     finally:
-        os.chmod(slot_dir, 0o755)
-    check("失敗しても、枠の a は元のまま", read_meta(os.path.join(slot_dir, "a")) is not None and not [n for n in os.listdir(slot_dir) if n.startswith(".tmp_")] or os.geteuid() == 0)
+        if can_lock:
+            os.chmod(slot_dir, 0o755)
+    check("失敗しても、枠の a は元のまま", read_meta(os.path.join(slot_dir, "a")) is not None and not [n for n in os.listdir(slot_dir) if n.startswith(".tmp_")] or not can_lock)
     # --replace-library: 今の実フォルダを正とする
     shutil.rmtree(os.path.join(slot_dir, "a"))
     make(slot_dir, "a", 4, b"NEW")                           # 実フォルダ(terrain_variant.py で切り替えた後のような状態)

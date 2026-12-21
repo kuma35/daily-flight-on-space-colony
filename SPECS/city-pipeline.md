@@ -452,3 +452,21 @@ python3 tools/city.py <都市> restore         # 同じ ZIP・計画から取り
   (無ければ、セクタの小さい順で最初のコース)。出発の向きは ±x だけなので、最初のリングは軸方向を向ける(編集ページが警告する)。
   射撃練習は、全都市のバルーンを置く(どこにも無ければ、今までの機械的な配置)。どの都市にもリングが無ければ、今までの `user://courses/tamagawa.json` か仮のコース。
 - **検査**: `tools/checks/race_course_check.gd`(読み込み・向き・通過・セクタを変えても同じ高さ・出発)、`course_editor.py --self-test`。
+
+## Windows で動かす(2026-12-22)
+
+編集用ツール(`edit-tools.zip`)は Windows でも動かす(`tools.bat`)。Linux 専用の書き方を避ける規則と検査:
+
+- 検査: `python3 -I tools/checks/win_compat_check.py`(静的。`fork` 固定・`pgrep` などの外部コマンド・`os.symlink`・`os.geteuid`・`~/.local/share` の直書き・encoding 無しの `open()` を探す。意図した Linux 専用の行は `# win-ok: 理由`)と、
+  `python3 -I tools/checks/tools_selftest.py --out DIR`(全部の `--self-test` と `city_check.py` を 1 本ずつ実行し、結果を `DIR/selftest-<日時>.txt/.json` に書く。Linux では `FLIGHT_MP_START=spawn` で Windows と同じ条件)。
+- 並列処理は `paths.mp_context()`(fork が無ければ spawn)。spawn では、worker は引数だけで動くこと(グローバルの状態に頼らない)・`__main__` ガードが要る。
+- `user://` の場所は `paths.user_dir()`(Windows は `%APPDATA%\Godot\app_userdata\...`)。ツールに `~/.local/share` を直書きしない。
+- Godot の起動確認は `city_slots.godot_running()`(Windows は `tasklist`)。`use` のリンクは、作れなければコピーに切り替える。
+- 新しいツールを足したら、`pack_release_data.py` の `TOOLS_INCLUDE` に入れる(入れ忘れると zip 版で動かない。gacha が漏れていた)。
+- **自動検査(GitHub Actions。`.github/workflows/tools-windows.yml`)**: `tools/` などを変えた push と、手動(`gh workflow run tools-windows.yml`)で、
+  windows-latest × Python 3.12(既定の文字コードが cp932)・3.15、ubuntu(spawn 強制)で、`tools.bat` 経由の `tools_selftest.py` と、
+  作り直した `edit-tools.zip` を展開した中だけでの `tools_selftest.py`(同梱漏れの検出)を回す。結果は artifact(`gh run download <id>`)。
+  手動の入力 `network=true` で、国のサイトへ接続する `city.py catalog build` も回す(毎回は回さない)。
+- **実機(WinPC)に残すもの**(Actions で確かめられない): 開発者モードなしの一般ユーザーでの `use`(コピーへの切り替え)、ゲーム(Godot の窓)が `%APPDATA%` の都市を読むこと、
+  Godot 起動中の `use` の拒否、地図ページがブラウザで開くこと、実際の Python の入れ方での `tools.bat`。Remmina の共有 `xfer/win-tools-kit/` に zip と指示書
+  (`CHECK-WINDOWS-TOOLS.md`)を置き、結果を `xfer/results/` で受け取る。

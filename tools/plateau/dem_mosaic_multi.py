@@ -29,7 +29,6 @@ JP: 複数の市(PLATEAU の配布 ZIP)の地形ファイル(udx/dem/*.gml)を�
 import datetime
 import json
 import math
-import multiprocessing as mp
 import os
 import re
 import sys
@@ -43,6 +42,7 @@ from dem_mosaic import mesh_bounds as mesh_bounds_2nd  # noqa: E402
 from dem_stats import read_dem  # noqa: E402
 from dem_to_grid import (LICENSE_NOTE, _fill_holes, _tool_version, check_outside_git, meters_per_degree,  # noqa: E402
                          write_output)
+import paths  # noqa: E402
 from paths import cache_dir as _cache_dir  # noqa: E402
 from remote_zip import open_zip  # noqa: E402
 
@@ -287,7 +287,7 @@ def self_test():
     assert n == 4 and r0 == 100 and c0 == 100 and w.shape == (2, 2), (n, r0, c0, w.shape)
     assert w[0, 0] == 100.0 and abs(hw[0, 0] / w[0, 0] - 20.0) < 1e-9 and w[1, 1] == 100.0 and abs(hw[1, 1] / w[1, 1] - 7.0) < 1e-9 and w[0, 1] == 0.0
     assert rasterize_points(np.empty((0, 3)), lt, 10.0)[4] == 0
-    assert cache_path("/c", "x", "udx/dem/a.gml", legacy) == "/c/x/a.gml.npz" and cache_path("/c", "x", "udx/dem/a.gml", glob) == "/c/x/a.gml.g34.75.npz"
+    assert cache_path("/c", "x", "udx/dem/a.gml", legacy) == os.path.join("/c", "x", "a.gml.npz") and cache_path("/c", "x", "udx/dem/a.gml", glob) == os.path.join("/c", "x", "a.gml.g34.75.npz")
     print("自己検査 OK")
 
 
@@ -372,7 +372,7 @@ def main():
     # --- 取得・足し込み(並列) ---
     t0 = time.time()
     done = 0
-    ctx = mp.get_context("fork")
+    ctx = paths.mp_context()
     with ctx.Pool(procs) as pool:
         for city, member, n, sec, cached in pool.imap_unordered(_worker, todo, chunksize=1):
             done += 1

@@ -18,7 +18,6 @@ JP: 全国の PLATEAU の索引(2026-11-14)。G空間情報センターの目録
 import datetime
 import json
 import math
-import multiprocessing as mp
 import os
 import re
 import sys
@@ -209,7 +208,7 @@ def build(all_years=False, refresh=False, procs=3, sleep_s=0.3, log=None):
     t0 = time.time()
     done = failed = 0
     if todo:
-        ctx = mp.get_context("fork")
+        ctx = paths.mp_context()
         with ctx.Pool(procs) as pool:
             for entry in pool.imap_unordered(_worker, [(d, sleep_s) for d in todo], chunksize=1):
                 have[entry["key"]] = entry
@@ -392,6 +391,12 @@ def self_test():
     check("検索: コード・ローマ字・名前・年度", [e["key"] for e in entry_for(idx, "22130")] == ["22130-2023"] and entry_for(idx, "浜松") and entry_for(idx, "hamamatsu-shi") and not entry_for(idx, "浜松", year=2020))
     pts = strip_samples(plan2)
     check("標本点が帯の中にある(すべて in_strip_many が真)", bool(in_strip_many(plan2, pts[0], pts[1], 1.0).all()))
+    try:                                                     # 並列処理(Pool)を、実際に 1 回通す(spawn でも worker が動くか。接続できない URL は、失敗として返る)
+        with paths.mp_context().Pool(2) as pool:
+            got = list(pool.imap_unordered(_worker, [({"key": "k%d" % i, "zip_url": "http://127.0.0.1:9/x.zip"}, 0.0) for i in range(3)]))
+        check("Pool(%s)で worker が動く(接続できない URL は ok=False で返る)" % paths.mp_context().get_start_method(), len(got) == 3 and not any(e["ok"] for e in got))
+    except Exception as e:                                   # noqa: BLE001
+        check("Pool で worker が動く: %s: %s" % (type(e).__name__, e), False)
     print("catalog 自己検査: %s" % ("OK" if not fails else "NG %d 件" % fails))
     return fails
 

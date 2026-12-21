@@ -383,7 +383,12 @@ def self_test():
         check("端の山が無ければ空", mountain_zones(d) == [])
     # ゲーム(scripts/airport.gd)とページの JS で、同じ値を 2 か所に持つ定数が、食い違っていない
     import re
-    gd = open(os.path.join(HERE, "..", "..", "scripts", "airport.gd"), encoding="utf-8").read()
+    gd_path = os.path.join(HERE, "..", "..", "scripts", "airport.gd")
+    if not os.path.isfile(gd_path):                         # 編集用ツールの zip には、ゲームのスクリプトが無い。この照合は飛ばす
+        print("  (scripts/airport.gd が無いので、ゲームとページの定数の照合は飛ばす)")
+        print("airport_editor 自己検査: %s" % ("OK" if n[1] == 0 else "NG(%d)" % n[1]))
+        return n[1]
+    gd = open(gd_path, encoding="utf-8").read()
     js = PAGE
     pairs = {"RUNWAY_LENGTH_AXIAL": "RWY_AX", "RUNWAY_LENGTH_CIRC": "RWY_CIRC", "CROSS_S": "CROSS_S", "RUNWAY_WIDTH": "RWY_W", "END_MARGIN": "END_MARGIN",
              "ARM_AXIAL_T0": "ARM_AX_T0", "ARM_AXIAL_T1": "ARM_AX_T1", "ARM_CIRC_S_LO": "ARM_CIRC_S_LO", "ARM_CIRC_S_HI": "ARM_CIRC_S_HI", "TAXI_END_EXT": "TAXI_END_EXT", "EXIT_START": "EXIT_START", "EXIT_LENGTH": "EXIT_LENGTH", "CIRC_TAXIWAY_OFFSET": "CIRC_TW_OFF", "TAXIWAY_WIDTH": "TW_W", "TAXIWAY_OFFSET": "TW_OFF",

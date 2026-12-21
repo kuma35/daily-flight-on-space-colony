@@ -1,0 +1,149 @@
+# 編集用ツール(tools/。地形の追加・編集)が、Windows でも動くかの自動検査(2026-12-22)。
+# Windows の実機でしか確かめられないものだけを、WinPC に残す(SPECS/city-pipeline.md「Windows で動かす」)。
+name: tools-windows
+
+on:
+  push:
+    branches: [flight-in-colony]
+    paths:
+      - "tools/**"
+      - "requirements.txt"
+      - "tools.bat"
+      - "tools.sh"
+      - "SPECS/city-pipeline.md"
+      - "SPECS/terrain-license.md"
+      - "LICENSE"
+      - "CREDITS.md"
+      - ".github/workflows/tools-windows.yml"
+  workflow_dispatch:
+    inputs:
+      network:
+        description: "国のサイトへ実際に接続する検査(city.py catalog build。約 3 分)も回す"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  selftest:
+    name: selftest (${{ matrix.os }}, Python ${{ matrix.python }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, python: "3.12" }   # tools.bat が案内する版。UTF-8 mode でなく、既定の文字コードが cp932
+          - { os: windows-latest, python: "3.15" }   # user の PC と同じ(UTF-8 mode が既定)
+          - { os: ubuntu-latest, python: "3.12" }    # Linux で、並列処理を spawn にして(Windows と同じ条件)
+    env:
+      PY_PYTHON: ${{ matrix.python }}                 # Windows の py ランチャが、この版を選ぶ(tools.bat は py -3 を使う)
+      PY_PYTHON3: ${{ matrix.python }}                # `py -3` は PY_PYTHON ではなく PY_PYTHON3 を見る
+    steps:
+      - uses: actions/checkout@v7
+      - name: 一時のユーザーデータ・データ置き場を指す(空の状態で動くことを確かめる)
+        shell: bash
+        run: |
+          echo "FLIGHT_USERDATA=$RUNNER_TEMP/userdata" >> "$GITHUB_ENV"
+          echo "FLIGHT_DATA=$RUNNER_TEMP/data" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+          allow-prereleases: true
+          cache: pip
+
+      # --- Windows: tools.bat 経由(.venv の作成・pip install・有効化の流れ自体も検査する) ---
+      - name: tools.bat で .venv を作る
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call tools.bat python --version
+          if errorlevel 1 exit /b 1
+          .venv\Scripts\python.exe -c "import sys; print(sys.version); assert sys.version.startswith('${{ matrix.python }}'), 'matrix の版と違う Python で .venv ができた'"
+      - name: 自己検査(リポジトリ)
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: call tools.bat python -I tools\checks\tools_selftest.py --out results\repo
+      - name: edit-tools.zip を作って展開する
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          call tools.bat python -I tools\pack_release_data.py --kit edit --only edit-tools --out pack
+          if errorlevel 1 exit /b 1
+          python -m zipfile -e pack\edit-tools.zip ex
+      - name: 自己検査(展開した zip の中だけ。同梱漏れを見つける)
+        if: runner.os == 'Windows'
+        shell: cmd
+        working-directory: ex/daily-flight-tools
+        run: ..\..\.venv\Scripts\python.exe -I tools\checks\tools_selftest.py --out ..\..\results\zip
+
+      # --- Linux: spawn を強制 ---
+      - name: ライブラリを入れる
+        if: runner.os != 'Windows'
+        run: pip install -r requirements.txt
+      - name: 自己検査(リポジトリ。spawn)
+        if: runner.os != 'Windows'
+        env:
+          FLIGHT_MP_START: spawn
+        run: python -I tools/checks/tools_selftest.py --out results/repo
+      - name: 自己検査(展開した zip の中だけ。spawn)
+        if: runner.os != 'Windows'
+        env:
+          FLIGHT_MP_START: spawn
+        run: |
+          python -I tools/pack_release_data.py --kit edit --only edit-tools --out pack
+          python -m zipfile -e pack/edit-tools.zip ex
+          cd ex/daily-flight-tools
+          python -I tools/checks/tools_selftest.py --out ../../results/zip
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: selftest-${{ matrix.os }}-py${{ matrix.python }}
+          path: results/
+          if-no-files-found: warn
+          retention-days: 14
+
+  network:
+    name: network (catalog build)
+    if: github.event_name == 'workflow_dispatch' && inputs.network
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      PY_PYTHON: "3.15"
+      PY_PYTHON3: "3.15"
+    steps:
+      - uses: actions/checkout@v7
+      - name: 一時のユーザーデータ・データ置き場を指す(空の状態で動くことを確かめる)
+        shell: bash
+        run: |
+          echo "FLIGHT_USERDATA=$RUNNER_TEMP/userdata" >> "$GITHUB_ENV"
+          echo "FLIGHT_DATA=$RUNNER_TEMP/data" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.15"
+          allow-prereleases: true
+          cache: pip
+      - name: catalog build(国のサイトへ接続。約 3 分)
+        shell: cmd
+        run: |
+          mkdir results
+          call tools.bat python tools\city.py catalog build > results\catalog-build.txt 2>&1
+          set RC=%errorlevel%
+          type results\catalog-build.txt
+          exit /b %RC%
+      - name: city_slots list / city.py の使い方
+        if: always()
+        shell: cmd
+        run: |
+          call tools.bat python tools\city_slots.py list > results\slots-list.txt 2>&1
+          call tools.bat python tools\city.py > results\city-usage.txt 2>&1
+          exit /b 0
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: network-windows-py3.15
+          path: results/
+          if-no-files-found: warn
+          retention-days: 14

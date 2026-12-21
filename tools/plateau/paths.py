@@ -4,9 +4,11 @@ JP: ツールが使う場所を 1 か所で決める(都市の固有値・固定
   - データ置き場(PLATEAU 由来の生データ・帯・建物・写真。git の外): 環境変数 `FLIGHT_DATA`、なければ
     `~/work/daily-flight-on-space-colony-data/plateau`(これまでの置き場。2026-11-14 以降もそのまま)。
   - ゲームのユーザーデータ(Godot の `user://`): 環境変数 `FLIGHT_USERDATA`、なければ Godot の既定
-    (`$XDG_DATA_HOME` または `~/.local/share` の `godot/app_userdata/Daily Flight on Space Colony`)。
+    (Linux: `$XDG_DATA_HOME` または `~/.local/share` の `godot/app_userdata/Daily Flight on Space Colony`。
+    Windows: `%APPDATA%\\Godot\\app_userdata\\Daily Flight on Space Colony`)。
 """
 import os
+import sys
 
 PROJECT_NAME = "Daily Flight on Space Colony"
 
@@ -21,7 +23,12 @@ def user_dir():
     env = os.environ.get("FLIGHT_USERDATA")
     if env:
         return os.path.expanduser(env)
-    base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
+    if sys.platform == "win32":                           # Godot の既定: %APPDATA%\\Godot\\app_userdata\\<名前>
+        base = os.environ.get("APPDATA") or os.path.expanduser("~/AppData/Roaming")
+        return os.path.join(base, "Godot", "app_userdata", PROJECT_NAME)
+    if sys.platform == "darwin":
+        return os.path.join(os.path.expanduser("~/Library/Application Support"), "Godot", "app_userdata", PROJECT_NAME)
+    base = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")  # win-ok: Linux の既定
     return os.path.join(base, "godot", "app_userdata", PROJECT_NAME)
 
 
@@ -39,3 +46,15 @@ def terrain_path(name):
     used = os.path.join(user_dir(), "terrain", name)
     lib = os.path.join(user_dir(), "terrain_library", name)
     return used if os.path.isdir(used) or not os.path.isdir(lib) else lib
+
+
+def mp_context():
+    """Return a multiprocessing context: fork where it exists, else spawn (JP: 並列処理の context。fork があれば fork、Windows は spawn).
+
+    JP: 環境変数 `FLIGHT_MP_START=spawn` で、Linux でも spawn を強制できる(Windows と同じ条件の検査用。`tools/checks/tools_selftest.py`)。
+    """
+    import multiprocessing as mp
+    want = os.environ.get("FLIGHT_MP_START")
+    if want not in mp.get_all_start_methods():
+        want = "fork" if "fork" in mp.get_all_start_methods() else "spawn"
+    return mp.get_context(want)

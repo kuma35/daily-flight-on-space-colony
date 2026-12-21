@@ -32,7 +32,7 @@ OUT=os.path.expanduser(sys.argv[2]).rstrip('/')+'/'
 check_outside_git(OUT)
 os.makedirs(OUT,exist_ok=True)
 h=np.load(D+'height.npy'); mk=np.load(D+'mask.npy'); wc=np.load(D+'water_class.npy'); ws=np.load(D+'water_surface_m.npy')
-meta=json.load(open(D+'meta.json')); c=meta['cell_m']; rows,cols=h.shape
+meta=json.load(open(D+'meta.json', encoding="utf-8")); c=meta['cell_m']; rows,cols=h.shape
 R=3000.0; HALF=math.pi*R/3/2; LEN=15000.0
 # 水面の高さで、水の升の標高を置き換える
 hh=h.copy(); hh[wc>0]=ws[wc>0]
@@ -167,7 +167,7 @@ json.dump({'lake_center_m':[lx,ly],'bearing':bearing,'pca_bearing':PCA_BEARING,'
            'stem_offsets':{('%.1f'%a_):stem_offsets(a_) for a_ in angles_ref},
            'corner_margins_m':{('%.1f'%a_):{'SE':corner_margin(a_,1),'NE':corner_margin(a_,-1)} for a_ in angles_ref},
            'se_corner_inside_boundary_angles':se_cross,
-           'stats':S},open(OUT+'strips.json','w'),ensure_ascii=False,indent=1)
+           'stats':S},open(OUT+'strips.json','w', encoding="utf-8"),ensure_ascii=False,indent=1)
 print('南東の角が整備範囲の内外を切り替える角度: %s'%(['%.2f°'%v_ for v_ in se_cross]))
 for a_ in (70.0,69.5): print('  %.1f°: 南東の角 %+d m、北東の角 %+d m'%(a_,corner_margin(a_,1),corner_margin(a_,-1)))
 # --- 画像

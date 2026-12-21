@@ -181,7 +181,7 @@ def main():
     res = {"name": name, "origin": [lat0, lon0, h0],
            "image": image, "positions": positions, "uvs": uvs,
            "indices": indices, "kinds": kinds}
-    json.dump(res, open(out, "w"), ensure_ascii=False)
+    json.dump(res, open(out, "w", encoding="utf-8"), ensure_ascii=False)
     print("面", len(rings), "三角形", len(indices), "頂点", len(positions),
           "UV あり面", len(uv_of), "スキップ", skipped, "画像", image)
     xs = [p[0] for p in positions]

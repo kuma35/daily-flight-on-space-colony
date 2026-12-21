@@ -368,12 +368,16 @@ def self_test():
             expect("出力先: ほかの git 作業ツリーの中も拒否", False)
         except SystemExit:
             expect("出力先: ほかの git 作業ツリーの中も拒否", True)
-        os.symlink(REPO_ROOT, os.path.join(td, "link"))
         try:
-            check_outside_git(os.path.join(td, "link", "x"))
-            expect("出力先: リポジトリへのシンボリックリンク経由も拒否", False)
-        except SystemExit:
-            expect("出力先: リポジトリへのシンボリックリンク経由も拒否", True)
+            os.symlink(REPO_ROOT, os.path.join(td, "link"))  # win-ok: 失敗したら飛ばす
+        except (OSError, NotImplementedError):               # Windows は、権限が無いと作れない。この項目だけ飛ばす
+            print("  (シンボリックリンクを作れないので、リンク経由の検査は飛ばす)")
+        else:
+            try:
+                check_outside_git(os.path.join(td, "link", "x"))
+                expect("出力先: リポジトリへのシンボリックリンク経由も拒否", False)
+            except SystemExit:
+                expect("出力先: リポジトリへのシンボリックリンク経由も拒否", True)
         try:
             check_outside_git(os.path.join(td, "plain", "out"))
             expect("出力先: .git の無い一時フォルダは許可", True)

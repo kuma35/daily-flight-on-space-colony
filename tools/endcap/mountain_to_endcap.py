@@ -33,13 +33,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 GSI = os.path.join(os.path.dirname(HERE), "gsi")
 sys.path.insert(0, HERE)
 sys.path.insert(0, GSI)
+sys.path.insert(0, os.path.join(os.path.dirname(HERE), "plateau"))
+import paths  # noqa: E402
 import dem_fetch  # noqa: E402
 import mountain_survey as ms  # noqa: E402
 import photo_bake  # noqa: E402
 import photo_fetch  # noqa: E402
 import provdb  # noqa: E402
 
-DEFAULT_OUT = os.path.expanduser("~/.local/share/godot/app_userdata/Daily Flight on Space Colony/endcap")
+DEFAULT_OUT = os.path.join(paths.user_dir(), "endcap")          # OS ごとの user://(Linux は ~/.local/share/godot/app_userdata/...)
 SURVEY_DIR = ms.OUT_DIR
 LAYERS = ("dem5a", "dem5b", "dem5c", "dem10b")
 N_PHI = 720                      # 角度の分割(0.5° おき)

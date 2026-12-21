@@ -94,10 +94,10 @@ def main():
         if pad_h <= 0:
             print("警告: %s: 建物の底の高さ %.2f m は、高度 0 以下。床に切り抜く(cut)。`bldg_to_strip.py` は **--allow-cut が要る**(無いと、建物が表から消える)" % (a.get("name", gid), pad_h))
             height[inside] = 0.0
-            flags[inside] = ((flags[inside] | FLAG_COVERED | FLAG_CUT) & ~water).astype(np.uint8)
+            flags[inside] = ((flags[inside] | FLAG_COVERED | FLAG_CUT) & (~water & 0xFF)).astype(np.uint8)
         else:
             height[inside] = pad_h
-            flags[inside] = ((flags[inside] | FLAG_COVERED) & ~FLAG_CUT & ~water).astype(np.uint8)
+            flags[inside] = ((flags[inside] | FLAG_COVERED) & (~FLAG_CUT & 0xFF) & (~water & 0xFF)).astype(np.uint8)
         done.append({"gml_id": gid, "name": a.get("name", ""), "cells": n, "pad_height_m": pad_h, "margin_m": margin,
                      "footprint_m": [w, d], "yaw_deg": float(r[6])})
         print("%s: セル %d 個を高さ %.2f m に揃えた(フットプリント %.0f×%.0f m + 余白 %.0f m)" % (a.get("name", gid), n, pad_h, w, d, margin))
