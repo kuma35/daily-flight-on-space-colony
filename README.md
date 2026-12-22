@@ -30,7 +30,7 @@ G.K.オニールの島3号型のスペースコロニー内で航空機を飛ば
 | GPU | Vulkan に対応した GPU(Forward+ を使います)。**Vulkan が使えない・古い GPU は、互換レンダラー(OpenGL)で起動できます**: `run.sh --compat` / `run.bat --compat`(動作は、上の機種で起動と描画を確認。古い GPU での確認は、下記「動作確認」参照) |
 | 最低(実測) | Intel Core i5-7400 / **Intel HD Graphics 630**(内蔵) / RAM 約 15 GB の Linux で、1280×720、約 27 fps(目標 24 fps の内) |
 | メモリ(実測) | 上の機種で、F-16 の場面を 40 秒動かしたとき、プロセスの最大は **地形つき(full)で約 1.1 GB、地形なし(lite)で約 0.4 GB**(既定の Vulkan。`--compat` では約 0.9 GB / 0.4 GB)。内蔵 GPU は、このほかに主メモリを使います。**メモリ 4 GB の PC(i7-3517U)では、full は重く、複雑な地形・建物でフリーズ・落ちることがありました**(下の「動作確認」)。まず lite から |
-| ディスク | 遊ぶだけの zip は、ダウンロード 25〜163 MB(下の表)、展開後は約 1.3〜1.7 倍。 リプレイを「録画」すると一旦 avi ファイルに記録するので更に増えます。 |
+| ディスク | 遊ぶだけの zip は、ダウンロード 25〜164 MB(下の表)、展開後は約 1.3〜1.7 倍。 リプレイを「録画」すると一旦 avi ファイルに記録するので更に増えます。 |
 | 入力 | キーボードだけで遊べますが、 航空機はフライトスティック型のジョイスティック推奨(動作確認は Saitek Cyborg V.1 (スティックXY+ひねり,スロットルレバー))。 ジョイパッド未確認。 |
 
 ### B. 自分で地形を追加・編集する
@@ -54,13 +54,13 @@ githubの Releases のページからダウンロード、 または `gh` コマ
 
 | zip | 中身 | 大きさ(約) | こんな人に |
 |---|---|---|---|
-| `play-full-linux-x86_64.zip` | ゲーム + 地形・機体モデル + Godot 4.7.1 | 155 MB | Linux 用 |
-| `play-full-windows-x86_64.zip` | 同上(Windows 版の Godot) | 163 MB | Windows 用 |
+| `play-full-linux-x86_64.zip` | ゲーム + 地形・機体モデル + Godot 4.7.1 | 156 MB | Linux 用 |
+| `play-full-windows-x86_64.zip` | 同上(Windows 版の Godot) | 164 MB | Windows 用 |
 | `play-lite-linux-x86_64.zip`<br>`play-lite-windows-x86_64.zip` | ゲーム + 機体モデル + 空港だけ(**地形なし = 平らなコロニー**)+ Godot | 101 MB<br>109 MB | メモリが少ない・回線が細い人向け |
 | `play-full-nogodot.zip` | 地形つき。**Godot なし**(Linux・Windows 共通) | 79 MB | 別途 Godot 4.7 インストールする人 |
 | `play-lite-nogodot.zip` | 地形なし。Godot なし | 25 MB | 最小構成 |
 
-1. zip 取得。例(`gh`): `gh release download preview-20261219-01 -R kuma35/daily-flight-on-space-colony -p 'play-full-linux-x86_64.zip' -p SHA256SUMS`
+1. zip 取得。例(`gh`): `gh release download preview-20261223-01 -R kuma35/daily-flight-on-space-colony -p 'play-full-linux-x86_64.zip' -p SHA256SUMS`
 2. (任意)壊れていないか確かめる。Linux: `sha256sum -c --ignore-missing SHA256SUMS`。
    Windows: `certutil -hashfile play-full-windows-x86_64.zip SHA256` の値を `SHA256SUMS` と見比べる。
 3. 展開する(full は `daily-flight-play-full-<版>/` フォルダ、lite は `daily-flight-play-lite-<版>/` フォルダに展開される。`<版>` は Release のタグ `preview-YYYYMMDD-NN` の `YYYYMMDD-NN`(日付 + 連番)で、作り直すたびに変わるので、前の版を消さずに展開できる。正確な名前は各 Release の本文に書いてある。`preview-20261212` 以前は版なしの `daily-flight-play-full/`・`-lite/`)。 Windows は、展開先のパスに日本語を含めない事をお勧めします(手元の Linux PC では `/tmp` の下に展開しています)。
@@ -112,7 +112,8 @@ githubの Releases のページからダウンロード、 または `gh` コマ
 2. このリポジトリを clone します(または zip でダウンロード)。
 3. **配布データ**(地形・富士山・機体モデル)を、同じ Releases の `play-full-nogodot.zip`(79 MB)をダウンロードして取得します。
    これを展開すると、`daily-flight-play-full-<版>/userdata/godot/app_userdata/Daily Flight on Space Colony/` の下に
-   `terrain/`(倉敷・奥多摩・浜松)と `endcap/` と `models/` があります。
+   `terrain/`(倉敷・奥多摩 + 架空の団地・浜松)と `endcap/` と `models/` があります。
+   前の版のデータを入れた人は、`terrain/okutama2` を消してから入れます(今の版は `terrain/okutama2_danchi` で、同じ場所を使います)。
    **この中身を、下記「ユーザーデータのフォルダ」へコピー**します(`home.cfg`・`lod2_colliders.cfg`・`hidden_buildings.cfg` は、自分で設定した人は、上書きしないでください。旧版で `endcap/north/` を置いた人は、`endcap/south/` に改名し、中の `meta.json` の `"side"` を `"south"` に)(出典の文は、同じ zip の `CREDITS-*.txt`・`NOTICE-*.txt`)。
 4. clone または zip を展開したフォルダ内(ユーザーデータのフォルダではない方)で、以下の通り起動します:
 
