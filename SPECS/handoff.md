@@ -25,7 +25,41 @@
    折り返さなくてよい(その前後で折り返す)。新しく書く・直す部分
    から守る(既存の行を一括で折り返し直さない)。
 
-## 最新の引き継ぎ(2026-12-22 編集用ツールを Windows で動かす・Actions と実機の検査)
+## 最新の引き継ぎ(2026-12-23 Release preview-20261223-01)
+
+**状態**: `flight-in-colony` は `7d58280` まで **push 済み**。
+Release は **`preview-20261223-01`**(prerelease。遊ぶ用 6 zip・
+`edit-tools.zip`・`SHA256SUMS`)。zip の元のコミットは `f8b78be`、
+タグのコミットは README の `7d58280`。古い `preview-20261219-01`
+はタグごと消した。ログインなしの取得と SHA256SUMS の照合は OK。
+この節もコミット・push する。未コミットは、user の別作業
+(`CREDITS.md`・`tools/gsi/provenance.sqlite`・未追跡の
+itami/osaka)だけ。手元の出力フォルダは
+`play-20261223-01` だけ残した(古い 6 個は user の指示で削除)。
+
+**今回の内容**: ワールドガチャ以外の GeoJSON の警告
+(`SPECS/worldgacha.md`)、小さい窓の文字の大きさ
+(`SPECS/ui-scale.md`。推奨の最小 1024x768。確認用は
+`godot4 --path . -- --window=1024x768`)。full の zip のセクタ 2 は
+`okutama2_danchi`(架空の団地つき)。
+
+**次の作業**:
+1. 今回の zip を、開発機以外(Windows など)で確かめる。
+2. `SPECS/pending-checks.md` の「2026-12-23 小さい画面の文字の
+   大きさ」の残り。
+3. 伊丹・大阪の都市追加の続き(上の未コミット)。Release を
+   作るときは、`CREDITS.md` と `provenance.sqlite` を stash する。
+4. 直していない軽い指摘(critic): `run.bat` では `--window=` が
+   効かない(cmd が `=` で区切る)。`city_slots.py migrate` は、
+   旧い実フォルダの `meta.json` のセクタが 0/2/4 以外だと、枠を
+   空にしたまま止まる(データは残る)。
+5. 前の節から残る確認: `SPECS/pending-checks.md` の「2026-12-22
+   編集用ツールの Windows 実機確認」の残り(WinPC)。
+
+---
+**(これより後ろは過去の引き継ぎ。特に必要なときだけ読む)**
+
+## 以前の節(2026-12-22。当時の最新: 編集用ツールを Windows で動かす・Actions と実機の検査)
 
 **状態**: `flight-in-colony` は `a2d5700` まで **push 済み**
 (`c4c65e3`・`77e882b`・`a2d5700` と、その前のガチャ `b69a69d`
