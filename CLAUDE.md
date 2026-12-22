@@ -18,6 +18,12 @@
 
 スペースコロニー内を飛行したい
 
+## ユーザー種別(2026-12-23 user 指示)
+
+- **user**: 開発者。claude のユーザー。
+- **claude**: claude 自身。
+- **player**: 開発者が開発したゲームをプレイするだけの人。開発者ではない。user が player を兼ねることがある。「player」とあるときは、開発者の視点ではなく、ゲームをプレイする視点で考える。
+
 ## 決定事項の要点(2026-10-28)
 
 詳細と理由は `SPECS/principles.md`(開発原則・飛行・地形・公開の方針)・`SPECS/scenery.md`・`SPECS/plan.md`(開発計画)と `AIRCRAFT.md` にある(`SPEC.md` は `SPECS/` の目次)。
