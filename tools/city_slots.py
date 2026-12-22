@@ -31,7 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "plateau"))
 import paths  # noqa: E402
 
-NAME_RE = re.compile(r"^(?=.{1,32}$)[a-z][a-z0-9]*(?:_[a-z0-9]+)*$")      # 都市の名前(フォルダ名に使うので、パスの文字・`__`・末尾の `_` は許さない)
+NAME_RE = re.compile(r"^(?=.{1,32}$)[a-z][a-z0-9]*(?:[_-][a-z0-9]+)*$")   # 都市の名前(フォルダ名に使うので、パスの文字・`__`・末尾の `_` は許さない。`-` は lite の zip の `airport-only`)
 MARKER = ".from_library"
 LAND_SECTORS = (0, 2, 4)
 
@@ -43,7 +43,7 @@ class SlotError(Exception):
 def check_name(name):
     """Refuse a city name that is not a plain folder name (JP: パスの文字を含む名前は断る)."""
     if not NAME_RE.match(name or ""):
-        raise SlotError("都市の名前は、半角の英小文字で始まり、英小文字・数字・_ だけ: %r" % name)
+        raise SlotError("都市の名前は、半角の英小文字で始まり、英小文字・数字・_・- だけ: %r" % name)
 
 
 def godot_running():
@@ -221,7 +221,12 @@ def cmd_use(name, sector=None, copy=False, force=False):
                 shutil.copytree(s_, d_) if os.path.isdir(s_) else shutil.copy2(s_, d_)
             else:
                 try:
-                    os.symlink(os.path.abspath(s_), d_)  # win-ok: 失敗したらコピーへ
+                    # 相対リンク(遊ぶ用のフォルダごと移しても、切れない)。tmp と置き先は同じ深さ
+                    try:
+                        target = os.path.relpath(os.path.realpath(s_), os.path.realpath(tmp))
+                    except ValueError:                      # Windows で実体が別ドライブ(ジャンクションなど)だと、相対にできない
+                        target = os.path.abspath(s_)
+                    os.symlink(target, d_)  # win-ok: 失敗したらコピーへ
                 except (OSError, NotImplementedError):      # Windows は、管理者か開発者モードでないと作れない。コピーに切り替える
                     if not copy:
                         print("  シンボリックリンクを作れないので、コピーに切り替える。注意: ゲームで編集したコース(course.json)は、枠のコピーにだけ書かれ、"
@@ -279,6 +284,8 @@ def cmd_migrate(apply, replace_library=False, force=False):
     if not legacy:
         print("旧い実フォルダは無い(移行するものなし)")
         return
+    for n in legacy:                                         # 事前検査: 途中の `use` で断られると、枠から退避したままになるので、先に断る
+        check_name(n)
     stamp = datetime.datetime.now().strftime("%Y%m%d")
     secs = {}
     for n in legacy:                                         # 事前検査: 同じセクタに旧い実フォルダが 2 つあると、途中で止まるので、先に断る
@@ -374,6 +381,9 @@ def self_test():
     check("migrate: 枠はリンクの形になった(リンクを作れない環境ではコピー)", link_ok(os.path.join(slot_dir, "a", "height.f32")) and os.path.exists(os.path.join(slot_dir, "a", MARKER)))
     check("migrate: 枠から読める(リンクの先)", open(os.path.join(slot_dir, "a", "height.f32"), "rb").read() == b"x" * 10)
     check("migrate: 元の実フォルダを退避した", len(os.listdir(os.path.join(paths.data_root(), "backup"))) == 2)
+    lnk = os.path.join(slot_dir, "a", "height.f32")
+    check("migrate: リンクは相対(フォルダごと移せる)", not os.path.islink(lnk) or not os.path.isabs(os.readlink(lnk)))
+    check("名前: lite の zip の airport-only を受け付ける", NAME_RE.match("airport-only") and not NAME_RE.match("a-") and not NAME_RE.match("a/b"))
     cmd_use("c", force=True)
     check("use: 同じセクタの a が、枠から外れた", not os.path.exists(os.path.join(slot_dir, "a")) and os.path.exists(os.path.join(slot_dir, "c")))
     check("use: ライブラリの a は残る", read_meta(os.path.join(lib_dir, "a")) is not None and os.path.exists(os.path.join(lib_dir, "a", "height.f32")))

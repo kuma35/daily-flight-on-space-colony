@@ -3,7 +3,8 @@
 JP: ツールが使う場所を 1 か所で決める(都市の固有値・固定の個人パスを、各ツールに書かない)。
   - データ置き場(PLATEAU 由来の生データ・帯・建物・写真。git の外): 環境変数 `FLIGHT_DATA`、なければ
     `~/work/daily-flight-on-space-colony-data/plateau`(これまでの置き場。2026-11-14 以降もそのまま)。
-  - ゲームのユーザーデータ(Godot の `user://`): 環境変数 `FLIGHT_USERDATA`、なければ Godot の既定
+  - ゲームのユーザーデータ(Godot の `user://`): 環境変数 `FLIGHT_USERDATA`。なければ `FLIGHT_PLAY`(遊ぶ用の zip を
+    展開したフォルダ)の中の `userdata/`。どちらも無ければ Godot の既定
     (Linux: `$XDG_DATA_HOME` または `~/.local/share` の `godot/app_userdata/Daily Flight on Space Colony`。
     Windows: `%APPDATA%\\Godot\\app_userdata\\Daily Flight on Space Colony`)。
 """
@@ -23,6 +24,13 @@ def user_dir():
     env = os.environ.get("FLIGHT_USERDATA")
     if env:
         return os.path.expanduser(env)
+    play = os.environ.get("FLIGHT_PLAY")
+    if play:                                              # 遊ぶ用の zip は、run.sh / run.bat が user:// を中の userdata/ へ向ける
+        play = os.path.abspath(os.path.expanduser(play.strip('"')))
+        if not os.path.isdir(os.path.join(play, "game")):  # 指定違いのまま、別の場所へ書かない
+            raise SystemExit("FLIGHT_PLAY は、遊ぶ用の zip を展開したフォルダ(game/ がある)を指定する: %s" % play)
+        godot = "Godot" if sys.platform == "win32" else "godot"  # win-ok: OS ごとの Godot のフォルダ名
+        return os.path.join(play, "userdata", godot, "app_userdata", PROJECT_NAME)
     if sys.platform == "win32":                           # Godot の既定: %APPDATA%\\Godot\\app_userdata\\<名前>
         base = os.environ.get("APPDATA") or os.path.expanduser("~/AppData/Roaming")
         return os.path.join(base, "Godot", "app_userdata", PROJECT_NAME)

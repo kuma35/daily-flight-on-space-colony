@@ -10,11 +10,26 @@ Claude は headless のチェックと、`DISPLAY=:0` での描画チェッ
 
 実機の起動: `godot4 --path .`(部屋から始まる。`E` で屋外へ)。
 
+## 2026-12-22 編集用ツールの Windows 実機確認(WinPC)
+
+手順は `SPECS/city-pipeline.md` の「Windows で動かす」、バッチは `tools/winpc/`。結果は共有の `xfer/results/`。
+
+- [x] Python 3.15.3 と `tools.bat`(2026-12-22)
+- [x] ツールの `user://` の場所が、Godot の既定と一致する
+- [x] 開発者モードなし・非管理者で、`use` がコピーに切り替わる
+- [x] Godot の起動中は、`use` が止まる(`tasklist`)
+- [x] ツールの Python から、ブラウザが開く(`webbrowser.open`)
+- [ ] 地図のページ(`city.py <都市> plan`)が、ブラウザで開く
+- [ ] ゲームが、ツールで置いた都市を、実際に読み込む(フォルダが同じことは確認済み)
+- [ ] `FLIGHT_PLAY`: PowerShell で `$env:FLIGHT_PLAY = "C:\work\daily-flight-play"` → `tools.bat python tools\city_slots.py slots` に、遊ぶ用のフォルダの `userdata` が出る(次の `edit-tools.zip` で。`go.bat fresh` で展開し直す)
+
+### メモ
+
 ## 2026-12-20 ワールドガチャの地形を陸に取り込む(PC。未コミット。`SPECS/worldgacha.md`)
 
 - [ ] ゲームを終了して `python3 tools/city.py assign okutama2_danchi 2`(または空いているセクタ)→ `godot4 --path .`。東の空き地(軸方向 +10 km 付近)に、団地の地形・池・建物が見える。奥多摩の山との境がおかしくない。
 - [ ] 建物 3000 棟が増えたときの、フレーム時間(目標 41.7 ms 内)。重ければ、計画の `buildings.max_count` を下げる。
-- [ ] 建物が斜面で浮く・埋まる所が無いか(`max_spread` 2.5 m)。
+- [x] 建物が斜面で浮く・埋まる所が無いか(`max_spread` 2.5 m)。
 - [ ] 元に戻す: `city.py assign okutama2 2`(派生の陸はライブラリに残る)。
 - [ ] **複数のガチャ地形・`city.py <都市> gacha`・右ペイン・丸数字・向きのつまみ**(2026-12-20): `python3 tools/city.py okutama2 gacha`(実ブラウザ)で、ガチャを足す・丸数字や枠のドラッグで動く・南のつまみで向きが変わる(Shift で 5° 刻み)・番号の上下・削除・「保存して貼る」が通る。建物の足切り(city / 全部出す)の違い。重なりは先の番号が優先。
 - [x] **地面の道路・線路・田・森・公園**(2026-12-20): 派生の陸の地面に、道路網・線路・駅・森・田・公園が出る。道が地形に沿い、建物の箱と合う。縮尺の違和感が消えたか(消えなければ、見た目の何が変か教える)。
@@ -24,7 +39,7 @@ Claude は headless のチェックと、`DISPLAY=:0` での描画チェッ
 
 ## 2026-12-18 tools.sh / tools.bat / run.sh の統合(PC。未コミット)
 
-- [ ] **Windows 11 で `tools.bat`**: 初回に `.venv` が作られ、ライブラリが入る。`tools.bat python tools\city.py` が動く。引数なしで `(.venv)` の cmd に入り、`exit` で戻る。
+- [x] **Windows 11 で `tools.bat`**: 初回に `.venv` が作られ、ライブラリが入る。`tools.bat python tools\city.py` が動く。引数なしで `(.venv)` の cmd に入り、`exit` で戻る。
 - [x] Linux で `bash tools.sh`(`.venv` が有効な shell)・`source tools.sh`・`.venv` を消した状態からの初回作成を確認(user、2026-12-18。引数つきは Claude が scratchpad で確認)。
 - [x] リポジトリ直下の `bash run.sh --compat` が起動、`--verify` は「zip 版だけ」と出る(user、2026-12-18)。zip 版の `run.sh` が従来どおりであること(次の Release で)。
 
@@ -42,7 +57,7 @@ Claude は headless のチェックと、`DISPLAY=:0` での描画チェッ
 - [ ] リプレイ(対戦の記録)で 9(From Tgt)・0(To Tgt): 標的を撃破したとき、爆発が収まるまで(敵機 約 2.2 秒)その場の撃破位置を見て、そのあと次の標的へ移る(跳ばない)。バルーンは約 0.9 秒で次へ
 - [ ] 標的を手動で選び直す(F7 を使わない、記録の中の選択)・撃破以外で選択が変わる場合は、すぐ切り替わる。選択が無い(対戦以外)でも、最も近い標的が入れ替わってカメラが跳ばない
 - [ ] 標的が全部無くなる(全部撃破した後、または標的の無い記録)と、9・0 とも Chase に替わる(0 でも自機の外観が出る)
-- [ ] ✈ メニュー(F2)で「室内」を選ぶと、パネルが空にならず「室内には、設定する項目がありません。…」の 1 行が出る(ロボット・ビークルの屋外の項目は出ない。ほかの機体の表示は変わらない)
+- [x] ✈ メニュー(F2)で「室内」を選ぶと、パネルが空にならず「室内には、設定する項目がありません。…」の 1 行が出る(ロボット・ビークルの屋外の項目は出ない。ほかの機体の表示は変わらない)
 - [x] purge の表示(「消すもの」「残すもの」「まだ消していません。本当に消すには --yes を付ける」。2026-12-12 user 確認 OK)
 
 ### メモ

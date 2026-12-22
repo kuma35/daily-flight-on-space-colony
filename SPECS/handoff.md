@@ -25,33 +25,149 @@
    折り返さなくてよい(その前後で折り返す)。新しく書く・直す部分
    から守る(既存の行を一括で折り返し直さない)。
 
-## 最新の引き継ぎ(2026-12-19 自動着陸の機種対応)
+## 最新の引き継ぎ(2026-12-22 編集用ツールを Windows で動かす・Actions と実機の検査)
 
-**状態**: `flight-in-colony`、`890e596` から**未コミット**。user 要望:
-F-4EJ・零戦・SPAD XIII で ILS 自動着陸、UH-1J は滑走路の交差点へ
-(進入角 9°・垂直降下なし)。実装済み・headless 試験は合格(下)。
-**次**: critic のレビュー → user の確認 → コミット。実機の確認は
-`SPECS/pending-checks.md` 末尾の「2026-12-19 自動着陸の機種対応」。
+**状態**: `flight-in-colony` は `a2d5700` まで **push 済み**
+(`c4c65e3`・`77e882b`・`a2d5700` と、その前のガチャ `b69a69d`
+ほか 3 件)。GitHub Actions `tools-windows` は最新が全部緑
+(windows-latest × Python 3.12・3.15、ubuntu spawn。手動の
+`network=true` の catalog build も 307 件・失敗 0)。その後の
+`FLIGHT_PLAY` の追加・`city_slots.py` の修正・`tools/winpc/`
+などは **コミット済み・未 push**。作業ツリーに残る未コミット
+は、user の別作業: `CREDITS.md`・`tools/gsi/provenance.sqlite`・
+未追跡の itami/osaka。
 
-**変更**: `scripts/f16_autoland.gd`(機種の値・直結 FCS・尾輪式の
-3 点姿勢・速度のアンチワインドアップ)、`scripts/heli_autoland.gd`
-(新規)、`scripts/f16_scene.gd`(`_toggle_autoland`・
-`_start_heli_autoland`・`_step_heli_autoland`)、`scripts/airport.gd`
-(`crossing()`)、検査(`autoland_check`・`autoland_matrix_check`・
-`autoland_sim` は `AC=<機種>`、`heli_autoland_check` 新規)、
-`docs/aircraft-keys.html` と artifact、`SPECS/aircraft-types.md`・
-`airport.md`。詳細は `aircraft-types.md` の「自動着陸の機種対応」。
+**次**: 1) push(user の指示を待つ)。
+2) `SPECS/pending-checks.md` の「2026-12-22 編集用ツールの
+Windows 実機確認」の残り 3 件(ゲームが都市を読む・
+地図のページ・`FLIGHT_PLAY`)。WinPC で確かめるには、`edit-tools.zip` を
+作り直して(コミット後)共有へ置き、`go.bat fresh` で展開
+し直す(今の共有の zip は `FLIGHT_PLAY` より前)。
 
-**試験結果**: 行列試験 F-16・零戦・SPAD は 90/90、F-4EJ は 89/90
-(1 件の沈下 3.42 m/s。墜落の上限 4.5 より下。高速・ずれの極端な件)。
-ヘリ 11 ケース合格(仰角 7.4〜10.7°・着陸帯から約 4 m・沈下 0.3〜0.6
-m/s。背を向けた開始・パスより高い・低空の開始を含む)。critic の
-指摘(加速度の機首軸への回転・横ずれ中に降りない・高さ下限 10 m と
-30 m までの上昇・着陸帯の固定・滑走中はコレクティブを下げない)は
-反映済み。場面側(U の開始・解除)は headless では未試験(実機で)。
-**仮の値**(ヘリの進入角・減速など)は user の実機確認で直す。
-個別の再現: `AC=<機種> godot4 --headless --script <one.gd>` 型の
-単発は、`autoland_sim.gd` の `run()` を使う。
+**決定と実施(2026-12-22)**: 遊ぶ用 zip は `user://` が
+`<zip>/userdata` なので、ツールに `FLIGHT_PLAY=<展開した
+フォルダ>` を足した(`paths.user_dir()`。`FLIGHT_USERDATA` が
+優先。`game/` が無ければ止まる)。WinPC のバッチと指示書は
+`tools/winpc/` に入れた(正本。共有へコピーして使う。
+`.gitattributes` で CRLF を保つ)。自己検査 27 本は OK(Linux)。
+
+**今回の内容**:
+- 検査: `tools/checks/win_compat_check.py`(静的。`# win-ok: 理由`
+  で許可)・`tools_selftest.py`(全 `--self-test` + `city_check.py`
+  を 1 本ずつ。`--out DIR` でファイルに書く。`FLIGHT_MP_START=spawn`)・
+  `.github/workflows/tools-windows.yml`(`gh run list/watch/download`
+  で結果を読む)。手順は `SPECS/city-pipeline.md` の「Windows で
+  動かす」。CLAUDE.md にも 1 項目。
+- 直したもの: 並列処理は `paths.mp_context()`(fork が無ければ
+  spawn)。`paths.user_dir()` は Windows で `%APPDATA%`。`paths.
+  console_safe()`(cp1252 のパイプで日本語が落ちる)。`city_slots.py`
+  の `godot_running()` は Windows で `tasklist`、`use` は symlink を
+  作れなければコピー(警告。ゲームで編集した course.json がライブ
+  ラリへ戻らない)。numpy 2 の uint8 の `~` の溢れ(`lake_level.py`・
+  `terrain_pads.py`)。encoding 無しの `open()` に utf-8。
+  `edit-tools.zip` に `tools/gacha/` と検査を同梱(ガチャが漏れていた)。
+- **WinPC の実機の結果**(共有 `xfer/results/tools-20261222-0715/`・
+  `go1-*`・`go2-*`): Python 3.15.3 と `tools.bat` OK、`user://` の
+  場所は Godot の既定と一致、開発者モードなし・非管理者で `use` は
+  コピーに切り替わる、Godot 起動中の `use` は止まる(`tasklist`)、
+  ブラウザは開く。**未確認**: ゲームが、ツールで置いた都市を実際に
+  読み込むこと(フォルダが同じことは確認)。地図のページ
+  (`city.py plan`)が開くことも未確認(開いたのは `webbrowser.open`
+  の試験だけ)。
+
+**WinPC の環境メモ**: ツールは `C:\dfsc_tools\daily-flight-tools`
+(`setup-tools.bat`)。作業は `C:\dfsc_work`。結果は
+`C:\dfsc_tools_results\`。遊ぶ用 zip は `C:\work\daily-flight-play`。
+一般ユーザーは `C:\` 直下にファイルを作れない・cmd は UNC を作業
+フォルダにできない・PowerShell では `Microsoft.PowerShell.Core\
+FileSystem::\\tsclient\xfer\...`・PowerShell 7 から Windows
+PowerShell 5 の `Expand-Archive` はモジュールが読めない(`tar -xf`
+を使う)・`py -3` は `PY_PYTHON3` を見る。共有の `edit-tools.zip` は
+`a2d5700` の内容(コードを変えたら作り直す)。
+
+---
+
+**(これより後ろは過去の引き継ぎ。特に必要なときだけ読む)**
+
+## 過去の引き継ぎ(2026-12-21 ワールドガチャの地形を、任意の陸へ複数貼る。当時の最新)
+
+**状態**: `flight-in-colony` は `b69a69d`(ワールドガチャ。
+当時は push していない。のちに push 済み)。その前は `b648324`(itami の出典・push 済み
+かは `git status` で)。作業ツリーの未コミットは、user の別作業
+(`CREDITS.md` の PLATEAU 大阪市などの行・`SPECS/handoff.md`・
+`tools/gsi/provenance.sqlite`・未追跡の itami/osaka の設定と計画)
+だけ。ガチャの変更はすべてコミット済み(critic のレビュー済み・
+指摘は反映済み)。
+**次**: 1) user が実機で確認(`SPECS/pending-checks.md` の
+「2026-12-20 ワールドガチャ…」の節。ゲーム終了後に
+`python3 tools/city.py assign okutama2_danchi 2` → `godot4 --path .`。
+縮尺の違和感が消えたか・建物 3000 棟のフレーム時間・斜面の建物)。
+2) 実ブラウザで `python3 tools/city.py <都市> gacha` のページ(丸数字・
+向きのつまみ・ファイル選択の取り込み・航空写真の下絵)。
+3) push は user の指示で(push 前に個人情報の確認)。
+
+**今回の内容**(詳細・規則・user 向けの取得手順は
+`SPECS/worldgacha.md`):
+- `tools/gacha/gacha.py`: `import`(16-bit・標高範囲・bbox を検査)・
+  `make`・`check`・`list`・`plan`。計画は v2(`pastes` の一覧。旧い
+  1 つ分は読むとき変換。`okutama2_danchi` は変換後も同じ結果)。派生の
+  陸 = `<元>_gacha_<名前>`(名前を省くと g1, g2 …)。先の番号が優先。
+  地面の写真に道路・線路・植生を描く。建物の足切りは city / all /
+  custom。派生の陸は元にできない。
+- `tools/gacha/planner.py`: 地図のページ(右ペイン・丸数字・南の
+  つまみ・航空写真の下絵・ブラウザからの取り込み)。127.0.0.1 のみ。
+- `tools/city.py`: `<都市> gacha [--name N]`・`gacha-import`。
+- 書き出しの取得(user): ワールドガチャのサイトで geojson と
+  16-bit PNG(同じ生成)を書き出し → ページの「新しい書き出しを
+  取り込む」か `city.py gacha-import <名前> <geojson> <png>`。
+
+**未対応・メモ**: 空港・コースの上にも貼れてしまう(地図に出ない)。
+保存して貼るたびに `.bak-日時` が増える(手で消す)。ドラッグ操作は
+実ブラウザで未確認。建物のテクスチャ・木の立体は作らない(決定)。
+`suggest` で被覆 0% の市を「外してよい」に出す案(4-2・4-3)は保留。
+`user://` のサンプル: 書き出し `danchi`、陸 `okutama2_danchi`
+(枠は未 assign)。
+
+---
+
+**(これより後ろは過去の引き継ぎ。特に必要なときだけ読む)**
+
+## 過去の引き継ぎ(2026-12-19 自動着陸の機種対応・Release preview-20261219-01。当時の最新)
+
+**状態**: `flight-in-colony` は `122c333` まで push 済み。
+`0cb6887`(自動着陸の機種対応)の zip の元のコミットは `0cb6887`、
+タグ `preview-20261219-01` のコミットは `122c333`(README のタグ
+更新)。古い Release `preview-20261218-01` はタグごと削除済み。
+作業ツリーの未コミットは、別作業の `CREDITS.md`・
+`tools/gsi/provenance.sqlite`(Release のため一時 stash し、pop で
+戻した)と、未追跡の `tools/plateau/cities/{itami,osaka}.json`・
+`tools/plateau/plans/itami_cut_plan.json` だけ(今回の作業とは無関係)。
+**次**: 実機の確認は `SPECS/pending-checks.md` 末尾の「2026-12-19
+自動着陸の機種対応」(user は SPAD・UH-1J の最終進入を確認済み =
+OK。接地直前の姿勢合わせ・零戦・F-4EJ の落ち着きは未確認でも可)。
+別 PC での動作確認は、今回の版は未実施(Release 本文にも書いた)。
+
+**今回の内容**: ILS 自動着陸(U)を F-4EJ・零戦・SPAD XIII へ
+(`f16_autoland.gd`。直結 FCS・尾輪式・機種ごとの進入速度)。UH-1J は
+交差点へ進入角 9° で減速して降りる(`heli_autoland.gd`)。接地直前に
+バンク 0°・機首を滑走路へそろえる `align_attitude`(左右の主脚の
+接地時刻差が 0.2 s → 0.00〜0.02 s)。遅い機体の `K_HDG` を速さ比例で
+下げ、SPAD のバンクの振れを修正。F2「最終進入」は、機体ごとの開始
+位置・速さ(UH-1J は交差点の 1.5 km 手前・仰角 7°・25 m/s)。k_f16 の
+前脚の扉が影で真っ黒だったのは、材質の金属度の既定(1.0)が原因で、
+`rig.json` の `brighten`(`metallic: 0`)で直した(`aircraft_rig.gd`。
+法線の反転・自己発光は不適で撤回)。詳細は `aircraft-types.md` の
+「自動着陸の機種対応」、`aircraft-visual.md` の `brighten`。
+
+**試験結果**: 行列試験 F-16・零戦 90/90、SPAD 89/90(初期バンク −34°・
+低さ −35 m・2.4 km の極端な 1 件)、F-4EJ 89/90(沈下 3.42 m/s、
+墜落の上限 4.5 より下)。ヘリ 11 ケース・場面検査(UH-1J の最終進入
+を含む)合格。critic の指摘は反映済み(`material_override` に
+`brighten` が効かない点・補助 OFF のヘリの解除時の姿勢の跳ねは、
+受け入れ)。**教訓**: 場面スクリプトの Parse Error は、検査が無限に
+エラーを出してメモリを食い、OOM で Emacs ごと落ちる。変更の直後に
+`godot4 --headless --quit-after 5 --path .` で読み込みを確かめ、
+重い検査は 1 本ずつ・`nice`・メモリ上限つきで(両 CLAUDE.md に記載)。
 
 ---
 **(これより後ろは過去の引き継ぎ。特に必要なときだけ読む)**

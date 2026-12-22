@@ -3,6 +3,8 @@
 #   bash tools.sh                                     .venv が有効な shell に入る(exit で戻る)
 #   bash tools.sh python3 tools/city.py plan osaka    .venv で、そのコマンドを 1 回だけ実行する
 #   source tools.sh                                   今の shell で .venv を有効にする
+# 遊ぶ用の zip の地形を編集するときは、展開したフォルダを FLIGHT_PLAY に指定する(ツールが、その中の userdata/ を使う):
+#   FLIGHT_PLAY=~/daily-flight-play-full-<版> bash tools.sh python3 tools/city_slots.py slots
 # 初回だけ .venv を作って、requirements.txt のライブラリ(numpy・scipy・Pillow)を入れる。
 # requirements.txt が変わったら、入れ直す。
 _tool_main() {

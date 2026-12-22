@@ -2,6 +2,8 @@
 rem Python environment (.venv) for tools\ (adding / editing terrain). ASCII only (cmd.exe may read this file as CP932).
 rem   tools.bat                                     open a cmd window with .venv active (exit to leave)
 rem   tools.bat python tools\city.py plan osaka     run one command in .venv
+rem To edit the terrain of an unzipped play folder, set FLIGHT_PLAY to it (the tools then use its userdata\):
+rem   PowerShell:  $env:FLIGHT_PLAY = "C:\work\daily-flight-play-full-YYYYMMDD-NN"      cmd:  set FLIGHT_PLAY=C:\work\daily-flight-play-full-YYYYMMDD-NN
 rem Creates .venv and installs requirements.txt on the first run, and again when requirements.txt changes.
 setlocal
 set "HERE=%~dp0"

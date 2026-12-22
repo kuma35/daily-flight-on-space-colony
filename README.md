@@ -320,9 +320,20 @@ Windows は `tools.bat`(同じ使い方。ただし Python のコマンドは `p
 ゲームが読むデータは、ユーザーデータの `terrain/` に置く「枠」です。
 元のデータは `terrain_library/` に置き、`tools/city_slots.py` で枠へ置きます。
 
+**遊ぶ用の zip の地形を編集するとき**は、展開したフォルダを、環境変数 `FLIGHT_PLAY` に指定します。
+遊ぶ用の zip は、ゲームのデータを、そのフォルダの `userdata/` に置くので、指定しないと、ツールは別の場所を見ます。
+
+```sh
+FLIGHT_PLAY=~/daily-flight-play-full-<版> bash tools.sh python3 tools/city_slots.py slots
+```
+
+Windows(PowerShell)は、`$env:FLIGHT_PLAY = "C:\work\daily-flight-play-full-<版>"` のあとで、`tools.bat` を実行します。
+`FLIGHT_USERDATA` を指定したときは、そちらが優先です。
+枠のリンクを作れない環境(Windows の開発者モードなし)以外では、リンクは相対なので、フォルダごと移せます。
+
 **配布データから始めるとき**(clone せずに、ツールだけ欲しいときは、Release の `edit-tools.zip`):
 配布の地形(`play-full-nogodot.zip` の `terrain/<名前>/`)は、枠にそのまま置く形です。
-`python3 tools/city_slots.py migrate --yes` で、ライブラリへ移せます
+`python3 tools/city_slots.py migrate --yes` で、ライブラリへ移せます(遊ぶ用の zip の中の枠は、上の `FLIGHT_PLAY` を指定して実行します)
 (枠は `use` で作り直します)。
 枠に使っていない都市(旧版・試作)は、`library-<名前>.zip` として、**個別に**配ることもできます(`pack_release_data.py --city` で作ります。
 **いまの Release には載せていません**。必要なら、知らせてください)。

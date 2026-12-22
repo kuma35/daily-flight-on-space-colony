@@ -461,6 +461,8 @@ python3 tools/city.py <都市> restore         # 同じ ZIP・計画から取り
   `python3 -I tools/checks/tools_selftest.py --out DIR`(全部の `--self-test` と `city_check.py` を 1 本ずつ実行し、結果を `DIR/selftest-<日時>.txt/.json` に書く。Linux では `FLIGHT_MP_START=spawn` で Windows と同じ条件)。
 - 並列処理は `paths.mp_context()`(fork が無ければ spawn)。spawn では、worker は引数だけで動くこと(グローバルの状態に頼らない)・`__main__` ガードが要る。
 - `user://` の場所は `paths.user_dir()`(Windows は `%APPDATA%\Godot\app_userdata\...`)。ツールに `~/.local/share` を直書きしない。
+- 遊ぶ用の zip は `run.bat` / `run.sh` が `user://` を `<zip>/userdata` へ向けるので、ツールは `FLIGHT_PLAY=<展開したフォルダ>` で合わせる(`FLIGHT_USERDATA` が優先。`game/` が無ければ止まる。2026-12-22)。
+- WinPC で回すバッチと指示書の正本は `tools/winpc/`(リポジトリのみ。`edit-tools.zip` と一緒に、共有の `xfer/win-tools-kit/` へコピーして使う)。zip を新しくしたら `go.bat fresh`(付けないと、展開済みの古いツールのまま)。
 - Godot の起動確認は `city_slots.godot_running()`(Windows は `tasklist`)。`use` のリンクは、作れなければコピーに切り替える。
 - 新しいツールを足したら、`pack_release_data.py` の `TOOLS_INCLUDE` に入れる(入れ忘れると zip 版で動かない。gacha が漏れていた)。
 - **自動検査(GitHub Actions。`.github/workflows/tools-windows.yml`)**: `tools/` などを変えた push と、手動(`gh workflow run tools-windows.yml`)で、
