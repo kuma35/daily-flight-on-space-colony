@@ -119,6 +119,7 @@ func setup(guide: Node, body_fn: Callable, phys: Node = null) -> void:
 	_label.add_theme_constant_override("outline_size", 6)
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_layer.add_child(_label)
+	UiScale.fit_label(_label)
 	_markers = Node3D.new()
 	_markers.top_level = true
 	_markers.visible = false

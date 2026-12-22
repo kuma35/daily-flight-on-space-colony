@@ -288,6 +288,8 @@ var _replay: ReplayPlayer = null
 var _replay_saved := {}                  # 入る前の状態(`REPLAY_FLIGHT_VARS` と場面の値)。抜けるときに戻す
 var _replay_source := ""                 # 表示用: "メモリ" か、ファイル名
 var _replay_ui: CanvasLayer = null
+var _replay_panel: Control
+var _replay_help: Control
 var _replay_label: Label = null
 var _legend_chips: Array = []                   # カメラの凡例のチップ(PanelContainer。番号順)
 ## 見回し(2026-12-10 user 指示): ON の間、マウス・E X S D で、いまのカメラの向きを変える(Free は、機体のまわりを回る)。編集中なら、トラックの見回しに記録する(書き出しにも効く)。
@@ -2140,6 +2142,19 @@ func _ensure_replay_ui() -> void:
 	_rec_badge.visible = false
 	_replay_ui.add_child(_rec_badge)
 	add_child(_replay_ui)
+	_replay_panel = panel
+	_replay_help = help
+	UiScale.changed.connect(_layout_replay_ui)
+	UiState.changed.connect(_layout_replay_ui)
+	_layout_replay_ui()
+
+
+## 小さい画面では、操作バーを左上のボタンの下へ下げ、キーの説明は、操作説明を ON にしたときだけ出す。
+func _layout_replay_ui() -> void:
+	var small: bool = UiScale.is_small()
+	_replay_panel.offset_top = 66.0 if small else 16.0
+	_replay_panel.offset_bottom = _replay_panel.offset_top + 124.0
+	_replay_help.visible = UiState.help_shown() if small else true
 
 
 func _update_replay_ui() -> void:

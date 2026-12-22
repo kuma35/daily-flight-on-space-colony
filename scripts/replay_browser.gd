@@ -140,6 +140,7 @@ func _ready() -> void:
 	_style_button(close_btn, Color(0.3, 0.3, 0.34))                # 閉じる = 灰
 	_status = Label.new()
 	_status.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART        # 長い文で、パネルが画面より広がらないように
 	buttons.add_child(_status)
 
 	_file_list.item_selected.connect(_on_file_selected)

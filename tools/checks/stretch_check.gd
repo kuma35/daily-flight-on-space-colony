@@ -59,3 +59,9 @@ func _grab(i: int) -> void:
 		f.close()
 	print(line)
 	print("保存: ", ProjectSettings.globalize_path(png))
+	# JP: 画面の 1 px が論理の何倍か(SPECS/ui-scale.md)。大きい窓は 1920x1080 との比、小さい窓は 1(推奨最小 1024x768 未満はその比)
+	var w := Vector2(root.size)
+	var base := minf(w.x / 1920.0, w.y / 1080.0)
+	var want := base if base >= 1.0 else maxf(base, minf(1.0, minf(w.x / 1024.0, w.y / 768.0)))
+	var got: float = root.get_final_transform().get_scale().x
+	print("拡大率の合否: %s(期待 %.3f、実際 %.3f)" % ["OK" if absf(got - want) < 0.005 else "NG", want, got])

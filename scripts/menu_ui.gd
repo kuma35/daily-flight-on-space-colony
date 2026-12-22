@@ -127,7 +127,7 @@ func _ready() -> void:
 	# JP: (以前の、ゲーム全体の一時停止(P)中も、メニューが操作できるように。いまの P は静止だが、念のため残す)
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	hamburger.pressed.connect(_toggle)
-	help_check.toggled.connect(UiState.set_help_visible)
+	help_check.toggled.connect(UiState.set_help_shown)
 	message_check.toggled.connect(UiState.set_messages_visible)
 	lights_check.toggled.connect(UiState.set_building_lights)
 	detail_check.toggled.connect(UiState.set_building_detail)
@@ -183,8 +183,9 @@ func _ready() -> void:
 	home_reset_button.pressed.connect(_on_home_reset)
 	quit_button.pressed.connect(_on_quit)
 	UiState.changed.connect(_apply)
+	UiScale.changed.connect(_apply)               # 窓の大きさで、操作説明の出し方が変わる
 
-	help_check.set_pressed_no_signal(UiState.help_visible)
+	help_check.set_pressed_no_signal(UiState.help_shown())
 	message_check.set_pressed_no_signal(UiState.messages_visible)
 	lights_check.set_pressed_no_signal(UiState.building_lights)
 	detail_check.set_pressed_no_signal(UiState.building_detail)
@@ -709,9 +710,10 @@ func _apply() -> void:
 		for b in [hamburger, aircraft_button, edit_button, sound_button]:
 			b.modulate = Color(hud, 1.0)
 	_refresh_sound_panel()
+	help_check.set_pressed_no_signal(UiState.help_shown())
 	var android := OS.has_feature("android")      # Android では、操作説明・メッセージを出さない(`_ready`)
 	for node in get_tree().get_nodes_in_group("help_ui"):
-		node.visible = UiState.help_visible and not android
+		node.visible = UiState.help_shown() and not android
 	for node in get_tree().get_nodes_in_group("guide_ui"):
 		node.visible = UiState.messages_visible and not android
 

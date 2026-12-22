@@ -158,6 +158,16 @@ var _lw := 2.0         # 線の太さ
 const ANDROID_FONT_SCALE := 1.7
 const ANDROID_LINE_SCALE := 1.4
 var _fs := 16          # 文字の大きさ
+## 文字の大きさの下限(px。論理画面)。1920x1080 のときの値(2026-12-23。小さい窓でも同じ大きさにする。SPECS/ui-scale.md)。
+const MIN_FONT := 19.0
+const MIN_FONT_ANDROID := 11.0             # Android は以前のまま(このあと ANDROID_FONT_SCALE を掛ける)
+## 小さい画面の配置(2026-12-23): 左下の数値の行は、画面の下端から上へ積み、速度テープの左に収める。AOA の目盛りは上へ移す。
+const SMALL_MARGIN := 16.0                 # 画面の端からの余白
+const SMALL_COLUMN_W := 320.0              # 数値の行の幅の上限(超える行は折り返す)
+const SMALL_AOA_TOP := 0.22                # AOA の目盛りの上端・下端(画面の高さに対する割合)
+const SMALL_AOA_BOTTOM := 0.50
+var record_text_rects := false             # 検査用: true の間、描いた文字の枠を text_rects に残す
+var text_rects: Array[Rect2] = []
 
 
 func _ready() -> void:
@@ -209,7 +219,8 @@ func _draw() -> void:
 	_focal = size.y * 0.5 / tan(deg_to_rad(vertical_fov_deg) * 0.5)
 	var on_android := OS.has_feature("android")
 	_lw = maxf(1.5, _s / 420.0) * (ANDROID_LINE_SCALE if on_android else 1.0)
-	_fs = int(maxf(11.0, _s / 42.0) * (ANDROID_FONT_SCALE if on_android else 1.0))
+	_fs = int(maxf(MIN_FONT_ANDROID if on_android else MIN_FONT, _s / 42.0) * (ANDROID_FONT_SCALE if on_android else 1.0))
+	text_rects.clear()
 
 	var fpm := _bore if heli or ground else _fpm_position()
 	_draw_pitch_ladder(fpm)
@@ -248,6 +259,8 @@ func _fpm_position() -> Vector2:
 
 
 func _draw_pitch_ladder(fpm: Vector2) -> void:
+	var recording := record_text_rects
+	record_text_rects = false              # 回転した座標で描くので、検査の枠には数えない
 	var roll := deg_to_rad(roll_deg)
 	# ピッチスケールは速度ベクトルを左右の中心にして並ぶ。回転後の座標系での x を求める。
 	var center_x := (fpm - _bore).rotated(roll).x
@@ -288,6 +301,7 @@ func _draw_pitch_ladder(fpm: Vector2) -> void:
 			var label_pos := outer + Vector2(side * _s * 0.035, 0)
 			_text(label_pos, str(absi(a)), HORIZONTAL_ALIGNMENT_CENTER)
 	draw_set_transform(Vector2.ZERO, 0.0)
+	record_text_rects = recording
 
 
 func _draw_boresight() -> void:
@@ -546,7 +560,73 @@ func _draw_bank_scale() -> void:
 	draw_line(p, p - p_dir * _s * 0.02 - side, hud_color, _lw, true)
 
 
+## 小さい画面の配置にするか。開発用に、環境変数 HUD_LAYOUT=full / small で固定できる(見比べる用)。
+func small_layout() -> bool:
+	if Engine.is_editor_hint():
+		return false                        # エディタでは UiScale(tool でない)を呼べない
+	match OS.get_environment("HUD_LAYOUT"):
+		"small": return true
+		"full": return false
+	return UiScale.is_small()
+
+
+## 左下の数値の行(上から順)。空の文字列は、通常の配置で空ける行(小さい画面では詰める)。
+func _data_lines() -> PackedStringArray:
+	var out := PackedStringArray([mode_text])
+	if ground:                                                   # 屋外: 飛行の値(Mach・G・THR・STL・脚)は出さない。レースと GUN・MSL の行だけ
+		if race_text != "":
+			out.append(race_text)
+		out.append_array(extra_lines)
+		return out
+	if not heli:
+		out.append("Mach %.2f" % mach)
+	else:
+		out.append("")
+	# G は現在値(開始から出た最大値)の形: 1.0G(4.6G)
+	out.append("%.1fG(%.1fG)%s" % [g_load, max_g, (" " + spin_dir) if spin_dir != "" else ""])
+	out.append(("COL %d%%" if heli else "THR %d%%") % roundi(throttle * 100.0) + (" BRK" if airbrake and small_layout() else ""))
+	if stall_speed > 0.0:
+		var vs := stall_speed * (MS_TO_KT if units == Units.IMPERIAL else MS_TO_KMH)
+		out.append("STL %d%s" % [roundi(vs), "kt" if units == Units.IMPERIAL else "km/h"])
+	else:
+		out.append("")
+	var gear_text := gear_text_for(gear_down, gear_warn, flap_deg, wheel_brake, parked)
+	if gear_text != "":                                          # 脚・フラップは、STL の下の 1 行(横に並べると、小さい窓や km/h 表示で重なる)
+		out.append(gear_text)
+	if race_text != "":
+		out.append(race_text)
+	out.append_array(extra_lines)
+	return out
+
+
+## 小さい画面の数値の行: 空の行を詰め、幅を超える行は空白で折り返して、下端から積む。
+func _draw_data_block_small() -> void:
+	# 右端は速度テープの目盛りの数字の手前
+	var right := _rect.position.x + _s * 0.17 - _s * 0.09 - SMALL_MARGIN * 0.5
+	var left := maxf(SMALL_MARGIN, right - SMALL_COLUMN_W)
+	var rows := PackedStringArray()
+	for line in _data_lines():
+		if line == "":
+			continue
+		var row := ""
+		for word in line.replace("DMG ", "DMG\u00a0").split(" "):       # "DMG 100%" は割らない
+			var next := word if row == "" else row + " " + word
+			if row != "" and _font.get_string_size(next, HORIZONTAL_ALIGNMENT_LEFT, -1, _fs).x > right - left:
+				rows.append(row)
+				row = "  " + word
+			else:
+				row = next
+		rows.append(row)
+	var step := _fs * 1.25
+	var y := size.y - SMALL_MARGIN - step * float(rows.size() - 1)
+	for i in rows.size():
+		_text(Vector2(left, y + step * float(i)), rows[i], HORIZONTAL_ALIGNMENT_LEFT)
+
+
 func _draw_data_block() -> void:
+	if small_layout():
+		_draw_data_block_small()
+		return
 	var left := _rect.position.x + _s * 0.06
 	# 速度・高度テープの下の単位ラベル(0.78s + 1.9·fs)と重ならないよう、画面が小さくて文字が相対的に大きいときは下へずらす
 	var y := _rect.position.y + maxf(_s * 0.84, _s * 0.78 + _fs * 2.8)
@@ -554,34 +634,15 @@ func _draw_data_block() -> void:
 	if OS.has_feature("android"):
 		y = minf(y, size.y - step * 7.5 - 150.0)          # 文字が大きいので、下の行が画面の外へ出ないよう、全体を上げる
 		left = 300.0                              # 速度の単位ラベル・迎角の目盛りと重ならないよう、スロットルの右(画面の左寄り)へ
-	_text(Vector2(left, y), mode_text, HORIZONTAL_ALIGNMENT_LEFT)
-	if ground:                                                   # 屋外: 飛行の値(Mach・G・THR・STL・脚)は出さない。レースと GUN・MSL の行だけ
-		var r := 1
-		for line in ([race_text] if race_text != "" else []) + Array(extra_lines):
-			_text(Vector2(left, y + step * float(r)), line, HORIZONTAL_ALIGNMENT_LEFT)
-			r += 1
-		return
-	if not heli:
-		_text(Vector2(left, y + step), "Mach %.2f" % mach, HORIZONTAL_ALIGNMENT_LEFT)
-	# G は現在値(開始から出た最大値)の形: 1.0G(4.6G)
-	_text(Vector2(left, y + step * 2.0), "%.1fG(%.1fG)%s" % [g_load, max_g, (" " + spin_dir) if spin_dir != "" else ""], HORIZONTAL_ALIGNMENT_LEFT)
-	_text(Vector2(left, y + step * 3.0), ("COL %d%%" if heli else "THR %d%%") % roundi(throttle * 100.0), HORIZONTAL_ALIGNMENT_LEFT)
-	if airbrake:
+	var rows := _data_lines()
+	# 行が下へ出るとき(低い窓・行が多い)は、行間を文字の 1.05 倍まで詰める
+	if not OS.has_feature("android") and rows.size() > 1:
+		step = clampf((size.y - _fs * 0.8 - y) / float(rows.size() - 1), _fs * 1.05, step)
+	for i in rows.size():
+		if rows[i] != "":
+			_text(Vector2(left, y + step * float(i)), rows[i], HORIZONTAL_ALIGNMENT_LEFT)
+	if airbrake and not ground:
 		_text(Vector2(left + _s * 0.16, y + step * 3.0), "BRK", HORIZONTAL_ALIGNMENT_LEFT)
-	if stall_speed > 0.0:
-		var vs := stall_speed * (MS_TO_KT if units == Units.IMPERIAL else MS_TO_KMH)
-		_text(Vector2(left, y + step * 4.0), "STL %d%s" % [roundi(vs), "kt" if units == Units.IMPERIAL else "km/h"], HORIZONTAL_ALIGNMENT_LEFT)
-	var row := 5
-	var gear_text := gear_text_for(gear_down, gear_warn, flap_deg, wheel_brake, parked)
-	if gear_text != "":                                          # 脚・フラップは、STL の下の 1 行(横に並べると、小さい窓や km/h 表示で重なる)
-		_text(Vector2(left, y + step * float(row)), gear_text, HORIZONTAL_ALIGNMENT_LEFT)
-		row += 1
-	if race_text != "":
-		_text(Vector2(left, y + step * float(row)), race_text, HORIZONTAL_ALIGNMENT_LEFT)
-		row += 1
-	for line in extra_lines:
-		_text(Vector2(left, y + step * float(row)), line, HORIZONTAL_ALIGNMENT_LEFT)
-		row += 1
 
 
 ## 脚・フラップ・ブレーキの表示。脚が下りていれば "GEAR"(制限速度超過は "GEAR!")、フラップが下がっていれば " FLAP 20"、駐機の保持なら " PARK"、ブレーキを押していれば " WB"。何も無ければ ""。
@@ -661,8 +722,9 @@ func _draw_vs() -> void:
 ## AOA 指示器: 画面の左下の縦の目盛り(0〜25°)。進入の迎角(13°。帯 11〜15°)を太く。いまの迎角を、右側の三角と数値で。
 func _draw_aoa() -> void:
 	var gx := maxf(_s * 0.04, _rect.position.x - _s * 0.10)
-	var top := size.y * 0.52
-	var bottom := size.y * 0.90
+	var small := small_layout()                    # 小さい画面は、左下の数値の行と重ならないように上へ
+	var top := size.y * (SMALL_AOA_TOP if small else 0.52)
+	var bottom := size.y * (SMALL_AOA_BOTTOM if small else 0.90)
 	var h := bottom - top
 	var a_max := 25.0
 	draw_line(Vector2(gx, top), Vector2(gx, bottom), hud_color, _lw, true)
@@ -690,4 +752,6 @@ func _text(pos: Vector2, text: String, align: HorizontalAlignment) -> void:
 	elif align == HORIZONTAL_ALIGNMENT_RIGHT:
 		x -= w
 	var baseline := pos.y + (_font.get_ascent(_fs) - _font.get_descent(_fs)) * 0.5
+	if record_text_rects:
+		text_rects.append(Rect2(Vector2(x, baseline - _font.get_ascent(_fs)), Vector2(w, _font.get_height(_fs))))
 	draw_string(_font, Vector2(x, baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1, _fs, hud_color)

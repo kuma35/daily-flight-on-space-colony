@@ -147,7 +147,7 @@ const FLIGHT=AIRS, NOTIND=ALLC.filter(c=>c!=="ri");
 /* ctl: chk=チェック, sel=選択肢, btn=ボタン, spin=数値, lab=見出し */
 const ITEMS={
 f1:[
- {id:"help",ctl:"chk",l:"操作説明を表示",d:"画面の左上に、いまの場面の操作説明(キーの一覧)を出す。PC のみ(Android では出さない)。"},
+ {id:"help",ctl:"chk",l:"操作説明を表示",d:"画面の左上に、いまの場面の操作説明(キーの一覧)を出す。PC のみ(Android では出さない)。fullHD より小さい窓では、初めは出ない(ここで ON にできる)。"},
  {id:"msg",ctl:"chk",l:"メッセージを表示",d:"画面の上のほうに出る通知メッセージ(「REPLAY: …」「書き出し完了」など)の表示・非表示。PC のみ。"},
  {id:"lights",ctl:"chk",l:"建物の灯り(夜)",d:"夜の時間帯に、建物の灯りを点けるか。重いときは OFF にする。"},
  {id:"detail",ctl:"chk",l:"建物の詳細(LOD2)",d:"指定した建物を、詳細な形(LOD2)で描く。重いときは OFF(箱に戻る)。"},

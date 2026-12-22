@@ -99,6 +99,24 @@ var cfg_path := "user://ui.cfg"
 var menu_open := false
 
 
+## 小さい画面(UiScale.is_small)では、操作説明は初め出さない(2026-12-23)。そのときの ON は保存しない。
+var help_visible_small := false
+
+
+## いま操作説明を出すか。
+func help_shown() -> bool:
+	return help_visible_small if UiScale.is_small() else help_visible
+
+
+## メニューのチェックから。小さい画面では、保存済みの help_visible を書き換えない。
+func set_help_shown(value: bool) -> void:
+	if UiScale.is_small():
+		help_visible_small = value
+		changed.emit()
+	else:
+		set_help_visible(value)
+
+
 func set_help_visible(value: bool) -> void:
 	help_visible = value
 	_save()
