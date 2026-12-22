@@ -153,7 +153,7 @@ Godot 側の形式(`height.f32` / `flags.u8` / `buildings.f32` /
    元の地形のセルが変わらないことを確かめる。
 2. 実データ: 奥多摩 + サンプルのガチャで `make` → `check` →
    `city.py assign`。`terrain_check.gd`・`terrain_buildings_check`
-   を回す(1 本ずつ、メモリ上限・nice つき)。
+   を回す(1 本ずつ、nice・timeout つき)。
 3. 描画: `terrain_render_check.gd` で PNG を作り、claude が見て、
    縁のつながり・色・建物の浮き/埋まりを確かめる。
 4. user の実機確認(`! godot4 --path .`)。確認待ちは
