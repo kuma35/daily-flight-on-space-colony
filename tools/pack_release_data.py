@@ -135,6 +135,10 @@ def terrain_credit(name, meta):
     gsi = src.get("gsi_photo") or {}
     if not gsi.get("credit"):
         raise PackError("%s: meta.json に、地理院タイルの出典(sources.gsi_photo.credit)が無い。詰めない" % name)
+    wg = src.get("worldgacha") or []
+    for e in [wg] if isinstance(wg, dict) else wg:        # 旧い形は、辞書 1 つ
+        if e.get("license_unconfirmed"):
+            raise PackError("%s: ワールドガチャ以外の GeoJSON(%s)を貼った陸は、ライセンス・許諾が未確認なので、詰めない" % (name, e.get("name")))
     shared = credits_lines()
     lines = ["# クレジット / Credits — %s" % name, "",
              "建物と地形は、3D都市モデル(Project PLATEAU)(国土交通省)の次のデータを加工して作成しました。著作権は各地方公共団体に帰属します。", ""]
@@ -381,6 +385,14 @@ def self_test():
         raise AssertionError("出典が空なのに、止まらない")
     except PackError:
         pass
+    base = {"plateau": [{"city": "c", "fiscal_year": 2020, "dataset_url": "u"}], "gsi_photo": {"credit": "x"}}
+    terrain_credit("t", {"sources": dict(base, worldgacha={"name": "old"})})          # 旧い形(辞書)
+    terrain_credit("t", {"sources": dict(base, worldgacha=[{"name": "wg"}])})
+    try:
+        terrain_credit("t", {"sources": dict(base, worldgacha=[{"name": "o", "license_unconfirmed": True}])})
+        raise AssertionError("ライセンス未確認なのに、止まらない")
+    except PackError as e:
+        assert "ライセンス" in str(e)
     try:
         terrain_credit("t", {})
         raise AssertionError("出典が無いのに、止まらない")

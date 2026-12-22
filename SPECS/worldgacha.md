@@ -36,6 +36,18 @@
 - 奥多摩 2 + 団地: 貼ったセル 40000・池 2・建物 3000 棟(候補 9221 のうち、斜面(`max_spread` 2.5 m 超)の 3409 棟は省く)。建物が増えたときの負荷は、未測定。
 
 
+## ワールドガチャ以外の GeoJSON(2026-12-23 user 指示)
+
+- `import` は、ヘッダの `worldgacha.generator` が
+  `World Gacha (oyasumi-gamedev.com)` でなければ警告する
+  (取り込みは止めない。`make` でも警告する)。
+- player がほかの GeoJSON を使うのは、問題ない。
+- user・claude は、試すのは可。**ライセンス・許諾を確認できない
+  限り、push・Release に入れない**。
+- そうした陸の `meta.json` には `license_unconfirmed` が付き、
+  `pack_release_data.py` は詰めずに止まる。許諾を確認できた
+  場合の扱いは、そのときに決める(出典の書き方も要る)。
+
 ## Context
 
 ワールドガチャ(https://oyasumi-gamedev.com/tools/worldgacha/)は、

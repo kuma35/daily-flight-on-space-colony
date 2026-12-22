@@ -569,7 +569,7 @@ def main():
                 verify_bundle(out, it, os.environ.get("GODOT_BIN", "godot4"))
             if SKIPPED:
                 print("  警告: 起動の確認を省いたものがある(%d 件): %s" % (len(SKIPPED), ", ".join(SKIPPED)))
-    except PackError as e:
+    except (PackError, prd.PackError) as e:
         print("エラー: %s" % e, file=sys.stderr)
         return 1
     print("\n完了: %s" % out)

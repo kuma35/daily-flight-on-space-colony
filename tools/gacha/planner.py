@@ -375,12 +375,12 @@ async function upload(kind,file){const r=await fetch("/api/upload?kind="+kind+"&
 function refreshSources(list){S.sources=list; const cur=$("add_src").value;
   $("add_src").innerHTML=S.sources.map(s=>'<option value="'+esc(s.name)+'">'+esc(s.name)+' ('+esc(s.region)+' '+esc(s.size_m)+' m)</option>').join(""); if(cur) $("add_src").value=cur;
   const ps=P(); toUI();}
-$("imp_go").onclick=async()=>{const m=$("imp_msg"), name=$("imp_name").value.trim(), gj=$("imp_gj").files[0], png=$("imp_png").files[0];
+$("imp_go").onclick=async()=>{const m=$("imp_msg"); m.className="note"; const name=$("imp_name").value.trim(), gj=$("imp_gj").files[0], png=$("imp_png").files[0];
   if(!name||!gj||!png){m.textContent="名前と 2 つのファイルを選ぶ"; return;}
   m.textContent="送っている…"; try{
     const a=await upload("geojson",gj); if(a.error){m.textContent="失敗: "+a.error;return;}
     const b=await upload("png",png); if(b.error){m.textContent="失敗: "+b.error;return;}
-    m.textContent="取り込んでいる…"; const j=await post("/api/import",{name,geojson:a.file,png:b.file}); m.textContent=j.text;
+    m.textContent="取り込んでいる…"; const j=await post("/api/import",{name,geojson:a.file,png:b.file}); m.textContent=j.text; m.className=j.text.includes("警告:")?"warn":"note";
     if(j.ok){refreshSources(j.sources); $("add_src").value=name;}
   }catch(e){m.textContent="失敗: "+e;}};
 async function post(path,body){const r=await fetch(path,{method:"POST",headers:{"Content-Type":"application/json","X-Save-Token":TOKEN},body:JSON.stringify(body)});return r.json();}

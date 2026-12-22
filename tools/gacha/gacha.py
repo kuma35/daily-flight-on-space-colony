@@ -51,6 +51,7 @@ R = 3000.0                                  # コロニーの半径(m)
 FLAG_COVERED, FLAG_CUT, FLAG_LAKE, FLAG_RIVER = 1, 2, 4, 8
 PLANS = os.path.join(HERE, "plans")
 STRIDE = 9                                  # buildings.f32 の 1 棟の値の数
+GENERATOR = "World Gacha (oyasumi-gamedev.com)"   # ワールドガチャの GeoJSON のヘッダ worldgacha.generator
 
 
 class GachaError(Exception):
@@ -71,6 +72,25 @@ def library_dir(name):
 def _check_name(name):
     if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_\-]*", name or ""):
         raise GachaError("名前は英数字・_・- だけ: %r" % name)
+
+
+def foreign_warning(generator):
+    """Return a warning for data not made by World Gacha, or "" (JP: ワールドガチャ以外のデータなら警告文。取り込みは止めない)."""
+    if generator == GENERATOR:
+        return ""
+    return ("警告: ワールドガチャのデータではありません(generator = %r)。取り込みはできます。自分で遊ぶのは問題ありません。"
+            "公開・配布(push・Release)には、ライセンス・許諾を確認できるまで入れないでください" % generator)
+
+
+def source_entry(name, info, now):
+    """Make the meta.json source record of a pasted export (JP: 貼った書き出しの出典の記録)."""
+    e = {"name": name, "generator": info.get("generator"), "region": info.get("region"), "seed": info.get("seed"), "size_m": info.get("size_m"),
+         "sha256_png": info.get("sha256_png"), "sha256_geojson": info.get("sha256_geojson"), "pasted_at": now}
+    if foreign_warning(info.get("generator")):
+        e.update(tool="不明(ワールドガチャ以外)", license_unconfirmed=True, note="ライセンス・許諾は未確認。公開・配布しない")
+    else:
+        e.update(tool="ワールドガチャ(MIYADAIKU)", url="https://oyasumi-gamedev.com/tools/worldgacha/", note="架空の地形・街(外部の地図データは使っていない。クレジットは任意)")
+    return e
 
 
 # --- 取り込み ------------------------------------------------------------------------------------------------
@@ -104,13 +124,15 @@ def cmd_import(name, geojson, png):
     shutil.copy2(geojson, os.path.join(dest, "map.geojson"))
     shutil.copy2(png, os.path.join(dest, "height.png"))
     info = {"name": name, "seed": head.get("seed"), "region": head.get("region"), "size_m": size_m, "elev_min_m": float(lo), "elev_max_m": float(hi),
-            "png_size": list(im.size), "features": len(gj.get("features", [])), "generator": head.get("generator", "World Gacha"),
+            "png_size": list(im.size), "features": len(gj.get("features", [])), "generator": head.get("generator"),
             "sha256_geojson": _sha(geojson), "sha256_png": _sha(png), "imported": datetime.datetime.now().astimezone().isoformat(timespec="seconds")}
     with open(os.path.join(dest, "source.json"), "w", encoding="utf-8") as f:
         json.dump(info, f, ensure_ascii=False, indent=1)
         f.write("\n")
     print("取り込んだ: %s(地域 %s・シード %s・%.0f m 四方・標高 %.1f〜%.1f m・PNG %dx%d・地物 %d)" % (
         dest, info["region"], info["seed"], size_m, lo, hi, im.size[0], im.size[1], info["features"]))
+    if foreign_warning(info["generator"]):
+        print(foreign_warning(info["generator"]))
 
 
 def _sha(path):
@@ -277,8 +299,8 @@ def compose(base_h, base_f, meta, gacha, plan, base_has_lod2=False, base_buildin
     river_cells = np.zeros(newh.shape, bool)
     n_pond = n_river = 0
     for f in gacha.features:
-        p = f.get("properties", {})
-        g = f.get("geometry", {})
+        p = (f.get("properties") or {})
+        g = (f.get("geometry") or {})
         if plan["ponds"] and p.get("kind") == "pond" and g.get("type") == "Polygon":
             im = Image.new("L", (shape[1], shape[0]), 0)
             ImageDraw.Draw(im).polygon(to_px(g["coordinates"][0]), fill=1)
@@ -324,8 +346,8 @@ def _buildings(gacha, plan, fr, h, fl, mask, meta, ax0, ang0, dang, base_buildin
         return i, j
     cands, counts = [], {"small": 0, "outside": 0, "water": 0, "slope": 0, "bad": 0, "notpasted": 0}
     for f in gacha.features:
-        p = f.get("properties", {})
-        g = f.get("geometry", {})
+        p = (f.get("properties") or {})
+        g = (f.get("geometry") or {})
         if p.get("layer") != "building" or g.get("type") != "Polygon":
             continue
         fp = np.array(g["coordinates"][0][:-1], dtype=np.float64)
@@ -581,10 +603,10 @@ def cmd_make(arg, force=False):
                     json.dump(b, f, ensure_ascii=False)
         paint_counts = _paint_photo(tmp, photo_pastes, fl, h, meta, plan["ground_paint"])
         now = datetime.datetime.now().astimezone().isoformat(timespec="seconds")
-        meta.setdefault("sources", {})["worldgacha"] = [
-            {"tool": "ワールドガチャ(MIYADAIKU)", "url": "https://oyasumi-gamedev.com/tools/worldgacha/", "name": n, "region": g.info.get("region"), "seed": g.info.get("seed"),
-             "size_m": g.info.get("size_m"), "sha256_png": g.info.get("sha256_png"), "sha256_geojson": g.info.get("sha256_geojson"),
-             "note": "架空の地形・街(外部の地図データは使っていない。クレジットは任意)", "pasted_at": now} for n, g in gachas.items()]
+        meta.setdefault("sources", {})["worldgacha"] = [source_entry(n, g.info, now) for n, g in gachas.items()]
+        for n, g in gachas.items():
+            if foreign_warning(g.info.get("generator")):
+                print("%s: %s" % (n, foreign_warning(g.info.get("generator"))))
         meta["worldgacha_plan"] = dict(plan, buildings_resolved=resolve_bldg(plan))
         meta["worldgacha_result"] = {"pastes": infos, "ground_painted": paint_counts}
         meta["derived_from"] = plan["base"]
@@ -699,8 +721,8 @@ def _paint_one(arr, mask, flags, height, meta, gacha, fr, paint, counts):
         lines = []
         rails = []
         for f in gacha.features:
-            pr = f.get("properties", {})
-            g = f.get("geometry", {})
+            pr = (f.get("properties") or {})
+            g = (f.get("geometry") or {})
             layer = pr.get("layer")
             if g.get("type") == "Polygon" and layer in ("area", "wood"):
                 polys.setdefault(pr.get("kind") or layer, []).append(g["coordinates"][0])
@@ -1141,6 +1163,10 @@ def self_test():
     _, _, m2a, _, _, _ = compose(h1, f1, meta, g, sp2)
     _, _, m2b, _, _, _ = compose(h1, f1, meta, g, sp2, False, None, m1)
     check("複数の貼り付け: locked なしは、先の縁(高さ 0)を奪う・locked ありは、重ならない", (m2a & m1).any() and not (m2b & m1).any() and m2b.sum() > 0)
+    check("出所の警告: ワールドガチャは無し・他と generator 無しは有り", not foreign_warning(GENERATOR) and foreign_warning("QGIS") and foreign_warning(None))
+    check("出典の記録: ワールドガチャ以外は、未確認の印が付き、ワールドガチャと書かない",
+          source_entry("x", {"generator": None}, "t")["license_unconfirmed"] and "MIYADAIKU" not in source_entry("x", {}, "t")["tool"]
+          and "license_unconfirmed" not in source_entry("x", {"generator": GENERATOR}, "t"))
     print("ワールドガチャ自己検査: %s" % ("OK" if not bad else "NG %d 件" % len(bad)))
     return 1 if bad else 0
 
