@@ -47,6 +47,7 @@ var axis_steer := 0.0                 ## 左右の操作(-1〜1。+ = 右)
 var handbrake := false
 
 var steer := 0.0                      ## 今の舵(-1〜1)
+var steer_angle := 0.0                ## 今の前輪の舵角(rad。+ = 右。外観の車輪の向きにも使う)
 var wheels: Array = []                ## 車輪ごとの {"pos", "front", "contact", "load", "kind", "depth"}
 var contacts := 0
 var blocked := false                  ## この step で、壁に止められた
@@ -62,7 +63,6 @@ var _brake_was := false
 var _advanced := false                ## 今の押し方で、一度進んだ
 var _from_rest := false               ## 今の押し方は、止まった状態(下がっていない)から始めた
 var _park_axis := 0.0                 ## 留まったときの、操作の量
-var no_park := false                  ## 留めない(頂上付近で、水平にしている間)
 var speed_limit := INF                ## 前進の速さの上限(m/s。駆動を切る)
 var reverse_limit := 8.0              ## 後退の速さの上限(m/s)
 
@@ -99,6 +99,7 @@ func start(at: Vector3, p_basis: Basis, velocity: Vector3) -> void:
 	vel = velocity
 	w = Vector3.ZERO
 	steer = 0.0
+	steer_angle = 0.0
 	parked = false
 	ground_tilt = 0.0
 	_age = 0.0
@@ -154,7 +155,7 @@ func _climbing(dir: int) -> bool:
 	return dir != 0 and forward().dot(physics.up_at(pos)) * dir > CLIMB_MIN
 
 
-## 留まるのを解く: 下りの向きへ押した・押し直した・さらに強く押した・駐車ブレーキ・水平にしている間(no_park)。
+## 留まるのを解く: 下りの向きへ押した・押し直した・さらに強く押した・駐車ブレーキ。
 func _update_park_input() -> void:
 	if handbrake:                                     # 駐車ブレーキの間は、留めたまま
 		_brake_was = true
@@ -171,7 +172,7 @@ func _update_park_input() -> void:
 		_advanced = false
 	if pressed:
 		_from_rest = speed() * dir > -0.2
-	if no_park or pressed or (dir != 0 and not _climbing(dir)) or (dir != 0 and absf(axis_drive) > _park_axis + 0.2):
+	if pressed or (dir != 0 and not _climbing(dir)) or (dir != 0 and absf(axis_drive) > _park_axis + 0.2):
 		if parked:
 			_stall = 0.0
 		parked = false
@@ -181,7 +182,7 @@ func _update_park_input() -> void:
 func _check_park(dt: float) -> void:
 	_age += dt
 	var dir := 0 if handbrake else _direction()
-	if no_park or ground_tilt < PARK_TILT or contacts == 0 or _age < PARK_SETTLE or overturned() or (dir != 0 and not _climbing(dir)):
+	if ground_tilt < PARK_TILT or contacts == 0 or _age < PARK_SETTLE or overturned() or (dir != 0 and not _climbing(dir)):
 		_stall = 0.0
 		return
 	if dir == 0:
@@ -215,10 +216,10 @@ func _substep(dt: float) -> void:
 		else:
 			drive = axis * spec["drive_force"] * 0.6 * clampf(reverse_limit + v, 0.0, 1.0)
 	elif bool(spec.get("release_brake", false)):
-		brake = 1.0                                   # 操作を離すと、すぐ止まる(今のビークル並みの扱い)
+		brake = 1.0                                   # 操作を離すと、すぐ止まる(以前の謎ビークル並みの扱い)
 	var hold := handbrake or (axis == 0.0 and vel.length() < 0.6)
 	var steer_limit := minf(deg_to_rad(spec["steer_deg"]), atan((spec["front"] + spec["rear"]) * spec["steer_accel"] / maxf(v * v, 1.0)))
-	var steer_angle := steer * steer_limit
+	steer_angle = steer * steer_limit
 
 	var force := -vel * vel.length() * 0.5 * AIR_DENSITY * float(spec["cda"])
 	var moment := Vector3.ZERO                        # 世界の成分
@@ -345,7 +346,7 @@ func _substep(dt: float) -> void:
 		_stabilize(physics.up_at(pos) if ground_up == Vector3.ZERO else ground_up.normalized(), dt)
 
 
-## 車体が target から大きく傾いたら、戻す(起伏で跳ねても、横転しない。今のビークル並みの扱い。実車には無い)。
+## 車体が target から大きく傾いたら、戻す(起伏で跳ねても、横転しない。以前の謎ビークル並みの扱い。実車には無い)。
 func _stabilize(target: Vector3, dt: float) -> void:
 	var axis := basis.y.cross(target)
 	var angle := basis.y.angle_to(target)

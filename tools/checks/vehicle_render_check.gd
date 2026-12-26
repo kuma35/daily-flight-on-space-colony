@@ -3,7 +3,7 @@ extends SceneTree
 ##
 ## JP: ビークルの走行(平地・端の山の斜面)と、F2 のビークルのページを描いて、PNG に保存する(目で見る用)。
 ##   DISPLAY=:0 godot4 --path . --script res://tools/checks/vehicle_render_check.gd --resolution 1280x720
-## 出力: user://vehicle_flat.png / vehicle_slope.png / vehicle_menu.png
+## 出力: user://vehicle_flat.png / vehicle_slope.png / vehicle_menu.png / vehicle_ae86.png / vehicle_ae86_fly.png / vehicle_ae86_under.png
 
 var _frames := 0
 var _sc
@@ -52,5 +52,23 @@ func _process(_delta: float) -> bool:
 			menu._select_vehicle(menu.VEHICLE_VEHICLE)        # この検査では current_scene でないので、ページを指定する
 		230:
 			_save("vehicle_menu")
+			var menu = _sc.get_node("MenuUI")
+			menu._show_panel(-1)
+			_ui.set_vehicle_kind("ae86")
+			_put(1000.0, 1.0)
+			_sc.vehicle.camera_rig.rotation.y = 2.4
+		330:
+			_save("vehicle_ae86")
+			_sc.vehicle.toggle_mode()
+		360:
+			_save("vehicle_ae86_fly")
+			var v = _sc.vehicle                               # 下から見る
+			v.set_physics_process(false)
+			v.global_position += _cp.up_at(v.global_position) * 6.0
+			v.camera_rig.rotation.y = 2.4
+			v.pitch_pivot.rotation.x = 0.75
+		390:
+			_save("vehicle_ae86_under")
+			_ui.set_vehicle_kind("mystery")
 			quit()
 	return false

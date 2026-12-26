@@ -30,9 +30,19 @@ const CARS := {
 		"steer_accel": 6.5,              # 舵角の制限に使う横加速度(m/s²)
 		"size": Vector3(1.75, 1.45, 4.5),            # 幅・高さ・長さ(m)
 	},
+	"ae86": {                                        # 後輪駆動の小型クーペ。軸距・輪距は外観モデル(全長 4.2 m)に合わせる
+		"name": "AE86",
+		"mass": 950.0, "inertia": Vector3(1300.0, 1500.0, 380.0),
+		"front": 1.2, "rear": 1.2, "track": 1.47, "cg_height": 0.5,
+		"spring": 21000.0, "damper": 2100.0, "anti_roll": 9000.0, "stroke": 0.2,
+		"power": 96000.0, "drive_force": 4300.0, "drive_wheels": "rear", "brake_force": 8500.0,
+		"mu": 0.95, "mu_ground": 0.6, "roll_road": 0.012, "roll_ground": 0.06,
+		"cda": 0.62, "steer_deg": 35.0, "steer_accel": 7.0,
+		"size": Vector3(1.65, 1.34, 4.2),
+	},
 }
 
-## 今のビークル並みの走り(F2 の「この種類に合った加速にする」を外したとき)。質量あたりの値は `vehicle_like()` で力にする。
+## 以前の謎ビークル並みの走り(F2 の「車体に応じた挙動にする」を外したとき)。質量あたりの値は `vehicle_like()` で力にする。
 const VEHICLE_ACCEL := 14.0                       # 加速・制動(m/s²)
 const VEHICLE_SPEED := 30.0                       # 最高速度(m/s)
 const VEHICLE_SPEED_HOLD := 60.0                  # 前後の操作を押し続けたときの上限
@@ -40,7 +50,7 @@ const VEHICLE_BACK_SPEED := 12.0
 const VEHICLE_BACK_SPEED_HOLD := 24.0
 
 
-## spec の走りを、今のビークル並みにした写し(寸法・質量はそのまま)。
+## spec の走りを、以前の謎ビークル並みにした写し(寸法・質量はそのまま)。
 static func vehicle_like(spec: Dictionary) -> Dictionary:
 	var out := spec.duplicate()
 	var mass: float = out["mass"]
@@ -55,7 +65,7 @@ static func vehicle_like(spec: Dictionary) -> Dictionary:
 
 
 ## 謎ビークル(`scenes/vehicle.tscn` の車体)の諸元。摩擦・加速・制動は実車並み(乗用車の値。四輪駆動。user 指示 2026-12-24)。
-## 最高速度と「操作を離すと制動」「横転しないように戻す」は、今のビークルと同じ。
+## 最高速度と「操作を離すと制動」「横転しないように戻す」は、以前の謎ビークルと同じ。
 static func mystery() -> Dictionary:
 	var out: Dictionary = CARS["sedan"].duplicate()
 	out.merge({

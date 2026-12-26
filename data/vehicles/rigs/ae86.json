@@ -1,0 +1,5 @@
+{
+ "_comment": "metalmorag の Toyota AE86(CC BY 4.0)用。機首は +X なので yaw_deg 90。全長は実車の約 4.2 m に合わせる。車輪は、scripts/car_visual.gd がメッシュのつながりから見つける。",
+ "yaw_deg": 90,
+ "length_m": 4.2
+}

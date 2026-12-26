@@ -33,6 +33,7 @@ import paths  # noqa: E402
 ALLOWED_EXT = {".gltf", ".glb", ".bin", ".jpg", ".jpeg", ".png", ".webp", ".txt", ".ktx2"}
 MANIFEST_DIR = os.path.join(ROOT, "data", "aircraft", "models")
 RIG_DIR = os.path.join(ROOT, "data", "aircraft")
+VEHICLE_DIR = os.path.join(ROOT, "data", "vehicles")          # ビークルの外観(配布の zip には、自動では入らない)
 
 
 def sha256_file(path):
@@ -70,6 +71,9 @@ def import_model(model_id, zip_path=None, out_root=None, force=False, manifest_d
                  sources_root=None):
     """Import one model; return the destination folder (JP: 取り込む。失敗は SystemExit)."""
     man_path = os.path.join(manifest_dir, model_id + ".json")
+    vehicle_man = os.path.join(VEHICLE_DIR, "models", model_id + ".json")
+    if manifest_dir == MANIFEST_DIR and not os.path.isfile(man_path) and os.path.isfile(vehicle_man):
+        man_path, rig_dir = vehicle_man, VEHICLE_DIR
     if not os.path.isfile(man_path):
         raise SystemExit("取り込み手順が無い: %s" % man_path)
     with open(man_path, encoding="utf-8") as fh:
@@ -120,10 +124,9 @@ def import_model(model_id, zip_path=None, out_root=None, force=False, manifest_d
 def list_models():
     """Print the importable models and their state (JP: 取り込める機体の一覧と、状態)."""
     user = paths.user_dir()
-    for f in sorted(os.listdir(MANIFEST_DIR)):
-        if not f.endswith(".json"):
-            continue
-        man = json.load(open(os.path.join(MANIFEST_DIR, f), encoding="utf-8"))
+    dirs = [MANIFEST_DIR, os.path.join(VEHICLE_DIR, "models")]
+    for path in [os.path.join(d, f) for d in dirs for f in sorted(os.listdir(d)) if f.endswith(".json")]:
+        man = json.load(open(path, encoding="utf-8"))
         src = os.path.join(user, "model_sources", man["id"])
         has_zip = os.path.isdir(src) and any(x.lower().endswith(".zip") for x in os.listdir(src))
         done = os.path.isdir(os.path.join(user, "models", man["dest"]))

@@ -1,7 +1,7 @@
 extends SceneTree
 ## Ground driving of the vehicle in the real colony scene: climbing the end mountain, tilting, levelling in drone mode.
 ##
-## JP: 屋外の場面で、ビークルの走行を確かめる: 端の山(手元の user://endcap/)の麓から走って、登れなくなったらその場に留まるか、頂上付近で水平になるか、車体が斜面に合わせて傾くか、
+## JP: 屋外の場面で、ビークルの走行を確かめる: 端の山(手元の user://endcap/)の麓から走って、登れなくなったらその場に留まるか、頂上でバタつかないか、車体が斜面に合わせて傾くか、
 ## 飛行に切り替えると水平へ戻るか、乗り降りと位置の復元。端の山のデータが無ければ、山の項目は飛ばす。
 ##     godot4 --headless --path . --script res://tools/checks/vehicle_drive_check.gd
 
@@ -20,6 +20,7 @@ func _expect(label: String, ok: bool, got = null) -> void:
 
 
 func _initialize() -> void:
+	root.get_node("UiState").cfg_path = "user://ui_check.cfg"      # user の設定は変えない
 	_scene = load("res://scenes/colony.tscn").instantiate()
 	root.add_child(_scene)
 	_vehicle = _scene.get_node("Vehicle")
@@ -77,6 +78,9 @@ func _process(_delta: float) -> bool:
 	_expect("平地を走るだけでは、飛行に切り替わらない", _vehicle.mode == _vehicle.Mode.GROUND)
 
 	_check_building()
+	_check_seat()
+	_check_step()
+	_check_look()
 
 	var terrain = _cp.terrain
 	if terrain == null or terrain.end_mountains.is_empty():
@@ -91,6 +95,8 @@ func _process(_delta: float) -> bool:
 
 ## 平地に置き、前と後ろに固定の物(StaticBody)の壁を立てる。
 func _setup_walls() -> void:
+	root.get_node("UiState").set_vehicle_kind("mystery")           # 走りの項目は、謎ビークルで確かめる
+	root.get_node("UiState").set_vehicle_tuned(true)
 	_scene._toggle_ride()
 	_vehicle.set_physics_process(false)
 	if _vehicle.mode != _vehicle.Mode.GROUND:
@@ -124,6 +130,134 @@ func _check_walls() -> void:
 	_expect("固定の物の壁に押し当てていても、接地のまま", airborne == 0, airborne)
 	for body: Node in _walls:
 		body.free()
+
+
+## 種類 AE86: 外観と車輪、ローターは飛行中だけ。モデルが置かれていなければ飛ばす。設定は検査用の ui.cfg に書く。
+func _check_look() -> void:
+	var ui := root.get_node("UiState")
+	var kinds = load("res://scripts/vehicle_kinds.gd")
+	if not kinds.available(kinds.index_of("ae86")):
+		print("AE86 の外観モデルが無いので、外観の項目は飛ばす")
+		return
+	var saved: String = ui.vehicle_kind
+	ui.set_vehicle_kind("ae86")
+	var car: Dictionary = _vehicle._car
+	_expect("AE86: 車輪を 4 つ切り出す", not car.is_empty() and car["wheels"].size() == 4)
+	_expect("AE86: 前輪は 2 つ", car["wheels"].filter(func(w: Dictionary) -> bool: return w["front"]).size() == 2)
+	_expect("AE86: 走行中は、ローターが無い", not _vehicle.rotors.visible)
+	_put(0.0, 1000.0, 1.0)
+	_run(2.0, 1.0)
+	_vehicle._dyn.axis_steer = 1.0
+	_vehicle.drive(0.2)
+	_vehicle._turn_wheels(0.1)
+	var front: Array = car["wheels"].filter(func(w: Dictionary) -> bool: return w["front"])
+	_expect("AE86: 走ると車輪が回り、前輪が右を向く", absf(front[0]["spin"].rotation.x) > 0.01 and front[0]["steer"].rotation.y < -0.01, front[0]["steer"].rotation.y)
+	_expect("AE86: 車体の底がある", car["node"].has_node("Floor"))
+	_vehicle.toggle_mode()
+	_expect("AE86: 飛行中は、ローターが出る", _vehicle.rotors.visible)
+	_vehicle.toggle_mode()
+	_check_fall()
+	ui.set_vehicle_kind("mystery")
+	_expect("謎ビークル: 車体とローターが戻る", _vehicle._car.is_empty() and _vehicle.rotors.visible and _vehicle.body.get_node("Hull").visible)
+	ui.set_vehicle_kind(saved)
+
+
+## AE86 で、空中(高さ・前後左右の速さ・前進の操作)から走行にする: 落ち着くまでは謎ビークルの諸元、その後は AE86。横転しない。
+func _check_fall() -> void:
+	var rolled := []
+	var stuck := []
+	var first := true
+	# [高さ, 前向きの速さ, 横の速さ, 前進の操作]
+	var cases := [[5.0, 0.0, 0.0, 0.0], [20.0, 0.0, 10.0, 0.0], [34.0, 40.0, 0.0, 0.0], [60.0, 30.0, 10.0, 0.0],
+		[300.0, 0.0, 0.0, 0.0], [300.0, 30.0, 0.0, 0.0], [300.0, 0.0, 20.0, 0.0], [300.0, 40.0, 20.0, 0.0], [300.0, 30.0, 10.0, 1.0]]
+	for c: Array in cases:
+		if _vehicle.mode != _vehicle.Mode.DRONE:
+			_vehicle.toggle_mode()
+		_put(0.0, 1000.0, 1.0)
+		var up: Vector3 = _cp.up_at(_vehicle.global_position)
+		_vehicle.global_position += up * float(c[0])
+		_vehicle.velocity = Vector3(c[1], 0.0, 0.0) + _vehicle.global_transform.basis.x * float(c[2])
+		_vehicle.toggle_mode()
+		_run(1.0 / 60.0 + 1e-6, c[3])
+		first = first and _vehicle._falling and _vehicle._dyn.spec["name"] == "謎ビークル"
+		var worst := 0.0
+		for i in 1500:
+			_run(1.0 / 60.0 + 1e-6, c[3])
+			worst = maxf(worst, _tilt())
+		if _vehicle._falling or _vehicle._dyn.spec["name"] != "AE86":
+			stuck.append(c)
+		if worst > 45.0:
+			rolled.append([c, int(worst)])
+	_expect("AE86: 落下を始めたときは、謎ビークルの諸元", first)
+	_expect("AE86: 着地が落ち着くと、AE86 の諸元", stuck.is_empty(), stuck)
+	_expect("AE86: 空中で走行にして着地しても、横転しない", rolled.is_empty(), rolled)
+
+	if _vehicle.mode != _vehicle.Mode.DRONE:                    # 斜面: 安定しなくても、操作があれば替わる
+		_vehicle.toggle_mode()
+	_put(125.0, 2000.0, 1.0)
+	_vehicle.global_position += _cp.up_at(_vehicle.global_position) * 300.0
+	_vehicle.toggle_mode()
+	_run(30.0, 0.0)
+	_run(5.0, 0.5)
+	_expect("AE86: 斜面に落ちた後でも、操作があれば AE86 の諸元になる", not _vehicle._falling, [_vehicle._falling, _vehicle._dyn.contacts, _tilt()])
+
+
+## 描く車体: 一番近いタイヤが、地面に TIRE_SINK だけ入る(平地と、山の斜面)。飛行では、ずらさない。
+func _check_seat() -> void:
+	var sink: float = _vehicle.TIRE_SINK
+	var results := []
+	var places := [[0.0, 1000.0]]
+	if _cp.terrain != null and not _cp.terrain.end_mountains.is_empty():
+		var m: Dictionary = _cp.terrain.end_mountains[0]
+		for d: float in [2200.0, 2600.0, 3000.0]:
+			places.append([0.0, float(m["end_x"]) + float(m["inward"]) * d])
+	for at: Array in places:
+		if _vehicle.mode != _vehicle.Mode.GROUND:
+			_vehicle.toggle_mode()
+		_put(at[0], at[1], 1.0)
+		_run(3.0, 0.0)
+		for i in 60:
+			_vehicle._seat_body(1.0 / 60.0)
+		var was: Vector3 = _vehicle.global_position                             # ずらした後の位置で測り直す
+		_vehicle.global_position = _vehicle.body.global_position
+		var gap: float = _vehicle._visual_gap()
+		_vehicle.global_position = was
+		results.append([snappedf(gap, 0.001), snappedf(-_vehicle.body.position.y, 0.01)])
+	_expect("描く車体: タイヤが地面に %.2f m 入る(平地・斜面。[すき間, 下げた量])" % sink,
+		results.all(func(r: Array) -> bool: return absf(r[0] + sink) < 0.01), results)
+	_vehicle.toggle_mode()
+	_vehicle._seat_body(1.0)
+	_expect("描く車体: 飛行では、ずらさない", absf(_vehicle.body.position.y) < 1e-4, _vehicle.body.position.y)
+	_vehicle.toggle_mode()
+
+
+## 地形のごく狭い急な段差(高さ 0.3 m・幅 0.1 m)を、AE86 が越える。地形を合成の段差に差し替えて確かめる。
+class StepTerrain:
+	func surface_at(p: Vector3) -> float:
+		return 0.3 * clampf((p.x - 1002.3) / 0.1, 0.0, 1.0)
+
+
+func _check_step() -> void:
+	var ui := root.get_node("UiState")
+	var kinds = load("res://scripts/vehicle_kinds.gd")
+	if not kinds.available(kinds.index_of("ae86")):
+		print("AE86 の外観モデルが無いので、段差の項目は飛ばす")
+		return
+	var terrain = _cp.terrain
+	var buildings = _cp.buildings
+	_cp.terrain = StepTerrain.new()
+	_cp.buildings = null
+	ui.set_vehicle_kind("ae86")
+	_vehicle._height_cache.clear()
+	if _vehicle.mode != _vehicle.Mode.GROUND:
+		_vehicle.toggle_mode()
+	_put(0.0, 1000.0, 1.0)
+	_run(1.0, 0.0)
+	_run(4.0, 1.0)
+	_expect("地形の狭い段差(0.3 m)を越える", _vehicle.global_position.x > 1006.0, _vehicle.global_position.x)
+	ui.set_vehicle_kind("mystery")
+	_cp.terrain = terrain
+	_cp.buildings = buildings
 
 
 ## 建物の壁際で飛行から走行にしても屋根へ飛ばない。壁に押し当てている間も、接地のまま。
@@ -187,49 +321,40 @@ func _highest(angle0: float, angle1: float, x0: float, x1: float) -> Vector3:
 	return _cp.surface_position(best.x, best.y, best_h)
 
 
-## 頂上に置くと水平になり、走り回っても、傾きが短い時間に切り替わらない。
+## 頂上: 止めると傾きが揺れず、走り回っても、横転せず、傾きの向きが短い時間に何度も入れ替わらない。
 func _check_summit(label: String, top: Vector3) -> void:
 	if _vehicle.mode != _vehicle.Mode.GROUND:
 		_vehicle.toggle_mode()
 	_put(_cp.angle_deg_at(top), top.x, 1.0)
 	_run(3.0, 0.0)
-	_expect("%sの頂上(%.0f m)で、水平になる" % [label, _cp.altitude_at(top)], _vehicle._summit and _tilt() < 3.0, [_vehicle._summit, _tilt()])
-	var changes := 0
-	var was: bool = _vehicle._summit
+	var low := _tilt()
+	var high := low
+	for i in 60:
+		_run(1.0 / 60.0 + 1e-6, 0.0)
+		low = minf(low, _tilt())
+		high = maxf(high, _tilt())
+	if _vehicle.velocity.length() > 1.0:                       # 端の山の一番高い所は、約 59° の斜面で、滑り下りる(端の壁の際)
+		print("    %sの一番高い所は急で、止まれない(滑り下りる)" % label)
+	else:
+		_expect("%sの頂上(%.0f m)で止まると、傾きが揺れない" % [label, _cp.altitude_at(top)], high - low < 1.0, [low, high])
+	var flips := 0                                             # 0.1 秒ごとの前後の傾きが、3°以上の幅で向きを変えた回数
 	var worst := 0.0
-	for i in 40:
-		_run(0.1, 0.3)
-		if _vehicle._summit != was:
-			changes += 1
-			was = _vehicle._summit
-		if _vehicle._summit and _vehicle._level >= 1.0:
-			worst = maxf(worst, _tilt())
-	_expect("%sの頂上を走っても、判定がばたつかない" % label, changes <= 1, changes)
-	_expect("%sの頂上付近では、傾かない" % label, worst < 8.0, worst)
-
-
-## 頂上付近の斜面(傾き 18° 超)に置いても、水平になる。
-func _check_summit_slopes() -> void:
-	var tried := 0
-	var tilted := []
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 1
-	for i in 40000:
-		if tried >= 20:
-			break
-		var at: Vector3 = _cp.surface_position(rng.randf_range(-180.0, 180.0), rng.randf_range(-14000.0, 14000.0))
-		var h: float = _cp.terrain.surface_at(at)
-		var slope: float = (_cp.terrain.surface_at(at + Vector3(2.0, 0.0, 0.0)) - h) / 2.0
-		if absf(slope) < 0.33 or not _vehicle._is_summit(at, false):
-			continue
-		tried += 1
-		if _vehicle.mode != _vehicle.Mode.GROUND:
-			_vehicle.toggle_mode()
-		_put(_cp.angle_deg_at(at), at.x, 1.0)
-		_run(4.0, 0.0)
-		if _tilt() > 8.0:
-			tilted.append(int(_tilt()))
-	_expect("頂上付近の斜面に置いても、水平になる(%d か所)" % tried, tried > 0 and tilted.size() <= tried / 10, tilted)
+	var turn := 0
+	var mark := 0.0
+	for i in 120:
+		_run(0.1, 0.4 if i % 60 < 30 else -0.4)
+		var up: Vector3 = _cp.up_at(_vehicle.global_position)
+		var pitch := rad_to_deg(asin(clampf((-_vehicle.global_transform.basis.z).dot(up), -1.0, 1.0)))
+		worst = maxf(worst, _tilt())
+		if turn >= 0 and pitch < mark - 3.0:
+			flips += 1
+			turn = -1
+		elif turn <= 0 and pitch > mark + 3.0:
+			flips += 1
+			turn = 1
+		mark = maxf(mark, pitch) if turn > 0 else (minf(mark, pitch) if turn < 0 else mark)
+	print("    %s: 12 秒の前後の走行で、傾きの向きの入れ替わり %d 回、最大の傾き %.0f°" % [label, flips, worst])
+	_expect("%sの頂上を走っても、横転せず、バタつかない" % label, worst < 65.0 and flips <= 12, [flips, snappedf(worst, 1.0)])
 
 
 func _climb(terrain) -> void:
@@ -243,8 +368,6 @@ func _climb(terrain) -> void:
 		var top := _highest(c - 29.0, c + 29.0, -11000.0, 11000.0)
 		if _cp.altitude_at(top) > 100.0:
 			_check_summit("地形の陸(%.0f°)" % c, top)
-
-	_check_summit_slopes()
 
 	# まっすぐ山へ向かって走る: 登れなくなっても、走行のまま、その場に留まる
 	var stayed := []

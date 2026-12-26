@@ -1,0 +1,11 @@
+{
+  "_comment": "AE86 の外観モデルの取り込み手順(tools/models/import_model.py)。元の zip は user が Sketchfab からダウンロードして、user://model_sources/ae86/ に置く。配布の zip に同梱するかは未定(ここは pack_release_data.py が見ない)。",
+  "id": "ae86",
+  "dest": "ae86",
+  "title": "Toyota AE86",
+  "author": "metalmorag",
+  "source_url": "https://sketchfab.com/3d-models/toyota-ae86-da84f6e22f20486a91b7a012556d80f6",
+  "license": "CC-BY-4.0",
+  "zip_sha256": "c7ec26cd41dadbdddd7cf3b9c2dea9a273d09f706fad800158b2899d495d67b7",
+  "rig": "rigs/ae86.json"
+}

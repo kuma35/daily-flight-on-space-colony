@@ -339,7 +339,7 @@ func _build_outdoor_weapons_check() -> void:
 	page_note.add_sibling(outdoor_weapons_check)
 
 
-## ビークルの「種類」と「この種類に合った加速にする」(ビークルのページだけ。案内の 1 行の下。2026-12-23)。
+## ビークルの「種類」と「車体に応じた挙動にする」(ビークルのページだけ。案内の 1 行の下。2026-12-23)。
 const VehicleKinds = preload("res://scripts/vehicle_kinds.gd")
 var vehicle_kind_row: HBoxContainer
 var vehicle_kind_option: OptionButton
@@ -355,13 +355,17 @@ func _build_vehicle_kind_rows() -> void:
 	vehicle_kind_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	for kind in VehicleKinds.KINDS:
 		vehicle_kind_option.add_item(kind["name"])
+		var i := vehicle_kind_option.item_count - 1
+		if not VehicleKinds.available(i):                    # 外観モデルが置かれていない種類は、選べない
+			vehicle_kind_option.set_item_text(i, kind["name"] + "(モデルなし)")
+			vehicle_kind_option.set_item_disabled(i, true)
 	vehicle_kind_option.item_selected.connect(func(i: int) -> void: UiState.set_vehicle_kind(VehicleKinds.KINDS[i]["id"]))
 	vehicle_kind_row.add_child(vehicle_kind_option)
 	vehicle_kind_row.visible = false
 	page_note.add_sibling(vehicle_kind_row)
 	vehicle_tuned_check = CheckBox.new()
-	vehicle_tuned_check.text = "この種類に合った加速にする(外すと、以前のビークル並み)"
-	vehicle_tuned_check.tooltip_text = "走行モードの加速・制動・摩擦など。ON は実車並み、OFF は加速と摩擦が大きい以前のビークル並み。最高速度は同じ"
+	vehicle_tuned_check.text = "車体に応じた挙動にする(外すと謎ビークルと同じ)"
+	vehicle_tuned_check.tooltip_text = "走行モードの挙動。ON は車体に応じた実車寄りの挙動。OFF は以前の謎ビークル並みの挙動(加速と摩擦が大きく、横転しない。謎ビークル自身にも効く)。AE86 などが屋根の端から落ちて回転するのが嫌なときは OFF"
 	vehicle_tuned_check.toggled.connect(UiState.set_vehicle_tuned)
 	vehicle_tuned_check.visible = false
 	vehicle_kind_row.add_sibling(vehicle_tuned_check)
@@ -654,7 +658,7 @@ func _select_vehicle(index: int) -> void:
 	if vehicle_kind_row != null:
 		vehicle_kind_row.visible = index == VEHICLE_VEHICLE
 		vehicle_tuned_check.visible = index == VEHICLE_VEHICLE
-		vehicle_kind_option.select(VehicleKinds.index_of(UiState.vehicle_kind))
+		vehicle_kind_option.select(VehicleKinds.index_of(VehicleKinds.usable(UiState.vehicle_kind)["id"]))
 		vehicle_tuned_check.set_pressed_no_signal(UiState.vehicle_tuned)
 	if outdoor_weapons_check != null:
 		outdoor_weapons_check.visible = outdoor_page
@@ -695,6 +699,8 @@ func _fill_aircraft_options() -> void:
 	aircraft_option.set_item_metadata(0, "")
 	var names := AircraftVisual.list_models()
 	for n in names:
+		if VehicleKinds.KINDS.any(func(kind: Dictionary) -> bool: return kind.get("model", "") == n):
+			continue                                           # ビークルの種類の外観(自動車)は、機体の外観に出さない
 		aircraft_option.add_item(n)
 		aircraft_option.set_item_metadata(aircraft_option.item_count - 1, n)
 	var selected := 0

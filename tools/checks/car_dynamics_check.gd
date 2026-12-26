@@ -204,7 +204,7 @@ func _initialize() -> void:
 	var v = _car(Vector3(1, 0, 0), 0.0, 0.0, Spec.vehicle_like(Spec.mystery()))
 	v.speed_limit = 30.0
 	_run(v, 1.0, 1.0)
-	_expect("加速のチェックを外すと、今のビークル並み(1 秒で 10 m/s 以上)", v.speed() > 10.0, v.speed())
+	_expect("加速のチェックを外すと、以前の謎ビークル並み(1 秒で 10 m/s 以上)", v.speed() > 10.0, v.speed())
 
 	print("自動車の運動の検査: %s" % ("すべて OK" if _fail == 0 else "NG %d 件" % _fail))
 	quit(1 if _fail > 0 else 0)

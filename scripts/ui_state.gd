@@ -57,7 +57,7 @@ var relaxed_sink := false
 var heli_assist := true
 ## ロボット・ビークルで、ゲームの GUN・MSL を使う(メニュー。user://ui.cfg に保存。既定 off。user 指示 2026-12-03)。
 var outdoor_weapons := false
-## ビークルの種類(`vehicle_kinds.gd` の id)と、走りをその種類に合ったものにするか(false = 今のビークル並み。F2 のメニュー。2026-12-23 user 指示)。
+## ビークルの種類(`vehicle_kinds.gd` の id)と、走りをその種類に合ったものにするか(false = 以前の謎ビークル並み。F2 のメニュー。2026-12-23 user 指示)。
 var vehicle_kind := "mystery"
 var vehicle_tuned := true
 ## リプレイの操作バーを、スクリーンショット・録画に写すか(既定は写さない。2026-12-06 user 指示)。Alt+F12 は、これに関わらず全部消す
