@@ -2,6 +2,8 @@ extends CharacterBody3D
 ## コロニー内を移動するビークル。
 ##
 ## JP: 地上では車輪で走り、空中ではドローンのように飛ぶ二態(元プロジェクトの SPEC.md 8.10)。
+## 走行は、自動車の運動モデル(`car_dynamics.gd`。4 輪の剛体。2026-12-23 user 指示。`SPECS/vehicle.md`)。
+## 走行中は、車体が斜面に合わせて傾く。飛行に切り替えると、水平へ戻る。
 ## 操作系はロボットと揃えてある(↑↓ で前後、←→ で旋回、マウスは見回し専用)。
 ##
 ## Godot の VehicleBody3D は Y-up 前提が強く、向きの変わる重力に載せにくいので使わない。
@@ -12,17 +14,30 @@ signal mode_changed(mode: Mode)
 
 enum Mode { GROUND, DRONE }
 
-## 走行時の最高速度(m/s)。30 m/s = 108 km/h。
-const GROUND_SPEED := 30.0
-## 走行時の後退速度(m/s)。
-const GROUND_BACK_SPEED := 12.0
-## 前後のキーを押し続けたときの上限(m/s。`InputActions.forward_hold_gain` で、通常の値からここまで上がる。user 指示 2026-12-03)。
-const GROUND_SPEED_HOLD := 60.0
-const GROUND_BACK_SPEED_HOLD := 24.0
-## 走行時の加速・減速(m/s^2)。
-const GROUND_ACCEL := 14.0
-## 走行時の旋回の速さ(度/秒)。
-const GROUND_TURN_DEG := 70.0
+const Dynamics = preload("res://scripts/car_dynamics.gd")
+const ChaseCamera = preload("res://scripts/chase_camera.gd")
+const Kinds = preload("res://scripts/vehicle_kinds.gd")
+
+## 横転がこの時間(秒)続いたら、その場で起こす。
+const RIGHT_AFTER := 1.5
+## 走行を始めるとき、地面からこの高さ(m)より低ければ、地面に置く(それより高ければ、空中から落ちる)。
+const GROUNDED_CLEARANCE := 1.0
+## 飛行に切り替えたあと、車体を水平へ戻す速さ(rad/s の下限と、残りの角度に対する割合)。
+const LEVEL_RATE_MIN := 1.0
+const LEVEL_RATE_GAIN := 3.0
+## 山の頂上付近(周りで一番高い所から SUMMIT_BAND 以内)では、傾きを無視して、車体を水平にする(user 指示 2026-12-24。
+## 頂上で、傾きと水平が短い時間に切り替わり続けるのを避ける)。どの山(端の山・地形の山)でも同じ。
+const SUMMIT_BAND := 10.0
+const SUMMIT_SLACK := 3.0
+const SUMMIT_RADII := [20.0, 50.0, 100.0]
+const SUMMIT_STEP := 3.0                ## これだけ動くたびに、調べ直す(m)
+const LEVEL_BLEND_RATE := 1.5           ## 水平にする度合いを変える速さ(1/s)
+const SUMMIT_MIN_ALTITUDE := 100.0      ## これより低い丘は、山の頂上にしない(高さは床から。m)
+const GROUND_LIFT := 0.25                ## 地形の上では、この高さだけ浮かせ気味に走る(斜面の起伏で潜って見えるのを避ける。user 指示 2026-12-24)
+const LEVEL_FOOT := 1.8                  ## 車体の下の地面を調べる広さ(中心から。m)
+const LEVEL_RANGE := 5.0                ## 車体の中心から、この範囲の地面を、中心の高さの平らな面にする(m)
+## 接地が 3 輪未満で動かない状態(屋根の縁などに引っかかった)が、この秒数続いたら、下の地面へ置き直す。
+const AIR_STUCK_SECONDS := 1.0
 
 ## 飛行時の推力(m/s^2)。抗力とのつり合いで最高速度が決まる。
 const DRONE_THRUST := 20.0
@@ -47,6 +62,8 @@ const PITCH_LIMIT_DEG := 80.0
 const LOOK_SPEED_DEG := 90.0
 
 @onready var camera_rig: Node3D = $CameraRig
+@onready var spring_arm: SpringArm3D = $CameraRig/PitchPivot/SpringArm3D
+@onready var _arm_length: float = spring_arm.spring_length
 @onready var pitch_pivot: Node3D = $CameraRig/PitchPivot
 @onready var chase_camera: Camera3D = $CameraRig/PitchPivot/SpringArm3D/ChaseCamera
 ## 操縦席(一人称)のカメラ。キャノピーの内側に置いてある。
@@ -66,8 +83,24 @@ var is_first_person := false
 ## ローターの回転角(見た目のみ)。
 var _rotor_spin := 0.0
 
+var _dyn                                    ## 走行の運動モデル
+var _spec_key := ""                         ## 今の諸元(種類と「合った加速」)
+var _synced := Transform3D()                ## 運動モデルから最後に写した位置・速度(ほかから動かされたら、始め直す)
+var _synced_velocity := Vector3.ZERO
+var _resync := true
+var _over_time := 0.0
+var _summit := false
+var _summit_at := Vector3.INF
+var _level := 0.0                           ## 水平にする度合い(0〜1)
+var _center_h := 0.0
+var _air_stuck := 0.0
+var _floor_h := -INF                        ## 真下の固定の物(StaticBody)の上面の高さ(床から)
+var _floor_at := Vector3.ZERO
+
 
 func _ready() -> void:
+	_apply_kind()
+	UiState.changed.connect(_apply_kind)
 	set_active(false)
 	add_to_group(&"touch_look")             # Android のタッチ操作が、操縦の対象を探す・見回しを渡す(touch_controls.gd)
 
@@ -98,7 +131,19 @@ func mode_name() -> String:
 ## JP: 飛行モードのまま着地している場合も許し、降りるときに走行モードへ戻す。
 ## 走行 ⇔ 飛行の切り替えをしてから乗り換えさせるのは手間なだけなので。
 func can_dismount() -> bool:
+	if mode == Mode.GROUND:
+		return on_ground                     # 走行中は、車輪の接地で決める(斜面では、車体の原点が地面から離れるため)
 	return on_ground and ColonyPhysics.clearance_at(global_position) < LANDED_ALTITUDE
+
+
+## F2 の「種類」「この種類に合った加速にする」を、運動モデルへ反映する。
+func _apply_kind() -> void:
+	var key := "%s/%s" % [UiState.vehicle_kind, UiState.vehicle_tuned]
+	if key == _spec_key:
+		return
+	_spec_key = key
+	_dyn = Dynamics.new(ColonyPhysics, _ground, Kinds.spec_of(UiState.vehicle_kind, UiState.vehicle_tuned))
+	_resync = true
 
 
 ## 降りられる状態に整える。
@@ -205,6 +250,8 @@ func _process_look(delta: float) -> void:
 
 func toggle_mode() -> void:
 	mode = Mode.GROUND if mode == Mode.DRONE else Mode.DRONE
+	_resync = true
+	_over_time = 0.0
 	mode_changed.emit(mode)
 
 
@@ -213,21 +260,24 @@ func _process(delta: float) -> void:
 	var target_speed := 22.0 if mode == Mode.DRONE else 0.0
 	_rotor_spin = fmod(_rotor_spin + target_speed * delta, TAU)
 	rotors.rotation.y = _rotor_spin
+	if chase_camera.current:
+		ChaseCamera.keep_above(spring_arm, chase_camera, _arm_length)
 
 
 func _physics_process(delta: float) -> void:
 	var up := GravityState.get_up(global_position)
 	up_direction = up
-	ColonyPhysics.align_to_up(self, up)
+	if mode == Mode.DRONE:
+		_level_to(up, delta)
 	_process_look(delta)
 	if TimeState.hold:
 		return                                   # P でその場に静止(速度・重力を無視。見回しは効く。速度は保持したまま)
 
-	if mode == Mode.DRONE:
-		_process_drone(delta, up)
-	else:
-		_process_ground(delta, up)
+	if mode == Mode.GROUND:
+		_process_ground(delta)
+		return
 
+	_process_drone(delta, up)
 	move_and_slide()
 
 	if GravityState.source == GravityState.Source.COLONY:
@@ -239,25 +289,189 @@ func _physics_process(delta: float) -> void:
 
 # --- 走行 -----------------------------------------------------------------
 
-func _process_ground(delta: float, up: Vector3) -> void:
-	_turn(delta, GROUND_TURN_DEG)
-	velocity += GravityState.get_acceleration(global_position, velocity) * delta
+func _process_ground(delta: float) -> void:
+	_dyn.axis_drive = _forward_input()
+	_dyn.axis_steer = -InputActions.turn_axis()
+	_dyn.handbrake = InputActions.pressed(&"wheel_brake")
+	var gain := InputActions.forward_hold_gain()                 # 押し続けると、上限が上がる(上限のある諸元だけ)
+	var spec: Dictionary = _dyn.spec
+	_dyn.speed_limit = lerpf(spec.get("speed_limit", INF), spec.get("speed_limit_hold", INF), gain) if spec.has("speed_limit") else INF
+	_dyn.reverse_limit = lerpf(spec.get("reverse_limit", 8.0), spec.get("reverse_limit_hold", 8.0), gain)
+	drive(delta)
 
-	var vertical := velocity.dot(up)
-	var forward := -global_transform.basis.z
-	var along := velocity.dot(forward)
-	var input := _forward_input()
 
-	# JP: 車輪なので横滑りはしない。速度は常に正面方向へ揃える。
-	var target := 0.0
-	var gain := InputActions.forward_hold_gain()                 # 押し続けると加速
-	if input > 0.0:
-		target = lerpf(GROUND_SPEED, GROUND_SPEED_HOLD, gain) * input                  # JP: ジョイスティックは倒した量に比例(キーは ±1)
-	elif input < 0.0:
-		target = lerpf(GROUND_BACK_SPEED, GROUND_BACK_SPEED_HOLD, gain) * input
-	along = move_toward(along, target, GROUND_ACCEL * delta)
+## 走行を 1 ステップ進める(操作は `_dyn` に入れてから呼ぶ。検査も使う)。
+func drive(delta: float) -> void:
+	if _resync or not global_transform.is_equal_approx(_synced) or not velocity.is_equal_approx(_synced_velocity):
+		_start_from_node()
+	var before := global_transform
+	var saved: Array = [_dyn.pos, _dyn.basis]
+	_find_static_floor()
+	_update_summit(delta)
+	_dyn.no_park = _level > 0.0 and _level < 1.0             # 水平にしている途中で留めると、傾いたまま固まる
+	_dyn.step(delta)
+	if _hits_body(before, _dyn.pos - saved[0]):              # 部屋などの固定の物(当たり判定を持つもの)は、壁
+		var contacts: int = _dyn.contacts                    # start() が 0 に戻すので、残す(押し当てていても、接地のまま)
+		var steer: float = _dyn.steer
+		_dyn.start(saved[0], saved[1], Vector3.ZERO)
+		_dyn.contacts = contacts
+		_dyn.steer = steer
+	var limit := ColonyPhysics.LENGTH * 0.5 - 3.0
+	if absf(_dyn.pos.x) > limit:
+		_dyn.pos.x = clampf(_dyn.pos.x, -limit, limit)
+		_dyn.vel.x = 0.0
+	_over_time = _over_time + delta if _dyn.overturned() else 0.0
+	if _over_time > RIGHT_AFTER:                             # 横転が続いたら、その場で起こす
+		_over_time = 0.0
+		var up := ColonyPhysics.up_at(_dyn.pos)
+		var at: Vector3 = _dyn.pos - up * (ColonyPhysics.altitude_at(_dyn.pos) - float(_ground(_dyn.pos)["h"]))
+		_dyn.place(at, _dyn.forward())
+	_air_stuck = _air_stuck + delta if _dyn.contacts < 3 and not _dyn.parked and _dyn.vel.length() < 0.5 else 0.0
+	if _air_stuck > AIR_STUCK_SECONDS:
+		_air_stuck = 0.0
+		_dyn.place(global_position, _dyn.forward())
+	on_ground = _dyn.contacts > 0
+	velocity = _dyn.vel
+	global_transform = Transform3D(_dyn.basis, _dyn.pos - _dyn.basis.y * float(_dyn.spec["cg_height"]))
+	remove_meta(&"_shell_prev_pos")                          # 飛行の崖の判定の記録は、走行中は使わない
+	_synced = global_transform
+	_synced_velocity = velocity
 
-	velocity = forward * along + up * vertical
+
+## 頂上付近かどうかを調べ(SUMMIT_STEP 動くごと)、水平にする度合いをなめらかに変える。
+func _update_summit(delta: float) -> void:
+	var p: Vector3 = _dyn.pos
+	if p.distance_to(_summit_at) > SUMMIT_STEP:
+		_summit_at = p
+		_summit = _is_summit(p, _summit)
+	_level = move_toward(_level, 1.0 if _summit else 0.0, LEVEL_BLEND_RATE * delta)
+	_center_h = _highest_around(p) + GROUND_LIFT if _level > 0.0 else 0.0
+
+
+## 車体の下で一番高い地面の高さ(m)。水平にするとき、山側が潜らないように、これを車体の下の面にする。
+func _highest_around(p: Vector3) -> float:
+	var terrain = ColonyPhysics.terrain
+	var h: float = terrain.surface_at(p)
+	var ex := Vector3(1.0, 0.0, 0.0)
+	var es := ColonyPhysics.up_at(p).cross(ex).normalized()
+	for offset in [ex * LEVEL_FOOT, -ex * LEVEL_FOOT, es * LEVEL_FOOT, -es * LEVEL_FOOT]:
+		h = maxf(h, terrain.surface_at(p + offset))
+	return h
+
+
+## p が山の頂上付近か: 周り(SUMMIT_RADII)に SUMMIT_BAND より高い所が無く、SUMMIT_BAND より低い所がある。
+## 出入りで判定がばたつかないように、頂上にいた(was)ときは、条件を緩める。
+func _is_summit(p: Vector3, was: bool) -> bool:
+	var terrain = ColonyPhysics.terrain
+	if terrain == null:
+		return false
+	var h: float = terrain.surface_at(p)
+	if h < SUMMIT_MIN_ALTITUDE:
+		return false
+	var ex := Vector3(1.0, 0.0, 0.0)
+	var es := ColonyPhysics.up_at(p).cross(ex).normalized()
+	var high := h
+	var low := h
+	for radius in SUMMIT_RADII:
+		for k in 8:
+			var a := TAU * k / 8.0
+			var other: float = terrain.surface_at(p + (ex * cos(a) + es * sin(a)) * radius)
+			high = maxf(high, other)
+			low = minf(low, other)
+	var slack := SUMMIT_SLACK if was else 0.0
+	return high - h <= SUMMIT_BAND + slack and h - low > SUMMIT_BAND - slack
+
+
+## 今のノードの位置・向き・速度から、運動モデルを始める。
+func _start_from_node() -> void:
+	var basis_now := global_transform.basis.orthonormalized()
+	_summit = false                                          # 移された先では、頂上の判定を始め直す
+	_summit_at = Vector3.INF
+	_level = 0.0
+	_air_stuck = 0.0
+	_leave_building(basis_now)
+	_find_static_floor()
+	var clearance := ColonyPhysics.altitude_at(global_position) - float(_ground(global_position)["h"])
+	if clearance < GROUNDED_CLEARANCE:                       # 地面にいる: 斜面の向きに合わせて置く(水平のままだと、急斜面で跳ねる)
+		var along := velocity
+		_dyn.place(global_position, -basis_now.z)
+		_dyn.vel = along - _dyn.basis.y * along.dot(_dyn.basis.y)
+	else:
+		_dyn.start(global_position + basis_now.y * float(_dyn.spec["cg_height"]), basis_now, velocity)
+	_resync = false
+
+
+## 車輪が建物の壁の中にあれば、近くの空いた所へずらす(飛行の当たりは車体の原点だけなので、壁際では車体がめり込める。
+## そのまま走行にすると、屋根の上へ押し出されるため)。
+func _leave_building(basis_now: Basis) -> void:
+	if not _in_building(global_position, basis_now):
+		return
+	for radius in [0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0]:
+		for k in 8:
+			var a := TAU * k / 8.0
+			var at: Vector3 = global_position + (basis_now.x * cos(a) - basis_now.z * sin(a)) * radius
+			if not _in_building(at, basis_now):
+				global_position = at
+				velocity = Vector3.ZERO
+				return
+
+
+func _in_building(at: Vector3, basis_now: Basis) -> bool:
+	if ColonyPhysics.buildings == null:
+		return false
+	var cg: Vector3 = at + basis_now.y * float(_dyn.spec["cg_height"])
+	var points := [cg]
+	for wheel in _dyn.wheels:
+		var local: Vector3 = wheel["pos"]
+		points.append(cg + basis_now * Vector3(local.x * 1.15, local.y, local.z * 1.15))     # 少し余裕を持たせる
+	for p: Vector3 in points:
+		if ColonyPhysics.buildings.roof_altitude_at(p) - ColonyPhysics.altitude_at(p) > Dynamics.WALL_STEP:
+			return true
+	return false
+
+
+## 真下の固定の物(部屋の屋根など)の上面を調べる(運動モデルの地面に足す。1 ステップに 1 回だけ)。
+func _find_static_floor() -> void:
+	_floor_h = -INF
+	var up := ColonyPhysics.up_at(global_position)
+	var query := PhysicsRayQueryParameters3D.create(global_position + up * 1.0, global_position - up * 1.5)
+	query.exclude = [get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(query)
+	if not hit.is_empty() and (hit["normal"] as Vector3).dot(up) > 0.7:
+		_floor_at = hit["position"]
+		_floor_h = ColonyPhysics.altitude_at(_floor_at)
+
+
+## motion だけ動くと、固定の物(StaticBody)の壁に向かって当たるか(上面は、地面として扱うので、含めない)。
+func _hits_body(from: Transform3D, motion: Vector3) -> bool:
+	if motion.length_squared() < 1e-10:
+		return false
+	var hit := KinematicCollision3D.new()
+	if not test_move(from, motion, hit):
+		return false
+	var normal := hit.get_normal()
+	return normal.dot(ColonyPhysics.up_at(from.origin)) < 0.7 and motion.dot(normal) < -1e-4
+
+
+## 運動モデルの地面: 見えている地面と建物の屋根の高いほう。空港の舗装は "paved"。
+func _ground(p: Vector3) -> Dictionary:
+	var terrain = ColonyPhysics.terrain
+	var h: float = terrain.surface_at(p) if terrain != null else 0.0
+	var out := {"h": h + GROUND_LIFT, "kind": "ground"}
+	if terrain != null and terrain.has_method("surface_info"):
+		var info: Dictionary = terrain.surface_info(ColonyPhysics.angle_deg_at(p), p.x)
+		if str(info["kind"]) != "ground":
+			out["kind"] = "paved"
+			out["h"] = h + float(info["lift"])
+	if _level > 0.0 and p.distance_to(_dyn.pos) < LEVEL_RANGE:           # 頂上付近: 傾きを無視して、中心の高さの平らな面にする
+		out["h"] = lerpf(float(out["h"]), _center_h, _level)
+	if ColonyPhysics.buildings != null:
+		var roof: float = ColonyPhysics.buildings.roof_altitude_at(p)
+		if roof > float(out["h"]) + 0.1:
+			out = {"h": roof, "kind": "paved", "roof": true}
+	if _floor_h > float(out["h"]) and p.distance_to(_floor_at) < 3.0:
+		out = {"h": _floor_h, "kind": "paved", "roof": true}
+	return out
 
 
 # --- 飛行 -----------------------------------------------------------------
@@ -299,6 +513,17 @@ func _process_drone(delta: float, up: Vector3) -> void:
 
 
 # --- 共通 -----------------------------------------------------------------
+
+## 車体の上を、up へ少しずつ合わせる(走行で傾いたまま飛行にしても、なめらかに水平へ戻る)。
+func _level_to(up: Vector3, delta: float) -> void:
+	var current := global_transform.basis.y
+	var angle := current.angle_to(up)
+	var axis := current.cross(up)
+	if axis.length_squared() < 1e-12:
+		return
+	var step := minf(angle, maxf(angle * LEVEL_RATE_GAIN, LEVEL_RATE_MIN) * delta)
+	global_transform.basis = (Basis(axis.normalized(), step) * global_transform.basis).orthonormalized()
+
 
 func _turn(delta: float, speed_deg: float) -> void:
 	var turn := InputActions.turn_axis()

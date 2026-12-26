@@ -159,6 +159,7 @@ func _ready() -> void:
 	_build_replay_bar_check()
 	_build_replay_min_row()
 	_build_outdoor_weapons_check()
+	_build_vehicle_kind_rows()
 	_build_msl_load_row()
 	_build_sound_menu()
 	if OS.has_feature("android"):
@@ -336,6 +337,34 @@ func _build_outdoor_weapons_check() -> void:
 	outdoor_weapons_check.toggled.connect(UiState.set_outdoor_weapons)
 	outdoor_weapons_check.visible = false
 	page_note.add_sibling(outdoor_weapons_check)
+
+
+## ビークルの「種類」と「この種類に合った加速にする」(ビークルのページだけ。案内の 1 行の下。2026-12-23)。
+const VehicleKinds = preload("res://scripts/vehicle_kinds.gd")
+var vehicle_kind_row: HBoxContainer
+var vehicle_kind_option: OptionButton
+var vehicle_tuned_check: CheckBox
+
+
+func _build_vehicle_kind_rows() -> void:
+	vehicle_kind_row = HBoxContainer.new()
+	var label := Label.new()
+	label.text = "種類"
+	vehicle_kind_row.add_child(label)
+	vehicle_kind_option = OptionButton.new()
+	vehicle_kind_option.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for kind in VehicleKinds.KINDS:
+		vehicle_kind_option.add_item(kind["name"])
+	vehicle_kind_option.item_selected.connect(func(i: int) -> void: UiState.set_vehicle_kind(VehicleKinds.KINDS[i]["id"]))
+	vehicle_kind_row.add_child(vehicle_kind_option)
+	vehicle_kind_row.visible = false
+	page_note.add_sibling(vehicle_kind_row)
+	vehicle_tuned_check = CheckBox.new()
+	vehicle_tuned_check.text = "この種類に合った加速にする(外すと、以前のビークル並み)"
+	vehicle_tuned_check.tooltip_text = "走行モードの加速・制動・摩擦など。ON は実車並み、OFF は加速と摩擦が大きい以前のビークル並み。最高速度は同じ"
+	vehicle_tuned_check.toggled.connect(UiState.set_vehicle_tuned)
+	vehicle_tuned_check.visible = false
+	vehicle_kind_row.add_sibling(vehicle_tuned_check)
 
 
 ## ゲームの MSL・GUN の満載の数(機体ごと。屋内以外のページに出す。user 指示 2026-12-04・12-05)。値は、表示中のページの機体のもの。
@@ -622,6 +651,11 @@ func _select_vehicle(index: int) -> void:
 		page_note.text = "室内には、設定する項目がありません。機体(ロボット・ビークル・飛行機)を選ぶと、その設定が出ます。"
 	else:
 		page_note.text = "屋外(ロボット・ビークル共通)の設定。対戦の敵機は、ロボット・ビークルを狙わない。"
+	if vehicle_kind_row != null:
+		vehicle_kind_row.visible = index == VEHICLE_VEHICLE
+		vehicle_tuned_check.visible = index == VEHICLE_VEHICLE
+		vehicle_kind_option.select(VehicleKinds.index_of(UiState.vehicle_kind))
+		vehicle_tuned_check.set_pressed_no_signal(UiState.vehicle_tuned)
 	if outdoor_weapons_check != null:
 		outdoor_weapons_check.visible = outdoor_page
 		outdoor_weapons_check.set_pressed_no_signal(UiState.outdoor_weapons)

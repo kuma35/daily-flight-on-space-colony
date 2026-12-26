@@ -138,6 +138,18 @@ func mountain_altitude(angle_deg: float, axial: float) -> float:
 	return h
 
 
+## 端の山の、見えている面の高さ(`EndMountain.surface_altitude_at`)。どの山にも入らなければ 0。
+func mountain_surface_altitude(angle_deg: float, axial: float) -> float:
+	var h := 0.0
+	if not mountain_active:
+		return 0.0
+	for m in end_mountains:
+		var d: float = (axial - float(m["end_x"])) * float(m["inward"])
+		if d >= 0.0:
+			h = maxf(h, m["em"].surface_altitude_at(angle_deg, d))
+	return h
+
+
 ## 角度・軸方向が、端の山の範囲(陸を山の下へ沈めた所)か。窓のセクタ(陸の地形が無い)は、山の麓までを範囲とする(山の高度 > 0)。
 func in_mountain_zone(angle_deg: float, axial: float) -> bool:
 	if not mountain_active:
@@ -159,7 +171,7 @@ func ground_altitude(angle_deg: float, axial: float) -> float:
 func surface_altitude(angle_deg: float, axial: float) -> float:
 	var f = field_for_sector(sector_at(angle_deg))
 	var h: float = f.surface_altitude(angle_deg, axial) if f != null else 0.0
-	return maxf(h, mountain_altitude(angle_deg, axial)) if not end_mountains.is_empty() else h
+	return maxf(h, mountain_surface_altitude(angle_deg, axial)) if not end_mountains.is_empty() else h
 
 
 ## 位置 pos(ワールド座標)の真下の、見えている地面の高さ(m。床から)。

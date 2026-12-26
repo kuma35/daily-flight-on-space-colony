@@ -102,6 +102,39 @@ func altitude_at(angle_deg: float, d: float) -> float:
 	return lerpf(lerpf(a00, a01, td), lerpf(a10, a11, td), tp)
 
 
+## 角度 φ(度)・端からの距離 d(m)の、**見えている山の面**の高さ(m)。`build_mesh` の三角形(2 点おき)と、放射方向の線の交点。
+## `altitude_at`(細かい表)は、描画面より低い所があり(へこんだ斜面で数 m 以上)、歩行・走行が山に潜るため、こちらを使う。
+func surface_altitude_at(angle_deg: float, d: float) -> float:
+	if d < 0.0:
+		return 0.0
+	var cols := (n_d - 1) / MESH_STEP_D + 1
+	var rows := n_phi / MESH_STEP_PHI
+	var cj := int(floorf(d / (d_step * MESH_STEP_D)))
+	if cj >= cols - 1:
+		return 0.0
+	var ri := int(floorf(fposmod(angle_deg - phi0_deg, 360.0) / 360.0 * float(rows))) % rows
+	var p: Array[Vector3] = []                          # v0, v1, v2, v3(build_mesh と同じ並び。軸方向は、端からの距離)
+	var alt: Array[float] = []
+	for corner in [[ri, cj], [ri, cj + 1], [ri + 1, cj], [ri + 1, cj + 1]]:
+		var i: int = (int(corner[0]) * MESH_STEP_PHI) % n_phi
+		var j: int = int(corner[1]) * MESH_STEP_D
+		var a := heights[i * n_d + j]
+		var phi := deg_to_rad(float(i) * 360.0 / float(n_phi) + phi0_deg)
+		alt.append(a)
+		p.append(Vector3(float(j) * d_step, -sin(phi) * (RADIUS - a), -cos(phi) * (RADIUS - a)))
+	if alt[0] < FLOOR_EPS and alt[1] < FLOOR_EPS and alt[2] < FLOOR_EPS and alt[3] < FLOOR_EPS:
+		return 0.0                                      # 張っていない升
+	var th := deg_to_rad(angle_deg)
+	var origin := Vector3(d, 0.0, 0.0)
+	var dir := Vector3(0.0, -sin(th), -cos(th))
+	# 三角形は升の中の位置で 1 つに決め、その平面と交わらせる(当たり判定にすると、升の境目の上で外れる)
+	var u := d / (d_step * MESH_STEP_D) - float(cj)
+	var v := fposmod(angle_deg - phi0_deg, 360.0) / 360.0 * float(rows) - floorf(fposmod(angle_deg - phi0_deg, 360.0) / 360.0 * float(rows))
+	var tri := [0, 1, 2] if u + v <= 1.0 else [1, 3, 2]
+	var hit = Plane(p[tri[0]], p[tri[1]], p[tri[2]]).intersects_ray(origin, dir)
+	return altitude_at(angle_deg, d) if hit == null else RADIUS - Vector2(hit.y, hit.z).length()
+
+
 ## 陸の地形 field(TerrainField)の、山の範囲の高さを、山の下へ埋める(「陸との接合」。端の x = end_x、端から内側へ向かう向き inward)。
 ## 角度ごとに、端から外へ向かって、山が陸より高い(m > l + CONTACT_EPS)最も外の点 = 接点 d_c を探す。接点から端までの陸は、
 ## 山の表面の BURY_DEPTH 下へ沈める(高さ = min(陸, 山 − BURY_DEPTH))。接点の外の陸は、そのまま(陸優先)。

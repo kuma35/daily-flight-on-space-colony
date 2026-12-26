@@ -9,6 +9,7 @@ extends CharacterBody3D
 ## 重力の向きは GravityState に問い合わせ、Y 軸ではなくその上方向ベクトルを基準に動く。
 ## 屋内では上方向が常に (0,1,0) なので、Phase 2 までと挙動は変わらない。
 
+const ChaseCamera = preload("res://scripts/chase_camera.gd")
 ## 前進速度(m/s)。
 const WALK_SPEED := 4.0
 ## 後退速度(m/s)。あとずさりなので前進より遅くする。
@@ -41,6 +42,8 @@ const BACK_SPEED_HOLD := 5.5
 const MAX_FLY_SPEED_HOLD := 12.0
 
 @onready var camera_rig: Node3D = $CameraRig
+@onready var spring_arm: SpringArm3D = $CameraRig/PitchPivot/SpringArm3D
+@onready var _arm_length: float = spring_arm.spring_length
 @onready var pitch_pivot: Node3D = $CameraRig/PitchPivot
 @onready var third_person_camera: Camera3D = $CameraRig/PitchPivot/SpringArm3D/ThirdPersonCamera
 @onready var first_person_camera: Camera3D = $CameraRig/PitchPivot/FirstPersonCamera
@@ -142,6 +145,8 @@ func _physics_process(delta: float) -> void:
 	up_direction = up
 	ColonyPhysics.align_to_up(self, up)
 	_process_look(delta)
+	if third_person_camera.current:
+		ChaseCamera.keep_above(spring_arm, third_person_camera, _arm_length)
 	if TimeState.hold:
 		return                                   # P でその場に静止(速度・重力を無視。見回しは効く。速度は保持したまま)
 	_process_turn(delta)

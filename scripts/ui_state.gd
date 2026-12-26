@@ -57,6 +57,9 @@ var relaxed_sink := false
 var heli_assist := true
 ## ロボット・ビークルで、ゲームの GUN・MSL を使う(メニュー。user://ui.cfg に保存。既定 off。user 指示 2026-12-03)。
 var outdoor_weapons := false
+## ビークルの種類(`vehicle_kinds.gd` の id)と、走りをその種類に合ったものにするか(false = 今のビークル並み。F2 のメニュー。2026-12-23 user 指示)。
+var vehicle_kind := "mystery"
+var vehicle_tuned := true
 ## リプレイの操作バーを、スクリーンショット・録画に写すか(既定は写さない。2026-12-06 user 指示)。Alt+F12 は、これに関わらず全部消す
 var replay_bar_in_capture := false
 ## リプレイ機能を使う(飛行を自動で記録する)。既定は ON(PC。2026-12-06 user 指示)。OFF なら、記録もファイル書き込みもしない
@@ -165,6 +168,8 @@ func _ready() -> void:
 		heli_assist = bool(file.get_value("ui", "heli_assist", true))
 		heli_signed_speed = bool(file.get_value("ui", "heli_signed_speed", true))
 		outdoor_weapons = bool(file.get_value("ui", "outdoor_weapons", false))
+		vehicle_kind = str(file.get_value("ui", "vehicle_kind", "mystery"))
+		vehicle_tuned = bool(file.get_value("ui", "vehicle_tuned", true))
 		replay_bar_in_capture = bool(file.get_value("ui", "replay_bar_in_capture", false))
 		replay_enabled = bool(file.get_value("ui", "replay_enabled", not OS.has_feature("android")))
 		replay_min_seconds = clampi(int(file.get_value("ui", "replay_min_seconds", 120)), 0, REPLAY_MIN_SECONDS_MAX)
@@ -256,6 +261,18 @@ func set_replay_min_seconds(value: float) -> void:
 
 func set_replay_bar_in_capture(value: bool) -> void:
 	replay_bar_in_capture = value
+	_save()
+	changed.emit()
+
+
+func set_vehicle_kind(value: String) -> void:
+	vehicle_kind = value
+	_save()
+	changed.emit()
+
+
+func set_vehicle_tuned(value: bool) -> void:
+	vehicle_tuned = value
 	_save()
 	changed.emit()
 
@@ -387,6 +404,8 @@ func _save() -> void:
 	file.set_value("ui", "heli_assist", heli_assist)
 	file.set_value("ui", "heli_signed_speed", heli_signed_speed)
 	file.set_value("ui", "outdoor_weapons", outdoor_weapons)
+	file.set_value("ui", "vehicle_kind", vehicle_kind)
+	file.set_value("ui", "vehicle_tuned", vehicle_tuned)
 	file.set_value("ui", "replay_bar_in_capture", replay_bar_in_capture)
 	file.set_value("ui", "replay_enabled", replay_enabled)
 	file.set_value("ui", "replay_min_seconds", replay_min_seconds)
