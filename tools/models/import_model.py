@@ -33,7 +33,7 @@ import paths  # noqa: E402
 ALLOWED_EXT = {".gltf", ".glb", ".bin", ".jpg", ".jpeg", ".png", ".webp", ".txt", ".ktx2"}
 MANIFEST_DIR = os.path.join(ROOT, "data", "aircraft", "models")
 RIG_DIR = os.path.join(ROOT, "data", "aircraft")
-VEHICLE_DIR = os.path.join(ROOT, "data", "vehicles")          # ビークルの外観(配布の zip には、自動では入らない)
+VEHICLE_DIR = os.path.join(ROOT, "data", "vehicles")          # ビークルの外観(配布の zip には、pack_release_data.py が入れる)
 
 
 def sha256_file(path):

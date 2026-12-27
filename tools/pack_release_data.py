@@ -195,13 +195,19 @@ LICENSE_URLS = {"CC-BY-4.0": "http://creativecommons.org/licenses/by/4.0/", "CC-
 
 
 def extra_model_manifests():
-    """Return the import manifests under data/aircraft/models (JP: 追加の機体の外観の取り込み手順)。"""
-    d = os.path.join(ROOT, "data", "aircraft", "models")
+    """Return the import manifests of extra aircraft and vehicles (JP: 追加の機体とビークルの外観の取り込み手順)。
+
+    JP: ビークルのものは `vehicle: True` を足して返す(表示文を分けるため)。
+    """
     out = []
-    for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
-        if f.endswith(".json"):
-            with open(os.path.join(d, f), encoding="utf-8") as fh:
-                out.append(json.load(fh))
+    for group in ("aircraft", "vehicles"):
+        d = os.path.join(ROOT, "data", group, "models")
+        for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
+            if f.endswith(".json"):
+                with open(os.path.join(d, f), encoding="utf-8") as fh:
+                    man = json.load(fh)
+                man["vehicle"] = group == "vehicles"
+                out.append(man)
     return out
 
 
@@ -213,9 +219,13 @@ def extra_model_notice(man, folder):
     if not os.path.isfile(path):
         raise PackError("%s: credit.txt が無い。表示を作れないので、詰めない" % folder)
     raw = open(path, encoding="utf-8", errors="replace").read()
-    return ('# 機体の外観モデル / Aircraft model (%s)\n\nThis work is based on "%s" (%s) by %s licensed under %s (%s).\n\n'
-            'このモデルが無くても、ゲームは動きます(その機種のトグルが薄くなります)。\n\n--- 元の表示(credit.txt) ---\n%s\n') % (
-                man["dest"], man["title"], man["source_url"], man["author"], man["license"], LICENSE_URLS.get(man["license"], ""), raw)
+    if man.get("vehicle"):
+        head, note = "ビークルの外観モデル / Vehicle model", "このモデルが無くても、ゲームは動きます(ビークルのその種類は選べません)。"
+    else:
+        head, note = "機体の外観モデル / Aircraft model", "このモデルが無くても、ゲームは動きます(その機種のトグルが薄くなります)。"
+    return ('# %s (%s)\n\nThis work is based on "%s" (%s) by %s licensed under %s (%s).\n\n'
+            '%s\n\n--- 元の表示(credit.txt) ---\n%s\n') % (
+                head, man["dest"], man["title"], man["source_url"], man["author"], man["license"], LICENSE_URLS.get(man["license"], ""), note, raw)
 
 
 # --- 詰める対象の選定 -------------------------------------------------------------------
@@ -279,7 +289,7 @@ def build_items(user, kit, extra_cities, no_model, no_endcap):
         entries = [("models/%s/%s" % (MODEL_NAME, f), os.path.join(model, f)) for f in walk_files(model)]
         entries.append(("NOTICE-%s.txt" % MODEL_NAME, text.encode("utf-8")))
         pkgs.append({"name": "model-%s" % MODEL_NAME, "kind": "model", "sector": None, "entries": entries, "sources": src, "note": "機体の外観モデル(追尾視点。CC BY 4.0)"})
-    if not no_model:                                   # 追加の機体の外観(`tools/models/import_model.py` で取り込んだもの。ライセンスが再配布を許すときだけ)
+    if not no_model:                                   # 追加の機体とビークルの外観(`tools/models/import_model.py` で取り込んだもの。ライセンスが再配布を許すときだけ)
         for man in extra_model_manifests():
             folder = os.path.join(user, "models", man["dest"])
             if not os.path.isdir(folder):
@@ -288,7 +298,7 @@ def build_items(user, kit, extra_cities, no_model, no_endcap):
             entries = [("models/%s/%s" % (man["dest"], f), os.path.join(folder, f)) for f in walk_files(folder)]
             entries.append(("NOTICE-%s.txt" % man["dest"], text.encode("utf-8")))
             src = {"title": man["title"], "author": man["author"], "license": man["license"], "url": man["source_url"]}
-            pkgs.append({"name": "model-%s" % man["dest"], "kind": "model", "sector": None, "entries": entries, "sources": src, "note": "追加の機体の外観モデル(%s)" % man["license"]})
+            pkgs.append({"name": "model-%s" % man["dest"], "kind": "model", "sector": None, "entries": entries, "sources": src, "note": "追加の%sの外観モデル(%s)" % ("ビークル" if man["vehicle"] else "機体", man["license"])})
     if kit == "edit":
         entries = []
         r = subprocess.run(["git", "-C", ROOT, "ls-files"], capture_output=True, text=True)

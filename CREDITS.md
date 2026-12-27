@@ -74,6 +74,12 @@ This work is based on "SPAD S.XIII C.1" (https://sketchfab.com/3d-models/spad-sx
 
 This work is based on "Uh1" (https://sketchfab.com/3d-models/uh1-3131460d00184d90855e4988c7d54101) by manilov.ap (https://sketchfab.com/manilov.ap) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).
 
+ビークルの種類 AE86(任意。無ければ、その種類は選べません)の外観モデル:
+
+This work is based on "Toyota AE86" (https://sketchfab.com/3d-models/toyota-ae86-da84f6e22f20486a91b7a012556d80f6) by metalmorag (https://sketchfab.com/metalmorag) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/).
+
+実車の意匠・商標の権利は、このライセンスでは許諾されません。権利者から求めがあれば、配布から外します。
+
 追加の機体の諸元(寸法・質量・慣性・脚の位置など)は、公表値のほか、FlightGear の A6M2(GPL v2 以降。作者: Tatsuhiro Nishioka)と McDonnell-F-4-Phantom(GPL v2。作者: BARANGER Emmanuel ほか)の飛行モデルから、物理量(寸法・慣性・脚の位置・ばね・推力など)を、単位を換算して使いました。SPAD VII・UH-1(どちらも GPL v2。作者: Emmanuel BARANGER)は、寸法・ロータの値の目安として参照しただけです(3D モデル・空力の数表・コードは使っていません)。
 
 ## 空力データ

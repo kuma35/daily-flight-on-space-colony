@@ -1,5 +1,5 @@
 {
-  "_comment": "AE86 の外観モデルの取り込み手順(tools/models/import_model.py)。元の zip は user が Sketchfab からダウンロードして、user://model_sources/ae86/ に置く。配布の zip に同梱するかは未定(ここは pack_release_data.py が見ない)。",
+  "_comment": "AE86 の外観モデルの取り込み手順(tools/models/import_model.py)。元の zip は user が Sketchfab からダウンロードして、user://model_sources/ae86/ に置く。配布の zip に同梱する(2026-12-28 user の決定。pack_release_data.py がここを読む。求めがあれば外す)。",
   "id": "ae86",
   "dest": "ae86",
   "title": "Toyota AE86",
