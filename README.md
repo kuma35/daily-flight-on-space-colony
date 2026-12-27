@@ -54,13 +54,13 @@ githubの Releases のページからダウンロード、 または `gh` コマ
 
 | zip | 中身 | 大きさ(約) | こんな人に |
 |---|---|---|---|
-| `play-full-linux-x86_64.zip` | ゲーム + 地形・機体モデル + Godot 4.7.1 | 156 MB | Linux 用 |
+| `play-full-linux-x86_64.zip` | ゲーム + 地形・機体と AE86 のモデル + Godot 4.7.1 | 156 MB | Linux 用 |
 | `play-full-windows-x86_64.zip` | 同上(Windows 版の Godot) | 164 MB | Windows 用 |
-| `play-lite-linux-x86_64.zip`<br>`play-lite-windows-x86_64.zip` | ゲーム + 機体モデル + 空港だけ(**地形なし = 平らなコロニー**)+ Godot | 101 MB<br>109 MB | メモリが少ない・回線が細い人向け |
+| `play-lite-linux-x86_64.zip`<br>`play-lite-windows-x86_64.zip` | ゲーム + 機体と AE86 のモデル + 空港だけ(**地形なし = 平らなコロニー**)+ Godot | 101 MB<br>109 MB | メモリが少ない・回線が細い人向け |
 | `play-full-nogodot.zip` | 地形つき。**Godot なし**(Linux・Windows 共通) | 79 MB | 別途 Godot 4.7 インストールする人 |
 | `play-lite-nogodot.zip` | 地形なし。Godot なし | 25 MB | 最小構成 |
 
-1. zip 取得。例(`gh`): `gh release download preview-20261223-01 -R kuma35/daily-flight-on-space-colony -p 'play-full-linux-x86_64.zip' -p SHA256SUMS`
+1. zip 取得。例(`gh`): `gh release download preview-20261228-01 -R kuma35/daily-flight-on-space-colony -p 'play-full-linux-x86_64.zip' -p SHA256SUMS`
 2. (任意)壊れていないか確かめる。Linux: `sha256sum -c --ignore-missing SHA256SUMS`。
    Windows: `certutil -hashfile play-full-windows-x86_64.zip SHA256` の値を `SHA256SUMS` と見比べる。
 3. 展開する(full は `daily-flight-play-full-<版>/` フォルダ、lite は `daily-flight-play-lite-<版>/` フォルダに展開される。`<版>` は Release のタグ `preview-YYYYMMDD-NN` の `YYYYMMDD-NN`(日付 + 連番)で、作り直すたびに変わるので、前の版を消さずに展開できる。正確な名前は各 Release の本文に書いてある。`preview-20261212` 以前は版なしの `daily-flight-play-full/`・`-lite/`)。 Windows は、展開先のパスに日本語を含めない事をお勧めします(手元の Linux PC では `/tmp` の下に展開しています)。
