@@ -60,21 +60,6 @@ def normalize(obj):
             "axial_m": round(_num(obj.get("axial_m"), -AXIAL_HALF, AXIAL_HALF, 0.0), 1), "reverse": obj.get("reverse") is True}
 
 
-def mountain_zones(lib):
-    """Return the end mountains' reach [{"side", "d_max_m"}] (JP: 端の山の範囲。`user://endcap/<north|south>/meta.json`)."""
-    out = []
-    base = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(lib))), "endcap")
-    for side in ("north", "south"):
-        p = os.path.join(base, side, "meta.json")
-        if os.path.isfile(p):
-            try:
-                with open(p, encoding="utf-8") as f:
-                    out.append({"side": side, "d_max_m": float(json.load(f)["d_max_m"])})
-            except (OSError, ValueError, KeyError, TypeError):
-                pass
-    return out
-
-
 def read_flags(lib, shape):
     """Read flags.u8 as an array of `shape`, or zeros (JP: flags.u8 を読む。無い・大きさが違えば 0)."""
     p = os.path.join(lib, "flags.u8")
@@ -140,7 +125,6 @@ def build_html(city, lib, airport):
                  "angle_cells": int(meta["angle_cells"]), "h64": base64.b64encode(g.tobytes()).decode("ascii"),
                  "w64": base64.b64encode(w.tobytes()).decode("ascii")},
         "blocked": "data:image/png;base64," + base64.b64encode(blocked_overlay(h, fl)).decode("ascii"),
-        "mountains": mountain_zones(lib),
         "photo": ("data:image/jpeg;base64," + base64.b64encode(jpg).decode("ascii")) if jpg else "",
         "sector_degrees": float(meta.get("sector_degrees", 60.0)),
     }
@@ -221,7 +205,6 @@ function check() {
       const c = cellAt(w.axial, w.angle);
       if (GH[c] > MAX_GROUND * 10) return "地面が高い(約 " + (GH[c] / 10).toFixed(1) + " m。s = " + Math.round(s) + ", t = " + Math.round(t) + ")";
       if (GW[c]) return "湖か川にかかる(s = " + Math.round(s) + ", t = " + Math.round(t) + ")";
-      for (const m of D.mountains) { if (m.side === "south" ? w.axial < -HALF_AX + m.d_max_m : w.axial > HALF_AX - m.d_max_m) return "端の山の範囲にかかる(x = " + Math.round(w.axial) + " m)"; }
     } } }
   return "";
 }
@@ -242,8 +225,6 @@ const map = L.map("map", {crs: L.CRS.Simple, minZoom: -6, maxZoom: 4, zoomSnap: 
 const b = [[HALF_AN * ARC, -HALF_AX], [-HALF_AN * ARC, HALF_AX]];
 if (D.photo) L.imageOverlay(D.photo, b).addTo(map);
 L.imageOverlay(D.blocked, b).addTo(map);
-for (const m of D.mountains) { const x0 = m.side === "south" ? -HALF_AX : HALF_AX - m.d_max_m, x1 = m.side === "south" ? -HALF_AX + m.d_max_m : HALF_AX;
-  L.rectangle([[HALF_AN * ARC, x0], [-HALF_AN * ARC, x1]], {color: "#f80", weight: 1, fillColor: "#f80", fillOpacity: 0.25}).addTo(map); }
 L.rectangle([[HALF_AN * ARC, -HALF_AX + END_CLEAR], [-HALF_AN * ARC, HALF_AX - END_CLEAR]], {color: "#fff", weight: 1, dashArray: "4 6", fill: false}).addTo(map);
 L.rectangle(b, {color: "#fff", weight: 1, fill: false}).addTo(map);
 map.fitBounds(b);
@@ -380,7 +361,6 @@ def self_test():
         check("奇数のセルの湖(flags[5] = 軸方向 0、角度 5)も、まとめた格子の青に出る", im.convert("RGBA").getpixel((0, 2))[2] == 230)
         g, w = grid_bytes(h.reshape(30, 10), fl.reshape(30, 10))
         check("判定用の格子: 高さは 0.1 m 単位(50 m → 500)・湖の印が残る", g[0, 0] == 500 and w[0, 2] == 1)
-        check("端の山が無ければ空", mountain_zones(d) == [])
     # ゲーム(scripts/airport.gd)とページの JS で、同じ値を 2 か所に持つ定数が、食い違っていない
     import re
     gd_path = os.path.join(HERE, "..", "..", "scripts", "airport.gd")

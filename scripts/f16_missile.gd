@@ -390,10 +390,8 @@ func _step_self(dt: float, targets: Array, physics: Node, terrain, colliders: Pa
 				t2["alive"] = false
 				return 1
 			return 0
-	# 地形・建物・端の壁に当たった、寿命、失速
-	var blocked: bool = absf(pos.x) > physics.LENGTH * 0.5
-	if not blocked:
-		blocked = physics.altitude_at(pos) - (terrain.ground_at(pos) if terrain != null else 0.0) <= 0.0
+	# 地形・建物・端の半球に当たった、寿命、失速
+	var blocked: bool = physics.altitude_at(pos) - (terrain.ground_at(pos) if terrain != null else physics.floor_altitude(pos.x)) <= 0.0
 	if not blocked and not colliders.is_empty():
 		blocked = Collision.segment_hit(colliders, p0, pos) >= 0
 	if blocked or age >= LIFE or (age > BURN_TIME and vel.length() < MIN_SPEED):

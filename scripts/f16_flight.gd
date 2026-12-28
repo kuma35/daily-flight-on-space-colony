@@ -310,9 +310,9 @@ func air_density(p: Vector3) -> float:
 	return RHO0 * exp(-w * w * (big_r * big_r - r * r) / (2.0 * GAS_R * TEMP))
 
 
-## 真下の地面の、床からの高さ(m)。地形が無ければ 0。
+## 真下の地面の、床からの高さ(m)。地形が無ければ、円筒は 0・両端は半球。
 func ground_height() -> float:
-	return terrain.ground_at(pos) if terrain != null else 0.0
+	return terrain.ground_at(pos) if terrain != null else physics.floor_altitude(pos.x)
 
 
 # --- 操縦と舵面 ----------------------------------------------------------------
@@ -574,15 +574,9 @@ func step(dt: float) -> void:
 	# 尻もち・翼端。user 確認 2026-11-25: 脚を上げた飛行は、これまでどおり、重心が触れたら墜落(CLAUDE.md の決定: 衝突はアクション寄り。尾根すれすれを優先)。GROUND_MARGIN = 0 なら、触れた時点で
 	elif (gear_down and _hit_hard_point()) or (not gear_down and physics.altitude_at(pos) - ground_height() <= -Collision.GROUND_MARGIN):
 		crashed = true
-		crash_reason = "ground"
+		crash_reason = "end_wall" if absf(pos.x) > physics.LENGTH * 0.5 else "ground"      # 半球の中は、山も含めて "end_wall"(古いリプレイの理由の番号を増やさない)
 		if not gear_down:
 			crash_detail = "belly"
-		vel = Vector3.ZERO
-	# 円筒の両端(x = ±LENGTH/2)は壁(円盤)。ここに達したら衝突。位置は壁の手前へ戻す
-	elif absf(pos.x) >= physics.LENGTH * 0.5:
-		crashed = true
-		crash_reason = "end_wall"
-		pos.x = signf(pos.x) * (physics.LENGTH * 0.5 - 0.5)
 		vel = Vector3.ZERO
 
 

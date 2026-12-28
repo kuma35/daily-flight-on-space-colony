@@ -138,7 +138,7 @@ func trace(pos: Vector3, vel: Vector3, nose: Vector3, physics: Node, terrain, co
 		if blocked_chunk_end >= 0 and Collision.segment_hit(colliders, a, q) >= 0:
 			blocked = true
 		if not blocked:
-			blocked = physics.altitude_at(q) - (terrain.ground_at(q) if terrain != null else 0.0) <= 0.0
+			blocked = physics.altitude_at(q) - (terrain.ground_at(q) if terrain != null else physics.floor_altitude(q.x)) <= 0.0
 		pts.append(q)
 		if blocked:
 			return {"points": pts, "hit": -1, "blocked": true}

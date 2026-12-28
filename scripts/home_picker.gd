@@ -186,7 +186,7 @@ func _set_hit_text() -> void:
 		_set_collider_text(row_info, hw * 2.0, hd * 2.0, h)
 		return
 	if mode == Mode.HIDE and _props.is_zone_hidden(_hit):
-		_label.text = "%s の %d 番  端の山・空港の範囲にあるので、自動で隠している(選べない。山の範囲は、メニューで山を非表示にすると出る)" % [row_info[0], int(row_info[1])]
+		_label.text = "%s の %d 番  空港の範囲にあるので、自動で隠している(選べない)" % [row_info[0], int(row_info[1])]
 		_set_extra_boxes([])
 		return
 	if mode == Mode.HIDE:
@@ -374,7 +374,7 @@ func _pick() -> void:
 	if mode == Mode.HIDE:
 		if _props.is_zone_hidden(_hit):
 			if _guide != null:
-				_guide.show_line("端の山・空港の範囲の建物は、自動で隠している(山の範囲は、メニューで山を非表示にすると出る)。")
+				_guide.show_line("空港の範囲の建物は、自動で隠している。")
 			return
 		var before: bool = _props.is_hidden(_hit)
 		_remember(_hit)

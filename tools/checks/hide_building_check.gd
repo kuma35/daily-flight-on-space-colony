@@ -105,7 +105,7 @@ func _check_scene() -> void:
 		if props._lod2_holder.has(ci):
 			if lod2_ci < 0:
 				lod2_ci = ci
-		elif box_ci < 0:
+		elif box_ci < 0 and props.offset_range(ci).y >= 4.0:        # 底の高さの調節の検査に、4 m 以上の幅が要る
 			box_ci = ci
 		if box_ci >= 0 and (lod2_ci >= 0 or props._lod2_holder.is_empty()):
 			break

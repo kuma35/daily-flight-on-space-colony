@@ -79,11 +79,12 @@ func _process(_delta: float) -> bool:
 
 	_check_building()
 	_check_seat()
+	_check_rim()
 	_check_step()
 	_check_look()
 
 	var terrain = _cp.terrain
-	if terrain == null or terrain.end_mountains.is_empty():
+	if terrain == null or not _has_mountain(terrain):
 		print("端の山のデータが無いので、山の項目は飛ばす")
 	else:
 		_climb(terrain)
@@ -207,10 +208,9 @@ func _check_seat() -> void:
 	var sink: float = _vehicle.TIRE_SINK
 	var results := []
 	var places := [[0.0, 1000.0]]
-	if _cp.terrain != null and not _cp.terrain.end_mountains.is_empty():
-		var m: Dictionary = _cp.terrain.end_mountains[0]
-		for d: float in [2200.0, 2600.0, 3000.0]:
-			places.append([0.0, float(m["end_x"]) + float(m["inward"]) * d])
+	if _cp.terrain != null and _has_mountain(_cp.terrain):
+		for d: float in [500.0, 900.0, 1200.0]:            # 南の端から、半球の中へ
+			places.append([0.0, -15000.0 - d])
 	for at: Array in places:
 		if _vehicle.mode != _vehicle.Mode.GROUND:
 			_vehicle.toggle_mode()
@@ -223,12 +223,29 @@ func _check_seat() -> void:
 		var gap: float = _vehicle._visual_gap()
 		_vehicle.global_position = was
 		results.append([snappedf(gap, 0.001), snappedf(-_vehicle.body.position.y, 0.01)])
-	_expect("描く車体: タイヤが地面に %.2f m 入る(平地・斜面。[すき間, 下げた量])" % sink,
-		results.all(func(r: Array) -> bool: return absf(r[0] + sink) < 0.01), results)
+	_expect("描く車体: タイヤが地面に %.2f m 入る(平地。[すき間, 下げた量])" % sink, absf(results[0][0] + sink) < 0.01, results)
+	# 半球の斜面は、ずらすと当たる位置も動くので、面の折れ目の近くでは差が出る。浮かず、潜りすぎないこと
+	_expect("描く車体: 半球の斜面で、タイヤが浮かず、4 cm より潜らない", results.all(func(r: Array) -> bool: return r[0] < -0.005 and r[0] > -0.04), results)
 	_vehicle.toggle_mode()
 	_vehicle._seat_body(1.0)
 	_expect("描く車体: 飛行では、ずらさない", absf(_vehicle.body.position.y) < 1e-4, _vehicle.body.position.y)
 	_vehicle.toggle_mode()
+
+
+## 陸の端(x = +15000)に高さがある所を、走って半球へ越える(端の手前で、地面が 0 へ落ちる溝にならない)。
+func _check_rim() -> void:
+	var terrain = _cp.terrain
+	if terrain == null:
+		return
+	var h_in: float = terrain.surface_at(_cp.surface_position(0.0, 14999.5, 0.0))
+	var h_near: float = terrain.surface_at(_cp.surface_position(0.0, 14998.5, 0.0))
+	_expect("陸の端の最後の 1 m の地面は、手前とつながる(高さ %.1f m)" % h_near, absf(h_in - h_near) < 2.0 and absf(terrain.surface_at(_cp.surface_position(0.0, 15000.0, 0.0)) - h_near) < 2.0, [h_near, h_in])
+	if _vehicle.mode != _vehicle.Mode.GROUND:
+		_vehicle.toggle_mode()
+	_put(0.0, 14950.0, 1.0)
+	_run(1.0, 0.0)
+	_run(8.0, 1.0)
+	_expect("走って陸の端を越え、半球へ入る", _vehicle.global_position.x > 15030.0, _vehicle.global_position.x)
 
 
 ## 地形のごく狭い急な段差(高さ 0.3 m・幅 0.1 m)を、AE86 が越える。地形を合成の段差に差し替えて確かめる。
@@ -295,7 +312,12 @@ func _check_building() -> void:
 		_vehicle.toggle_mode()
 
 
-## 陸の地形と端の山の、最も高い点(角度・端からの距離 or 軸方向)を、粗く探して、細かく詰める。
+## 南の半球に、山が貼ってあるか。
+func _has_mountain(terrain) -> bool:
+	return terrain.domes.has(-1) and terrain.domes[-1].mountain != null
+
+
+## 陸の地形の、最も高い点(角度・端からの距離 or 軸方向)を、粗く探して、細かく詰める。
 func _highest(angle0: float, angle1: float, x0: float, x1: float) -> Vector3:
 	var terrain = _cp.terrain
 	var best := Vector2(angle0, x0)
@@ -333,7 +355,7 @@ func _check_summit(label: String, top: Vector3) -> void:
 		_run(1.0 / 60.0 + 1e-6, 0.0)
 		low = minf(low, _tilt())
 		high = maxf(high, _tilt())
-	if _vehicle.velocity.length() > 1.0:                       # 端の山の一番高い所は、約 59° の斜面で、滑り下りる(端の壁の際)
+	if _vehicle.velocity.length() > 1.0:                       # 急な所は、滑り下りる
 		print("    %sの一番高い所は急で、止まれない(滑り下りる)" % label)
 	else:
 		_expect("%sの頂上(%.0f m)で止まると、傾きが揺れない" % [label, _cp.altitude_at(top)], high - low < 1.0, [low, high])
@@ -358,12 +380,9 @@ func _check_summit(label: String, top: Vector3) -> void:
 
 
 func _climb(terrain) -> void:
-	var m: Dictionary = terrain.end_mountains[0]
-	var end_x: float = m["end_x"]
-	var inward: float = m["inward"]
-	var x_far := end_x + inward * 3450.0
-	_check_summit("端の山", _highest(-180.0, 179.5, minf(end_x, x_far), maxf(end_x, x_far)))
-	for f in terrain.fields:                          # 地形の山(奥多摩など)。端の山の範囲の外で、一番高い所
+	var end_x := -15000.0                                  # 南の端。inward = 円筒の内側の向き
+	var inward := 1.0
+	for f in terrain.fields:                          # 地形の山(奥多摩など)の一番高い所
 		var c: float = f.center_deg()
 		var top := _highest(c - 29.0, c + 29.0, -11000.0, 11000.0)
 		if _cp.altitude_at(top) > 100.0:
@@ -375,7 +394,7 @@ func _climb(terrain) -> void:
 	for k in 12:
 		if _vehicle.mode != _vehicle.Mode.GROUND:
 			_vehicle.toggle_mode()
-		_put(k * 30.0 - 180.0, end_x + inward * 3400.0, -inward)
+		_put(k * 30.0 - 180.0, end_x + inward * 100.0, -inward)
 		for i in 180:
 			_run(1.0, 1.0, -inward)
 			if _vehicle._dyn.parked:
@@ -389,7 +408,7 @@ func _climb(terrain) -> void:
 	_expect("登れなくなっても、走行のまま(飛行に切り替えない)", modes_kept)
 	_expect("斜面で留まった所から、動かない(3 m 以内)", not stayed.is_empty() and stayed.all(func(e: Array) -> bool: return e[1] < 3.0), stayed)
 
-	_put(0.0, end_x + inward * 2600.0, -inward)
+	_put(0.0, end_x - inward * 1100.0, -inward)
 	_run(3.0, 0.0)
 	var before := _tilt()
 	_expect("斜面に置くと、傾いて止まっている", before > 10.0 and _vehicle.velocity.length() < 0.5, [before, _vehicle.velocity.length()])

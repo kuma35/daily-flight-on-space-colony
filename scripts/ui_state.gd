@@ -20,7 +20,7 @@ var building_lights := true
 ## 指定した建物を、詳細版(LOD2)で描くか。OFF のときは箱(重いときに戻す用)。user://ui.cfg に保存する。
 var building_detail := true
 
-## 端の山(南の富士山。`SPECS/end-mountain.md`)を表示するか。OFF のときは、山を描かず・衝突せず、陸の地形・山の範囲の建物は、山が無いときのまま。user://ui.cfg に保存する。
+## 端の山(南の富士山。`SPECS/end-mountain.md`)を表示するか。南の半球に貼る。OFF のときは、凹凸の無い半球。user://ui.cfg に保存する。
 var end_mountain := true
 
 ## F-16 の HUD の色(HudF16.ColorPreset の値。0 緑 / 1 アンバー / 2 赤。既定は 2 = 赤)。user://ui.cfg に保存する。

@@ -260,6 +260,8 @@ static func ground_hit(phys: Node, terrain, p0: Vector3, dir: Vector3, reach: fl
 				else:
 					lo = mid
 			var pos := p0 + dir * hi
+			if absf(pos.x) > phys.LENGTH * 0.5:        # 半球の面には置けない(コースの軸方向は円筒の中だけ)
+				return {}
 			return {"pos": pos, "angle": phys.angle_deg_at(pos), "axial": pos.x, "ground": terrain.surface_at(pos)}
 		t_prev = tt
 		if tt >= reach:

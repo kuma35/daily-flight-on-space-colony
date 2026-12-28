@@ -75,7 +75,7 @@ static func point_state(f, p: Vector3, v: Vector3, b: Basis, w: Vector3, pos_b: 
 ## 接地面の情報: {"height"(床からの接地面の高さ m)、"kind"("paved" / "grass" / "ground")}。
 static func surface_at(f, p: Vector3) -> Dictionary:
 	var angle: float = rad_to_deg(atan2(-p.y, -p.z))
-	var height := 0.0
+	var height: float = f.physics.floor_altitude(p.x)
 	var kind := "ground"
 	if f.terrain != null:
 		height = f.terrain.ground_at(p)

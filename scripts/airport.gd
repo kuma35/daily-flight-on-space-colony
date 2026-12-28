@@ -355,7 +355,7 @@ static func _dist_to_segment(p: Vector2, a: Vector2, b: Vector2) -> float:
 # --- 置けるかの判定 -----------------------------------------------------------
 
 ## 地形 field(`TerrainField`)の上に置けるか。置ければ ""、置けなければ理由。
-## 敷地(十字の 2 本の帯。CHECK_MARGIN だけ広げる)を SAMPLE_STEP おきに調べる: セクタの中・軸方向の端から離れている・地面の高さが MAX_GROUND 以下・湖と川でない・端の山の範囲でない。
+## 敷地(十字の 2 本の帯。CHECK_MARGIN だけ広げる)を SAMPLE_STEP おきに調べる: セクタの中・軸方向の端から離れている・地面の高さが MAX_GROUND 以下・湖と川でない。
 func check_site(field) -> String:
 	var half_sector: float = float(field.sector_degrees) * 0.5 - SECTOR_CLEARANCE_DEG
 	var limit := LENGTH * 0.5 - END_CLEARANCE
@@ -379,8 +379,6 @@ func check_site(field) -> String:
 					return "地面が高い(%.1f m。s = %.0f, t = %.0f)" % [field.ground_altitude(w.x, w.y), s, t]
 				if (field.flags_at(w.x, w.y) & (field.FLAG_LAKE | field.FLAG_RIVER)) != 0:
 					return "湖か川にかかる(s = %.0f, t = %.0f)" % [s, t]
-				if field.in_mountain_zone(w.x, w.y):
-					return "端の山の範囲にかかる(s = %.0f, t = %.0f)" % [s, t]
 	return ""
 
 

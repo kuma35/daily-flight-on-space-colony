@@ -24,6 +24,7 @@ const LoadTimer = preload("res://scripts/load_timer.gd")
 const TerrainSetScript = preload("res://scripts/terrain_set.gd")
 const TerrainMeshScript = preload("res://scripts/terrain_mesh.gd")
 const EndMountainScript = preload("res://scripts/end_mountain.gd")
+const EndDomeScript = preload("res://scripts/end_dome.gd")
 
 ## 部屋の周囲に密に置く畑・林のパッチ数と、その広がり(m)。
 const NEAR_PATCHES := 1200
@@ -67,7 +68,7 @@ const LIGHT_LIFT := 0.10
 @export var register_physics := true
 ## 地形に航空写真(`photo.webp`。あれば)を貼るか。写真のない所(α = 0)は頂点色のまま。
 @export var use_terrain_photo := true
-## 端の山(`user://endcap/<north|south>/`。あれば)を作るか。屋外・飛行の場面が true。データが無ければ何も変わらない(SPECS/end-mountain.md)。
+## 端の山(`user://endcap/<north|south>/`。あれば。半球の内側に貼る)を作るか。屋外・飛行の場面が true。データが無ければ何も変わらない(SPECS/end-mountain.md)。
 @export var use_end_mountains := false
 
 ## 読み込んだ地形(`terrain_set.gd`。1 枚も無ければ null)。飛行の衝突判定が、地面の高さに使う。
@@ -87,7 +88,7 @@ func _ready() -> void:
 		terrain = set if set.load_base(terrain_dir, terrain_names) else null
 		LoadTimer.mark("地形の読み込み(高さ・flags・写真の画像のファイル読み)")
 		_load_end_mountains()
-		LoadTimer.mark("端の山の読み込み・陸との接合")
+		LoadTimer.mark("端の山の読み込み")
 		_check_airports()
 		LoadTimer.progress("地形のメッシュ・航空写真を作成中…", 0.10)
 		if terrain != null:
@@ -98,12 +99,12 @@ func _ready() -> void:
 				ColonyPhysics.terrain = terrain
 	_build_sectors()
 	LoadTimer.mark("セクタ(地形のメッシュ・写真のテクスチャ・内壁)の構築")
-	LoadTimer.progress("端の壁・街灯を作成中…", 0.33)
-	_build_end_caps()
+	LoadTimer.progress("端の半球・街灯を作成中…", 0.33)
+	_build_end_domes()
 	_build_airports()
 	_scatter_patches()
 	_scatter_lights()
-	LoadTimer.mark("端の壁・畑・街灯")
+	LoadTimer.mark("端の半球・畑・街灯")
 
 
 func _exit_tree() -> void:
@@ -116,62 +117,68 @@ func _is_terrain_sector(index: int) -> bool:
 	return terrain != null and terrain.has_sector(index)
 
 
-# --- 両端の壁(エンドキャップ) ---------------------------------------------
+# --- 両端の半球 -------------------------------------------------------------
 
-## 円筒の両端(x = ±LENGTH/2)の壁の色分け(ユーザー指定 2026-11-05)。高度(床からの高さ)で、
-## 森林限界(中国地方の大山で 1300 m)までを森の緑、それより上を岩肌の茶色、2500 m 以上を、もとの灰色(コロニーの構造体・ベイブロック)にする。
-const FOREST_LINE_ALTITUDE := 1300.0
-const STRUCTURE_ALTITUDE := 2500.0
-const END_FOREST_COLOR := Color(0.17, 0.35, 0.19)
-const END_ROCK_COLOR := Color(0.44, 0.34, 0.25)
-const END_STRUCTURE_COLOR := Color(0.55, 0.56, 0.58)
-## 端の壁の円周の分割数。
-const END_CAP_SEGMENTS := 180
-## 端の壁を、端(x = ±LENGTH/2。飛行の衝突の位置。地形のスカートもここ)から、外へずらす距離(m)。同じ面に重ねると z ファイティングが出る。
-const END_CAP_OFFSET := 1.0
-
-
-## 両端の壁を作る。衝突(`f16_flight.gd` の "end_wall"。x = ±LENGTH/2)の 1 m 外(地形のスカートと重ならない)。内側から見て表になる(法線は円筒の内側向き)。
-func _build_end_caps() -> void:
-	for sign_x: float in [-1.0, 1.0]:
+## 両端の半球(`end_dome.gd`)。高度(床からの高さ)の色分けは、森林限界 1300 m まで緑・2500 m まで茶・その上は灰(構造体)。
+## 円筒の端(x = ±LENGTH/2)から先が半球で、一番奥は ±(LENGTH/2 + RADIUS)。陸の端の高さは、半球の手前 1.5 km で 0 へ下げる。
+func _build_end_domes() -> void:
+	for side: String in ["south", "north"]:
+		var sign_x := -1.0 if side == "south" else 1.0           # 南 = x が負の端(HUD の方位 180)
 		var mesh_instance := MeshInstance3D.new()
-		mesh_instance.name = "EndCap%s" % ("Plus" if sign_x > 0.0 else "Minus")
-		mesh_instance.mesh = _end_cap_mesh(sign_x * (ColonyPhysics.LENGTH * 0.5 + END_CAP_OFFSET), -sign_x)
-		var material := StandardMaterial3D.new()
-		material.vertex_color_use_as_albedo = true
-		material.roughness = 1.0
-		# 鏡面反射を切る: 粗い面なので見た目はほぼ変わらない。Android(Adreno・Mobile)では、壁の全体が、ときどき白く光った
-		# (切れかけの蛍光灯のよう。user 報告 2026-12-03)。空港の舗装が真っ黒に化けた件(`airport.gd`)と同じ材質の組み合わせ
-		material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-		material.cull_mode = BaseMaterial3D.CULL_DISABLED
-		mesh_instance.material_override = material
+		mesh_instance.name = "EndDome%s" % ("Plus" if sign_x > 0.0 else "Minus")
 		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(mesh_instance)
-	_build_end_mountains()
+		_build_dome(side, mesh_instance, UiState.end_mountain)
+	_mountains_shown = UiState.end_mountain
 
 
-## 端の山のデータを読み、陸の地形へ接合する(陸の地形のメッシュを作る前に呼ぶ。`end_mountain.gd` の `merge_into_field`)。
-## データが無い側は、読まない(エンドは今までの平らな壁のまま)。
+## 半球 1 つの面とメッシュを作る(作り直す)。with_mountain かつ、その側の山のデータがあれば、山を貼る。
+func _build_dome(side: String, mesh_instance: MeshInstance3D, with_mountain: bool) -> void:
+	var sign_x := -1.0 if side == "south" else 1.0
+	var mtn = end_mountains.get(side) if with_mountain else null
+	var dome = EndDomeScript.new()
+	var edge := Callable()
+	if terrain != null:
+		edge = func(angle: float) -> float: return _edge_height(angle, sign_x)
+	dome.build(sign_x, edge, mtn)
+	if terrain != null:
+		terrain.domes[int(sign_x)] = dome
+	var mesh: ArrayMesh = dome.build_mesh()
+	for i in mesh.get_surface_count():
+		mesh.surface_set_material(i, _dome_material())
+	if mtn != null and use_terrain_photo:
+		var photo: Image = mtn.load_photo()
+		if photo != null:
+			var material := _terrain_photo_material(photo)
+			material.shader.code = material.shader.code.replace("shader_type spatial;", "shader_type spatial;\nrender_mode cull_disabled;")
+			mesh.surface_set_material(0, material)
+	mesh_instance.mesh = mesh
+
+
+## 陸の端(sign_x の側)の、角度 angle の高さ。セクタの境では、両側の高いほう。
+func _edge_height(angle: float, sign_x: float) -> float:
+	var axial := sign_x * (ColonyPhysics.LENGTH * 0.5 - 0.01)
+	return maxf(terrain.surface_altitude(angle - 0.01, axial), terrain.surface_altitude(angle + 0.01, axial))
+
+
+func _dome_material() -> StandardMaterial3D:
+	var material := _land_material()
+	# 鏡面反射を切る: 粗い面なので見た目はほぼ変わらない。Android(Adreno・Mobile)では、端の面の全体が、ときどき白く光った
+	# (切れかけの蛍光灯のよう。user 報告 2026-12-03)。空港の舗装が真っ黒に化けた件(`airport.gd`)と同じ材質の組み合わせ
+	material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return material
+
+
+## 端の山のデータを読む。データが無い側は、読まない(凹凸の無い半球)。
 func _load_end_mountains() -> void:
 	if not use_end_mountains or terrain == null:
-		return                           # 陸の地形が無いと、山の衝突・ON/OFF の切り替えが効かないので、山も作らない
+		return                           # 陸の地形が無いと、衝突に山が入らないので、山も貼らない
 	for side: String in ["south", "north"]:
 		var em = EndMountainScript.load_dir("user://endcap".path_join(side), side)
-		if em == null:
-			continue
-		var south: bool = side == "south"           # 南 = x が負の端(HUD の方位 180)
-		em.end_x = (-1.0 if south else 1.0) * ColonyPhysics.LENGTH * 0.5
-		em.inward = 1.0 if south else -1.0
-		end_mountains[side] = em
-		if terrain != null:
-			for f in terrain.fields:
-				var t0 := Time.get_ticks_msec()
-				var r: Dictionary = em.merge_into_field(f, em.end_x, em.inward)
-				if LoadTimer.enabled():                                  # 診断(通常は出さない。LOAD_TIMING のとき・Android)
-					print("端の山(%s): 陸(セクタ %d)の %d セルを山の下へ沈めた(%d ms)" % [side, f.sector, r["lowered"], Time.get_ticks_msec() - t0])
-			terrain.add_end_mountain(em, em.end_x, em.inward)       # 衝突・歩行の地面にも、山を入れる(陸の地形が無いと入らない)
-	if terrain != null and not end_mountains.is_empty():
-		terrain.set_mountain_active(UiState.end_mountain)           # メニューの「端の山を表示」(OFF なら、陸は原本の高さ。メッシュはまだ作っていない)
+		if em != null:
+			end_mountains[side] = em
+	if not end_mountains.is_empty():
 		UiState.changed.connect(_on_ui_changed)
 
 
@@ -196,91 +203,24 @@ func _build_airports() -> void:
 		a.build_nodes(self)
 
 
-## 端の山のメッシュ(南 = x が負の端、北 = x が正の端)。
-func _build_end_mountains() -> void:
-	for side: String in end_mountains:
-		var em = end_mountains[side]
-		var mesh_instance := MeshInstance3D.new()
-		mesh_instance.name = "EndMountain%s" % side.capitalize()
-		mesh_instance.mesh = em.build_mesh(em.end_x, em.inward)
-		var photo: Image = em.load_photo() if use_terrain_photo else null
-		if photo != null:
-			var material := _terrain_photo_material(photo)
-			material.shader.code = material.shader.code.replace("shader_type spatial;", "shader_type spatial;\nrender_mode cull_disabled;")
-			mesh_instance.material_override = material
-		else:
-			var material := _land_material()
-			material.cull_mode = BaseMaterial3D.CULL_DISABLED
-			mesh_instance.material_override = material
-		mesh_instance.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mesh_instance.visible = terrain == null or terrain.mountain_active
-		add_child(mesh_instance)
-
-
-## メニューの「端の山を表示」を切り替えたら、山の表示・衝突・陸の高さ・山の範囲の建物を切り替える。
+## メニューの「端の山を表示」を切り替えたら、半球の面(表示と衝突)を作り直す。
 func _on_ui_changed() -> void:
 	set_end_mountains_active(UiState.end_mountain)
 
 
-## 端の山を、使う・使わないにする。使わないとき: 山を描かず・衝突せず、陸の地形は原本の高さ(メッシュを作り直す)、山の範囲の建物は出る。
+## 端の山を、貼る・貼らないにする。貼らないとき: 凹凸の無い半球。
+var _mountains_shown := true
+
+
 func set_end_mountains_active(on: bool) -> void:
-	if terrain == null or end_mountains.is_empty() or terrain.mountain_active == on:
+	if end_mountains.is_empty() or _mountains_shown == on:
 		return
+	_mountains_shown = on
 	var t0 := Time.get_ticks_msec()
-	terrain.set_mountain_active(on)
-	for side in end_mountains:
-		var node: Node = get_node_or_null("EndMountain%s" % str(side).capitalize())
-		if node != null:
-			(node as MeshInstance3D).visible = on
-	for f in terrain.fields:
-		var node: MeshInstance3D = get_node_or_null("Land%d" % f.sector)
-		if node != null:
-			node.mesh = TerrainMeshScript.build(f, terrain_step, func(deg: float, axial: float) -> Color: return _surface_color(deg, axial, true))
-	var props: Node = get_parent().get_node_or_null("ColonyProps") if get_parent() != null else null
-	if props != null and props.has_method("refresh_mountain_zone"):
-		props.refresh_mountain_zone()
+	for side: String in end_mountains:
+		_build_dome(side, get_node("EndDome%s" % ("Minus" if side == "south" else "Plus")), on)
 	if LoadTimer.enabled():
 		print("端の山を%s(%d ms)" % ["表示" if on else "非表示にした", Time.get_ticks_msec() - t0])
-
-
-## x の位置の円盤。リングの高度と色(同じ高度のリングを 2 本重ねて、境目をはっきりさせる): 床(+1 m 余裕)・森林限界・岩肌の始まり・構造体の始まり・軸。
-func _end_cap_mesh(x: float, normal_x: float) -> ArrayMesh:
-	var radius := ColonyPhysics.RADIUS
-	var rings := [
-		[radius + 1.0, END_FOREST_COLOR],
-		[radius - FOREST_LINE_ALTITUDE, END_FOREST_COLOR],
-		[radius - FOREST_LINE_ALTITUDE, END_ROCK_COLOR],
-		[radius - STRUCTURE_ALTITUDE, END_ROCK_COLOR],
-		[radius - STRUCTURE_ALTITUDE, END_STRUCTURE_COLOR],
-		[0.0, END_STRUCTURE_COLOR],
-	]
-	var vertices := PackedVector3Array()
-	var normals := PackedVector3Array()
-	var colors := PackedColorArray()
-	for ring in rings:
-		for i in END_CAP_SEGMENTS + 1:
-			var a := TAU * float(i) / float(END_CAP_SEGMENTS)
-			vertices.append(Vector3(x, -sin(a) * float(ring[0]), -cos(a) * float(ring[0])))
-			normals.append(Vector3(normal_x, 0.0, 0.0))
-			colors.append(ring[1])
-	var indices := PackedInt32Array()
-	var row := END_CAP_SEGMENTS + 1
-	for r in rings.size() - 1:
-		for i in END_CAP_SEGMENTS:
-			var v0 := r * row + i
-			var v1 := v0 + 1
-			var v2 := v0 + row
-			var v3 := v2 + 1
-			indices.append_array(PackedInt32Array([v0, v1, v2, v1, v3, v2]))
-	var arrays := []
-	arrays.resize(Mesh.ARRAY_MAX)
-	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_NORMAL] = normals
-	arrays[Mesh.ARRAY_COLOR] = colors
-	arrays[Mesh.ARRAY_INDEX] = indices
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	return mesh
 
 
 # --- 内壁本体 -------------------------------------------------------------

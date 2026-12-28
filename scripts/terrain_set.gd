@@ -10,13 +10,11 @@ extends RefCounted
 ## `class_name` は付けない(`--script` の検査で認識されないため)。
 
 const FieldScript = preload("res://scripts/terrain_field.gd")
+const EndDome = preload("res://scripts/end_dome.gd")
 
 var fields: Array = []                   ## 読み込んだ TerrainField(`dir` にフォルダ)。
-## 端の山(`end_mountain.gd`)。{"em": EndMountain, "end_x": 端の x, "inward": 端から内側へ向かう向き(南 = +1、北 = −1)}。
-## 陸の地形と、**高い方**を地面とする。陸は、山の範囲で山の下へ沈めてある(`end_mountain.gd` の `merge_into_field`。SPECS/end-mountain.md)。
-var end_mountains: Array = []
-## 端の山を使うか(メニューの「端の山を表示」)。false なら、山の高度は 0・山の範囲は無い・陸は原本の高さ。
-var mountain_active := true
+## 両端の半球(`end_dome.gd`)。{-1: x が負の端、1: 正の端}。`ColonyShell` が入れる。無い端は、凹凸の無い半球。
+var domes := {}
 
 
 ## base_dir の下の地形をすべて読む(only_names が空でなければ、そのフォルダ名だけ)。1 枚以上読めたら true。
@@ -114,71 +112,38 @@ func surface_info(angle_deg: float, axial: float) -> Dictionary:
 	return {"kind": "ground", "lift": 0.0}
 
 
-## 端の山を足す(`ColonyShell` が、読み込んだら呼ぶ)。
-func add_end_mountain(em, end_x: float, inward: float) -> void:
-	end_mountains.append({"em": em, "end_x": end_x, "inward": inward})
+## 半球の範囲(|axial| > HALF)の地面の高さ。
+## from_altitude = 問い合わせる点の高さ(`EndDome.ground_altitude`)。
+func dome_altitude(angle_deg: float, axial: float, from_altitude := INF) -> float:
+	var dome = domes.get(1 if axial > 0.0 else -1)
+	return dome.ground_altitude(angle_deg, axial, from_altitude) if dome != null else EndDome.smooth_altitude(axial)
 
 
-## 端の山を使う・使わないにする(陸の高さを、沈めた高さ・原本に切り替える)。メッシュの作り直しは、呼ぶ側(`ColonyShell`)。
-func set_mountain_active(on: bool) -> void:
-	mountain_active = on
-	for f in fields:
-		f.use_mountain(on)
-
-
-## 端の山の高度(m。床から)。どの山にも入らない(端から d < 0 か、山の範囲の外)なら 0。
-func mountain_altitude(angle_deg: float, axial: float) -> float:
-	var h := 0.0
-	if not mountain_active:
-		return 0.0
-	for m in end_mountains:
-		var d: float = (axial - float(m["end_x"])) * float(m["inward"])
-		if d >= 0.0:
-			h = maxf(h, m["em"].altitude_at(angle_deg, d))
-	return h
-
-
-## 端の山の、見えている面の高さ(`EndMountain.surface_altitude_at`)。どの山にも入らなければ 0。
-func mountain_surface_altitude(angle_deg: float, axial: float) -> float:
-	var h := 0.0
-	if not mountain_active:
-		return 0.0
-	for m in end_mountains:
-		var d: float = (axial - float(m["end_x"])) * float(m["inward"])
-		if d >= 0.0:
-			h = maxf(h, m["em"].surface_altitude_at(angle_deg, d))
-	return h
-
-
-## 角度・軸方向が、端の山の範囲(陸を山の下へ沈めた所)か。窓のセクタ(陸の地形が無い)は、山の麓までを範囲とする(山の高度 > 0)。
-func in_mountain_zone(angle_deg: float, axial: float) -> bool:
-	if not mountain_active:
-		return false
-	var f = field_for_sector(sector_at(angle_deg))
-	if f != null:
-		return f.in_mountain_zone(angle_deg, axial)
-	return mountain_altitude(angle_deg, axial) > 0.5
-
-
-## 角度・軸方向の地面の高さ(m。床から)。地形のあるセクタと、端の山の高い方。どちらも無ければ 0。
+## 角度・軸方向の地面の高さ(m。床から)。円筒は地形(無いセクタは 0)、両端は半球。
 func ground_altitude(angle_deg: float, axial: float) -> float:
+	if absf(axial) >= EndDome.HALF:
+		return dome_altitude(angle_deg, axial)
 	var f = field_for_sector(sector_at(angle_deg))
-	var h: float = f.ground_altitude(angle_deg, axial) if f != null else 0.0
-	return maxf(h, mountain_altitude(angle_deg, axial)) if not end_mountains.is_empty() else h
+	return f.ground_altitude(angle_deg, axial) if f != null else 0.0
 
 
-## 角度・軸方向の、見えている地面の高さ(`TerrainField.surface_altitude`)と、端の山の高い方。どちらも無ければ 0。
+## 角度・軸方向の、見えている地面の高さ(`TerrainField.surface_altitude`。半球は `ground_altitude` と同じ)。
 func surface_altitude(angle_deg: float, axial: float) -> float:
+	if absf(axial) >= EndDome.HALF:
+		return dome_altitude(angle_deg, axial)
 	var f = field_for_sector(sector_at(angle_deg))
-	var h: float = f.surface_altitude(angle_deg, axial) if f != null else 0.0
-	return maxf(h, mountain_surface_altitude(angle_deg, axial)) if not end_mountains.is_empty() else h
+	return f.surface_altitude(angle_deg, axial) if f != null else 0.0
 
 
 ## 位置 pos(ワールド座標)の真下の、見えている地面の高さ(m。床から)。
 func surface_at(pos: Vector3) -> float:
+	if absf(pos.x) >= EndDome.HALF:
+		return dome_altitude(rad_to_deg(atan2(-pos.y, -pos.z)), pos.x, EndDome.RADIUS - Vector2(pos.y, pos.z).length())
 	return surface_altitude(rad_to_deg(atan2(-pos.y, -pos.z)), pos.x)
 
 
 ## 位置 pos(ワールド座標)の真下の地面の高さ(m。床から)。
 func ground_at(pos: Vector3) -> float:
+	if absf(pos.x) >= EndDome.HALF:
+		return surface_at(pos)
 	return ground_altitude(rad_to_deg(atan2(-pos.y, -pos.z)), pos.x)

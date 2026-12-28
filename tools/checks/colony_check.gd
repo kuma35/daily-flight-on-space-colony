@@ -59,9 +59,9 @@ func _physics_process(_delta: float) -> bool:
 		_report("[3] 別セクタ")
 	elif _frames == 761:
 		# JP: 軸方向の端の外へ押し出して、止められるか見る。
-		_player.global_position = _cp.surface_position(0.0, 16000.0, 0.0)
+		_player.global_position = _cp.surface_position(0.0, 20000.0, 0.0)
 	elif _frames == 800:
-		print("\n[4] 端の外(x=16000)へ置いた → x=%.1f (期待 15000.0)" % _player.global_position.x)
+		print("\n[4] 端の外(x=20000)へ置いた → x=%.1f (期待 17999.0 = 半球の奥の手前)" % _player.global_position.x)
 		quit()
 	return false
 

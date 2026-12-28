@@ -191,25 +191,24 @@ func _test_orientation() -> void:
 const START_SPEED_FOR_CHECK := 150.0
 
 
-## 端の壁・墜落時のカメラ位置・再開の速さ。
+## 端の半球・墜落時のカメラ位置・再開の速さ。
 func _test_limits() -> void:
-	print("\n[端の壁・墜落時の位置・再開の速さ]")
+	print("\n[端の半球・墜落時の位置・再開の速さ]")
 	for sign in [1.0, -1.0]:
+		var label := "+X 端" if sign > 0.0 else "−X 端"
 		_scene.reset_to_start()
 		_scene.flight.pos.x = sign * (physics.LENGTH * 0.5 - 20.0)
 		_scene.flight.vel = Vector3(sign * 150.0, 0.0, 0.0)
 		_run(1.0)
-		var label := "+X 端" if sign > 0.0 else "−X 端"
+		_expect("%s: 陸の端を越えて、半球の中へ飛べる" % label, not _scene.flight.crashed and absf(_scene.flight.pos.x) > physics.LENGTH * 0.5 + 50.0, true)
+		for i in 200:                      # 墜落後は自動で再開するので、墜落した所で止める
+			if _scene.flight.crashed:
+				break
+			_run(0.1)
 		print("  %s: 墜落=%s 理由=%s x=%.1f" % [label, _scene.flight.crashed, _scene.flight.crash_reason, _scene.flight.pos.x])
-		_expect("%sの壁に当たると墜落する" % label, _scene.flight.crashed, true)
+		_expect("%s: 半球の面に当たると墜落する" % label, _scene.flight.crashed, true)
 		_expect("%s: 理由が end_wall" % label, _scene.flight.crash_reason, "end_wall")
-		_expect("%s: 位置が壁の手前に戻る" % label, absf(_scene.flight.pos.x) < physics.LENGTH * 0.5, true)
-	# 壁の手前では墜落しない(判定が早すぎない)
-	_scene.reset_to_start()
-	_scene.flight.pos.x = physics.LENGTH * 0.5 - 200.0
-	_scene.flight.vel = Vector3(150.0, 0.0, 0.0)
-	_run(0.5)
-	_expect("壁の 200 m 手前から 0.5 s では墜落しない", _scene.flight.crashed, false)
+		_expect("%s: 位置は半球の中" % label, absf(_scene.flight.pos.x) < physics.AXIAL_LIMIT, true)
 	_scene.reset_to_start()
 	_scene.flight.pos = physics.surface_position(0.0, 6000.0, 0.5)
 	_scene.flight.vel = -physics.up_at(_scene.flight.pos) * 80.0

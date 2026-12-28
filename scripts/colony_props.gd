@@ -110,7 +110,7 @@ var _row_ci := {}
 var _land_counts := {}
 ## 非表示の建物の ci(値は true)。
 var _hidden := {}
-## 端の山の範囲にあるので、自動で隠した建物(ci → true)。`_hidden` にも入る(判定・描画は同じ経路)が、記録(hidden_buildings.cfg)・数・切り替えの対象にしない。
+## 空港の範囲にあるので、自動で隠した建物(ci → true)。`_hidden` にも入る(判定・描画は同じ経路)が、記録(hidden_buildings.cfg)・数・切り替えの対象にしない。
 var _zone_hidden := {}
 ## 建物 ci の元の配置(箱・判定の底の位置など。底の高さの調節の基準)。{base, col_base, up, right, depth_dir, width, depth, h, sink}
 var _geo := {}
@@ -440,7 +440,7 @@ func is_hidden(ci: int) -> bool:
 	return _hidden.has(ci)
 
 
-## 端の山の範囲にあるので、自動で隠した建物か(戻せない。山を非表示にすると出る)。
+## 空港の範囲にあるので、自動で隠した建物か(戻せない)。
 func is_zone_hidden(ci: int) -> bool:
 	return _zone_hidden.has(ci)
 
@@ -451,7 +451,7 @@ func set_building_hidden(ci: int, hidden: bool) -> void:
 	if not _box_ref.has(ci) or hidden == _hidden.has(ci):
 		return
 	if not hidden and _zone_hidden.has(ci):
-		return                       # 端の山の範囲の建物は、戻せない
+		return                       # 空港の範囲の建物は、戻せない
 	var ref: Array = _box_ref[ci]
 	if hidden:
 		_hidden[ci] = true
@@ -470,14 +470,14 @@ func toggle_hidden(ci: int) -> bool:
 	if not _box_ref.has(ci):
 		return false
 	if _zone_hidden.has(ci):
-		return true                  # 端の山の範囲の建物(自動で隠した)は、切り替えない
+		return true                  # 空港の範囲の建物(自動で隠した)は、切り替えない
 	var now := not _hidden.has(ci)
 	set_building_hidden(ci, now)
 	if not _save_hidden(str(collider_rows[ci][0])):
 		set_building_hidden(ci, not now)         # 保存できなければ、元へ戻す(見た目と記録を食い違わせない)
 		return not now
 	if not now:
-		refresh_mountain_zone()              # 戻した建物が山の範囲なら、自動で隠す
+		refresh_airport_zone()              # 戻した建物が空港の範囲なら、自動で隠す
 	_refresh_markers()
 	return now
 
@@ -494,7 +494,7 @@ func show_all_hidden() -> int:
 			return -1
 	for ci in _hidden.keys():
 		set_building_hidden(ci, false)
-	refresh_mountain_zone()          # 戻した建物が山の範囲なら、また自動で隠す
+	refresh_airport_zone()          # 戻した建物が空港の範囲なら、また自動で隠す
 	_refresh_markers()
 	return n
 
@@ -526,7 +526,7 @@ func _apply_saved_hidden() -> void:
 			set_building_offset(_row_ci.get("%s:%d" % [land, row], -1), v.x, int(v.y))
 		for row in HiddenScript.load_rows(land, int(_land_counts[land])):
 			set_building_hidden(_row_ci.get("%s:%d" % [land, row], -1), true)
-	_apply_mountain_zone()
+	_apply_airport_zone()
 
 
 ## 空港(`airport.gd`)の建物(格納庫・管制塔)の、F-16 の衝突判定を積む。見た目は `ColonyShell._build_airports`。ロボット・ビークルの屋根の地面は、まだ無い(段階 1 の既知の限界)。
@@ -540,22 +540,21 @@ func _build_airport_colliders() -> void:
 			collider_rows.append(["", -1])
 
 
-## 端の山の範囲(陸を山の下へ沈めた所。`end_mountain.gd`)にある建物を、自動で隠す(描かない・衝突しない)。記録(hidden_buildings.cfg)には書かない。
-## 山を隠したとき(メニューの「端の山を表示」OFF)は、自動で隠した建物を出す(`refresh_mountain_zone`)。ユーザーが自分で隠した建物は、どちらでも隠れたまま。
-func _apply_mountain_zone() -> void:
-	refresh_mountain_zone()
+## 空港の範囲にある建物を、自動で隠す(描かない・衝突しない)。記録(hidden_buildings.cfg)には書かない。
+func _apply_airport_zone() -> void:
+	refresh_airport_zone()
 
 
-## 端の山の範囲の建物を、今の山の状態(使う・使わない)に合わせる。
-func refresh_mountain_zone() -> void:
+## 空港の範囲の建物を、隠した状態に合わせる。
+func refresh_airport_zone() -> void:
 	var set = _terrain_set()
-	if set == null or (set.end_mountains.is_empty() and set.airports().is_empty()):
+	if set == null or set.airports().is_empty():
 		return
 	for ci in _geo:
 		var base: Vector3 = _geo[ci]["base"]
 		var angle := rad_to_deg(atan2(-base.y, -base.z))
 		var extra := 0.5 * maxf(float(_geo[ci]["width"]), float(_geo[ci]["depth"]))               # 大きな建物が、縁にはみ出して残らないように
-		var want: bool = set.in_mountain_zone(angle, base.x) or set.in_airport_zone(angle, base.x, extra)      # 空港の範囲の建物も、同じ仕組みで隠す
+		var want: bool = set.in_airport_zone(angle, base.x, extra)
 		if want and not _zone_hidden.has(ci) and not _hidden.has(ci):          # ユーザーが隠した建物は、そのまま(自動の印を付けない。記録が消えるため)
 			set_building_hidden(ci, true)
 			_zone_hidden[ci] = true

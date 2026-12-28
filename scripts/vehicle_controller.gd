@@ -264,14 +264,14 @@ func _visual_gap() -> float:
 ## p の下の、見えている面の高さ(`_ground` と違い、浮かせ・ならしを含まない)。
 func _visible_height(p: Vector3) -> float:
 	var terrain = ColonyPhysics.terrain
-	var h: float = terrain.surface_at(p) if terrain != null else 0.0
+	var h: float = terrain.surface_at(p) if terrain != null else ColonyPhysics.floor_altitude(p.x)
 	if terrain != null and terrain.has_method("surface_info"):
 		var info: Dictionary = terrain.surface_info(ColonyPhysics.angle_deg_at(p), p.x)
 		if str(info["kind"]) != "ground":
 			h += float(info["lift"])
 	if ColonyPhysics.buildings != null:
 		var roof: float = ColonyPhysics.buildings.roof_altitude_at(p)
-		if roof > h + 0.1 and roof < ColonyPhysics.altitude_at(p) + 1.0:          # 横の高い建物は、数えない
+		if absf(p.x) <= ColonyPhysics.LENGTH * 0.5 and roof > h + 0.1 and roof < ColonyPhysics.altitude_at(p) + 1.0:          # 横の高い建物は、数えない
 			h = roof
 	if _floor_h > h and p.distance_to(_floor_at) < 3.0:
 		h = _floor_h
@@ -452,7 +452,7 @@ func drive(delta: float) -> void:
 		_dyn.contacts = contacts
 		_dyn.steer = steer
 		_dyn.steer_angle = steer_angle
-	var limit := ColonyPhysics.LENGTH * 0.5 - 3.0
+	var limit := ColonyPhysics.AXIAL_LIMIT - 2.0
 	if absf(_dyn.pos.x) > limit:
 		_dyn.pos.x = clampf(_dyn.pos.x, -limit, limit)
 		_dyn.vel.x = 0.0
@@ -542,6 +542,8 @@ func _in_building(at: Vector3, basis_now: Basis) -> bool:
 		var local: Vector3 = wheel["pos"]
 		points.append(cg + basis_now * Vector3(local.x * 1.15, local.y, local.z * 1.15))     # 少し余裕を持たせる
 	for p: Vector3 in points:
+		if absf(p.x) > ColonyPhysics.LENGTH * 0.5:
+			continue                        # 半球に建物は無い(谷は高度が 0 より低いので、屋根の 0 と比べない)
 		if ColonyPhysics.buildings.roof_altitude_at(p) - ColonyPhysics.altitude_at(p) > Dynamics.WALL_STEP:
 			return true
 	return false
@@ -573,7 +575,9 @@ func _hits_body(from: Transform3D, motion: Vector3) -> bool:
 ## 運動モデルの地面: 見えている地面と建物の屋根の高いほう。空港の舗装は "paved"。
 func _ground(p: Vector3) -> Dictionary:
 	var terrain = ColonyPhysics.terrain
-	var h: float = _smooth_height(p) if terrain != null else 0.0
+	var h: float = ColonyPhysics.floor_altitude(p.x)
+	if terrain != null:                                                 # 半球は、高さがその点の位置で決まるので、格子でならさない
+		h = terrain.surface_at(p) if absf(p.x) > ColonyPhysics.LENGTH * 0.5 else _smooth_height(p)
 	var out := {"h": h + GROUND_LIFT, "kind": "ground"}
 	if terrain != null and terrain.has_method("surface_info"):
 		var info: Dictionary = terrain.surface_info(ColonyPhysics.angle_deg_at(p), p.x)
@@ -582,7 +586,7 @@ func _ground(p: Vector3) -> Dictionary:
 			out["h"] = h + float(info["lift"])
 	if ColonyPhysics.buildings != null:
 		var roof: float = ColonyPhysics.buildings.roof_altitude_at(p)
-		if roof > float(out["h"]) + 0.1:
+		if absf(p.x) <= ColonyPhysics.LENGTH * 0.5 and roof > float(out["h"]) + 0.1:
 			out = {"h": roof, "kind": "paved", "roof": true}
 	if _floor_h > float(out["h"]) and p.distance_to(_floor_at) < 3.0:
 		out = {"h": _floor_h, "kind": "paved", "roof": true}

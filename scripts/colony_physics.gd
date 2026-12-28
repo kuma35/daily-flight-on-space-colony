@@ -11,8 +11,11 @@ extends Node
 
 ## 内壁の半径(m)。ここが 1G になる。
 const RADIUS := 3000.0
-## 内壁部の全長(m)。両端のベイブロック(各3km)は含まない。
+## 内壁部の全長(m)。両端の半球(奥行き 3km = RADIUS)は含まない。
 const LENGTH := 30000.0
+## 中にいられる軸方向の限界(m。|x|)。半球の一番奥(LENGTH / 2 + RADIUS)の 1 m 手前。
+const AXIAL_LIMIT := LENGTH * 0.5 + RADIUS - 1.0
+const EndDome = preload("res://scripts/end_dome.gd")
 ## 内壁での重力加速度(m/s^2)。角速度はこの値から逆算する。
 const SURFACE_GRAVITY := 9.81
 ## 角速度(rad/s)。sqrt(SURFACE_GRAVITY / RADIUS) = 0.057184
@@ -47,10 +50,15 @@ var buildings = null
 ## (`TerrainField.surface_altitude`)と、**建物の屋根の高さ**(足跡の中。壁にぶつかると崖と同じ扱いで止まり、屋根の上には着陸・移動できる)の、
 ## 最も高いもの。なので、見える地面・建物にめり込まない。
 func ground_height_at(pos: Vector3) -> float:
-	var h: float = terrain.surface_at(pos) if terrain != null else 0.0
-	if buildings != null:
+	var h: float = terrain.surface_at(pos) if terrain != null else floor_altitude(pos.x)
+	if buildings != null and absf(pos.x) <= LENGTH * 0.5:         # 建物は円筒の中だけ(半球の谷は地面が 0 より低いので、屋根の 0 を混ぜない)
 		h = maxf(h, buildings.roof_altitude_at(pos))
 	return h
+
+
+## 地形の無いときの、軸方向 x の地面の高さ(m。床から)。円筒は 0、両端は半球。
+func floor_altitude(x: float) -> float:
+	return EndDome.smooth_altitude(x)
 
 
 ## 位置 pos の、地面からの高さ(m)。地形の上でも、足元からの高さになる。
@@ -160,13 +168,13 @@ func constrain_to_shell(body: CharacterBody3D, ground_offset := 0.0) -> bool:
 	var r := radial.length()
 	# JP: 地形があれば、見えている地面の高さぶん、内壁が内側へ上がる。
 	var ground := ground_height_at(body.global_position)
-	var limit := RADIUS - ground_offset - ground
+	var limit := maxf(RADIUS - ground_offset - ground, 1.0)        # 軸の上へは押し戻さない(向きが定まらない)
 	if r < limit:
 		body.set_meta(&"_shell_prev_pos", body.global_position)
 		return false
 	# 崖: 前のステップの位置(地面の上か、地面に載せた位置)から、水平に moved_h 進んだ先の地面が、前の位置の地面より、MAX_CLIMB_SLOPE × moved_h を超えて高い
 	# (= 地面そのものの傾きが約 60° 超)とき、地面へ登らず、前の位置へ戻して止める。速さに依らない(1 ステップの押し上げ量でなく、地面の傾きで判定する)。
-	if ground > 0.0 and body.has_meta(&"_shell_prev_pos"):
+	if ground != 0.0 and body.has_meta(&"_shell_prev_pos"):
 		var prev: Vector3 = body.get_meta(&"_shell_prev_pos")
 		var delta := body.global_position - prev
 		var up := up_at(body.global_position)
@@ -204,9 +212,9 @@ func is_land(angle_deg: float) -> bool:
 
 
 ## 軸方向を内壁部の範囲に留める。
-## JP: 両端のベイブロックは Phase 3 では作らないので、そこで止める(元プロジェクトの SPEC.md 8.2)。
+## JP: 両端の半球の一番奥で止める。半球の面そのものは、地面の高さ(`ground_height_at`)が受け持つ。
 func _constrain_axial(body: CharacterBody3D) -> void:
-	var half := LENGTH * 0.5
+	var half := AXIAL_LIMIT
 	var x := body.global_position.x
 	if absf(x) <= half:
 		return

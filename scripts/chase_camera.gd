@@ -15,7 +15,7 @@ static func keep_above(arm: SpringArm3D, camera: Camera3D, length: float) -> voi
 	var terrain = ColonyPhysics.terrain
 	camera.v_offset = 0.0
 	arm.spring_length = length
-	if terrain == null or GravityState.source != GravityState.Source.COLONY:
+	if GravityState.source != GravityState.Source.COLONY:
 		return
 	var origin := arm.global_position
 	var back := arm.global_transform.basis.z.normalized()
@@ -45,4 +45,5 @@ static func keep_above(arm: SpringArm3D, camera: Camera3D, length: float) -> voi
 
 ## p が「地面 + CLEARANCE」より低い量(m)。
 static func _below(terrain, p: Vector3) -> float:
-	return float(terrain.surface_at(p)) + CLEARANCE - ColonyPhysics.altitude_at(p)
+	var h: float = terrain.surface_at(p) if terrain != null else ColonyPhysics.floor_altitude(p.x)
+	return h + CLEARANCE - ColonyPhysics.altitude_at(p)
