@@ -28,6 +28,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from dem_to_grid import check_outside_git  # noqa: E402
+from strip_cut import drop_ends  # noqa: E402
 
 Image.MAX_IMAGE_PIXELS = None
 IMAGES = ("preview.png", "photo.webp", "photo_preview.png")      # 横 = 軸方向の画像
@@ -98,6 +99,8 @@ def shift_strip(src, dst, shift_m, bldg=None, bldg_dst=None):
     lost = int((flags0 & 1).sum() - (flags & 1).sum())    # 帯の外へ出て切り捨てた被覆の升
     if lost:
         print("警告: 帯の外へはみ出して、地形(被覆)の升 %d を切り捨てた" % lost)
+    drop_ends(height)
+    meta["end_drop"] = True
     np.save(os.path.join(dst, "height.npy"), height)
     np.save(os.path.join(dst, "flags.npy"), flags)
     height.astype("<f4").tofile(os.path.join(dst, "height.f32"))

@@ -240,6 +240,18 @@ def zero_level(ws, wclass, cover, lx, ly, bearing, cell, half):
     return float(np.percentile(ws[sel], 1))
 
 
+def drop_ends(height):
+    """Set the first and last axial rows of a land to the floor, in place.
+
+    JP: 陸の軸方向の両端(x = ±15 km)の 1 行を、高さ 0 にする。端は 1 升(10 m)で床まで垂直に近く落ち、端の半球の側から
+    裏側が見えたり、下へ入り込めたりしない。陸を書き出す道具は、書き出す前にこれを呼び、meta に "end_drop": True を書く
+    (ゲームは、それを見て、描くメッシュの端も同じ幅で落とす)。作成済みの陸は変えない(2026-12-29 user 指示)。
+    """
+    height[0, :] = 0.0
+    height[-1, :] = 0.0
+    return height
+
+
 def self_test():
     """Check cut_strip() on synthetic terrains with known answers.
 
@@ -251,6 +263,9 @@ def self_test():
         nonlocal failed
         print("  %s %s" % ("OK" if ok else "NG", label))
         failed += 0 if ok else 1
+
+    ends = drop_ends(np.full((5, 3), 7.0, dtype=np.float32))
+    expect("陸の両端の行だけ、床の高さになる", ends[0].max() == 0 and ends[-1].max() == 0 and ends[1:-1].min() == 7.0)
 
     cell = 20.0
     rows = cols = 1800                                   # 36 km 四方
@@ -447,6 +462,7 @@ def main():
     if not covered.any():
         sys.exit("帯の中に、地形がある範囲が無い(位置・向きを確かめる)")
     cut = (flags & FLAG_CUT) > 0
+    drop_ends(height)
     stats = {
         "covered_fraction": float(covered.mean()),
         "cut_fraction_of_covered": float(cut.sum() / max(covered.sum(), 1)),
@@ -467,7 +483,7 @@ def main():
     preview_image(height, flags).save(os.path.join(tmp, "preview.png"))
     meta = {
         "radius_m": R, "length_m": LENGTH, "sector": sector, "sector_degrees": SECTOR_DEG,
-        "axial_cells": na, "angle_cells": nt, "cell_m": cell_out,
+        "end_drop": True, "axial_cells": na, "angle_cells": nt, "cell_m": cell_out,
         "axial_range_m": [-LENGTH / 2, LENGTH / 2], "angle_range_deg": [-SECTOR_DEG / 2, SECTOR_DEG / 2],
         "axes": "height.npy / flags.npy は (軸方向, 角度)。軸方向 0 = -15 km(コロニーの x)、角度 0 = -30°(セクタの中心から。スピンワードが正)。"
                 "高さ = 床からの高さ(内壁から中心軸へ向かう向きが正。surface_position の altitude)",

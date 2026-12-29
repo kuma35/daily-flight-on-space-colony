@@ -232,20 +232,28 @@ func _check_seat() -> void:
 	_vehicle.toggle_mode()
 
 
-## 陸の端(x = +15000)に高さがある所を、走って半球へ越える(端の手前で、地面が 0 へ落ちる溝にならない)。
+## 陸の端(x = +15000)に高さがある所は、半球(高度 0)との段差になる。陸からは落ちて走り続けられ、半球からは壁で止まる。
 func _check_rim() -> void:
 	var terrain = _cp.terrain
 	if terrain == null:
 		return
-	var h_in: float = terrain.surface_at(_cp.surface_position(0.0, 14999.5, 0.0))
-	var h_near: float = terrain.surface_at(_cp.surface_position(0.0, 14998.5, 0.0))
-	_expect("陸の端の最後の 1 m の地面は、手前とつながる(高さ %.1f m)" % h_near, absf(h_in - h_near) < 2.0 and absf(terrain.surface_at(_cp.surface_position(0.0, 15000.0, 0.0)) - h_near) < 2.0, [h_near, h_in])
+	var h: float = terrain.surface_at(_cp.surface_position(0.0, 14998.5, 0.0))
 	if _vehicle.mode != _vehicle.Mode.GROUND:
 		_vehicle.toggle_mode()
 	_put(0.0, 14950.0, 1.0)
 	_run(1.0, 0.0)
 	_run(8.0, 1.0)
-	_expect("走って陸の端を越え、半球へ入る", _vehicle.global_position.x > 15030.0, _vehicle.global_position.x)
+	_run(8.0, 0.0)
+	var p: Vector3 = _vehicle.global_position
+	var above: float = _cp.altitude_at(p) - terrain.surface_at(p)
+	_expect("陸の端(高さ %.0f m)から半球へ下りて、面の上にいる" % h, p.x > 15000.0 and above > -0.5 and above < 2.0 and _cp.altitude_at(p) < h * 0.5, [p.x, _cp.altitude_at(p), above])
+	_put(0.0, 15060.0, 1.0)
+	_vehicle.global_transform.basis = _vehicle.global_transform.basis.rotated(_cp.up_at(_vehicle.global_position), PI)
+	_run(1.0, 0.0)
+	_run(8.0, 1.0)
+	p = _vehicle.global_position
+	above = _cp.altitude_at(p) - terrain.surface_at(p)
+	_expect("半球の側からは、段差の壁で止まる(登らない・埋まらない)", p.x > 14998.0 and p.x < 15060.0 and above > -0.5 and _cp.altitude_at(p) < 3.0, [p.x, _cp.altitude_at(p), above])
 
 
 ## 地形のごく狭い急な段差(高さ 0.3 m・幅 0.1 m)を、AE86 が越える。地形を合成の段差に差し替えて確かめる。

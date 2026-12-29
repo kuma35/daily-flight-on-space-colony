@@ -44,7 +44,7 @@ from scipy import ndimage
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from dem_to_grid import check_outside_git  # noqa: E402
-from strip_cut import FLAG_COVERED, FLAG_CUT, FLAG_LAKE, FLAG_RIVER, preview_image  # noqa: E402
+from strip_cut import FLAG_COVERED, FLAG_CUT, FLAG_LAKE, FLAG_RIVER, drop_ends, preview_image  # noqa: E402
 
 R_DEFAULT = 3000.0
 EIGHT = np.ones((3, 3), bool)
@@ -77,6 +77,7 @@ def level_lakes(height, flags, thetas, radius, cell_m, extend_max_m, min_cells, 
         zw = float(np.median(z_plane[comp]))
         # 水面を広げる候補: 地形がある・切り抜きでない・今の高さが水位より低い・本来の高さが水位以上(下流の谷などを除く)
         cand = covered & ~cut & ~comp & (h < zw - 0.5) & (z_plane >= zw - 1.0) & ~lake
+        cand[[0, -1], :] = False                                # 軸方向の端の行は床へ落とす行(drop_ends)。そこを伝って湖を広げない
         cur = comp.copy()
         for _ in range(steps):
             nxt = (ndimage.binary_dilation(cur, structure=EIGHT) & cand) | cur
@@ -310,6 +311,8 @@ def main():
     for zw, n_cells, added in info:
         print("湖: %d セル(%.2f km2)、水位 z = %.1f m(床からの高さ。一定)、延長で追加 %d セル(%.2f km2。上限 %.0f m)"
               % (n_cells, n_cells * cell_m ** 2 / 1e6, zw, added, added * cell_m ** 2 / 1e6, extend_max))
+    drop_ends(h2)
+    meta["end_drop"] = True
     tmp = out + ".tmp"
     shutil.rmtree(tmp, ignore_errors=True)
     shutil.copytree(src, tmp)

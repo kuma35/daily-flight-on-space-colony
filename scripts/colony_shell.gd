@@ -120,7 +120,7 @@ func _is_terrain_sector(index: int) -> bool:
 # --- 両端の半球 -------------------------------------------------------------
 
 ## 両端の半球(`end_dome.gd`)。高度(床からの高さ)の色分けは、森林限界 1300 m まで緑・2500 m まで茶・その上は灰(構造体)。
-## 円筒の端(x = ±LENGTH/2)から先が半球で、一番奥は ±(LENGTH/2 + RADIUS)。陸の端の高さは、半球の手前 1.5 km で 0 へ下げる。
+## 円筒の端(x = ±LENGTH/2)から先が半球で、一番奥は ±(LENGTH/2 + RADIUS)。半球の端は、床と同じ高さ(高度 0)。
 func _build_end_domes() -> void:
 	for side: String in ["south", "north"]:
 		var sign_x := -1.0 if side == "south" else 1.0           # 南 = x が負の端(HUD の方位 180)
@@ -137,10 +137,7 @@ func _build_dome(side: String, mesh_instance: MeshInstance3D, with_mountain: boo
 	var sign_x := -1.0 if side == "south" else 1.0
 	var mtn = end_mountains.get(side) if with_mountain else null
 	var dome = EndDomeScript.new()
-	var edge := Callable()
-	if terrain != null:
-		edge = func(angle: float) -> float: return _edge_height(angle, sign_x)
-	dome.build(sign_x, edge, mtn)
+	dome.build(sign_x, mtn)
 	if terrain != null:
 		terrain.domes[int(sign_x)] = dome
 	var mesh: ArrayMesh = dome.build_mesh()
@@ -153,12 +150,6 @@ func _build_dome(side: String, mesh_instance: MeshInstance3D, with_mountain: boo
 			material.shader.code = material.shader.code.replace("shader_type spatial;", "shader_type spatial;\nrender_mode cull_disabled;")
 			mesh.surface_set_material(0, material)
 	mesh_instance.mesh = mesh
-
-
-## 陸の端(sign_x の側)の、角度 angle の高さ。セクタの境では、両側の高いほう。
-func _edge_height(angle: float, sign_x: float) -> float:
-	var axial := sign_x * (ColonyPhysics.LENGTH * 0.5 - 0.01)
-	return maxf(terrain.surface_altitude(angle - 0.01, axial), terrain.surface_altitude(angle + 0.01, axial))
 
 
 func _dome_material() -> StandardMaterial3D:

@@ -91,9 +91,9 @@ func _check_floor() -> void:
 	_expect("面より奥は、軸まで中身(3000 m)", dome.ground_altitude(10.0, 18100.0) == 3000.0)
 
 
-## 人工の山(方位で高さが違う)と、陸の端の高さ(角度で違う)を貼った半球。
+## 人工の山(方位で高さが違う)を貼った半球。
 func _check_shaped() -> void:
-	print("[山と陸の端を貼った半球]")
+	print("[山を貼った半球]")
 	var em = Mountain.new()
 	em.n_phi = 360
 	em.k = 0.3
@@ -107,15 +107,14 @@ func _check_shaped() -> void:
 			var rho: float = float(j) * em.d_step / em.k
 			h[i * em.n_d + j] = clampf(2500.0 * (1.0 - rho / 9000.0) * (1.0 + 0.15 * sin(deg_to_rad(float(i)) * 6.0) * clampf(rho / 2000.0, 0.0, 1.0)), 0.0, 2500.0)
 	em.set_heights(h)
-	var edge := func(angle: float) -> float: return 200.0 + 100.0 * sin(deg_to_rad(angle) * 3.0)
 	var dome = Dome.new()
-	dome.build(-1.0, edge, em)
+	dome.build(-1.0, em)
 	var k: float = Dome.mountain_scale(em)
 	_expect("縮尺は (陸の端 − 灰色の縁) / 麓の半径(約 0.54)", absf(k - 0.547) < 0.01, "%.3f" % k)
 	var worst := 0.0
-	for angle: float in [0.0, 30.0, 90.0, 200.0, 310.0]:
-		worst = maxf(worst, absf(dome.ground_altitude(angle, -15000.0) - edge.call(angle)))
-	_expect("陸の端では、陸の端の高さにつながる", worst < 0.1, "ずれ %.2f m" % worst)
+	for angle in 360:
+		worst = maxf(worst, absf(dome.ground_altitude(float(angle), -15000.0)))
+	_expect("陸の端では、どの角度でも床と同じ高さ(0 m)", worst < 0.1, "ずれ %.2f m" % worst)
 	# 灰色の中(軸から 500 m 以内)は、凹凸が無い
 	var gray_x: float = -15000.0 - 3000.0 * cos(asin(100.0 / 3000.0))
 	_expect("灰色の構造体の中は、球面のまま", absf(dome.ground_altitude(77.0, gray_x + 5.0) - Dome.smooth_altitude(gray_x + 5.0)) < 2.0, "%.1f / %.1f" % [dome.ground_altitude(77.0, gray_x + 5.0), Dome.smooth_altitude(gray_x + 5.0)])

@@ -25,13 +25,14 @@ const AIRPORT_HOLE_INSET := 1.0
 ## 地形 field のメッシュの節(軸方向・角度)を、build() と同じ規則で返す(歩行の地面の判定に、見える面と同じ節を使うため)。
 static func nodes_for(field, step: int) -> Array:
 	step = maxi(step, 1)
-	return [_nodes(field.axial_cells, field.length_m, step, _seam_cells(field)), _nodes(field.angle_cells, field.sector_degrees, step)]
+	return [_nodes(field.axial_cells, field.length_m, step, _seam_cells(field), _end_drop(field)), _nodes(field.angle_cells, field.sector_degrees, step)]
 
 
 ## 軸方向または角度のノード(頂点を置く位置)を作る。cells = セルの数、span = 全体の幅、step = 間引き。
 ## 返す: [セルの番号の配列, 位置(span の中での 0〜span)の配列]。両端は、縁ちょうど(位置 0 と span)。
 ## extra = 必ずノードを置くセルの番号(片のつなぎ目の両側など。高さが飛ぶ所を、衝突の表と同じ 1 セルの幅の崖にするため)。
-static func _nodes(cells: int, span: float, step: int, extra := PackedInt32Array()) -> Array:
+## end_cells = true なら、両端のセルの中心にも節を置く(端の 1 行を落とした陸で、衝突の表と同じ位置から立ち上げる)。
+static func _nodes(cells: int, span: float, step: int, extra := PackedInt32Array(), end_cells := false) -> Array:
 	var ids := PackedInt32Array()
 	var i := step / 2
 	while i < cells - 1:
@@ -47,17 +48,31 @@ static func _nodes(cells: int, span: float, step: int, extra := PackedInt32Array
 	var cell := span / float(cells)
 	idx.append(0)
 	pos.append(0.0)
+	if end_cells:
+		idx.append(0)
+		pos.append(0.5 * cell)
 	for k in ids:
 		idx.append(k)
 		pos.append((float(k) + 0.5) * cell)
+	if end_cells:
+		idx.append(cells - 1)
+		pos.append(span - 0.5 * cell)
 	idx.append(cells - 1)
 	pos.append(span)
 	return [idx, pos]
 
 
+## 端の 1 行を 0 にした陸か(道具の drop_ends が meta に書く)。
+static func _end_drop(field) -> bool:
+	return field.meta.get("end_drop", false) == true
+
+
 ## 片のつなぎ目(strip_pieces.py の帯: meta の pieces)の両側のセルの番号。片の数 n で、軸方向を n 等分した境(高さが飛ぶ所)。
 static func _seam_cells(field) -> PackedInt32Array:
 	var out := PackedInt32Array()
+	if _end_drop(field):                                    # 端の隣の行にも節を置き、衝突の表と同じ幅で落とす
+		out.append(1)
+		out.append(field.axial_cells - 2)
 	var segments = field.meta.get("segments", [])
 	if segments is Array and segments.size() > 1:        # 区間つきの帯(strip_segments.py): 区間の終わりの行が境(長さは不揃い)
 		for k in range(0, segments.size() - 1):
@@ -91,7 +106,7 @@ static func _height_color(h: float) -> Color:
 ## メッシュを作る。flat_color は、地形のない所の色を返す Callable(角度[度], 軸方向[m]) -> Color。
 static func build(field, step: int, flat_color: Callable) -> ArrayMesh:
 	step = maxi(step, 1)
-	var ax: Array = _nodes(field.axial_cells, field.length_m, step, _seam_cells(field))
+	var ax: Array = _nodes(field.axial_cells, field.length_m, step, _seam_cells(field), _end_drop(field))
 	var an: Array = _nodes(field.angle_cells, field.sector_degrees, step)
 	var ai: PackedInt32Array = ax[0]
 	var ap: PackedFloat32Array = ax[1]

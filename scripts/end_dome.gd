@@ -3,8 +3,8 @@ extends RefCounted
 ##
 ## JP: 円筒の端(x = ±15000)から先の半球(中心 (±15000, 0, 0)、半径 3000 m。一番奥は ±18000)。陸・河の長さは変えない。
 ## 面は「半球から内側への盛り上がり h」を、角度(列)× 奥からの球面上の距離 s(行)の表で持ち、**描画(`build_mesh`)と
-## 衝突・歩行(`ground_altitude`)で同じ表を使う**。h は次の和:
-##   - 陸の端の高さ E(角度)× w2(陸の端で 1、`EDGE_FADE` 奥で 0)。段差を作らずに、陸の地形から球面へつなぐ。
+## 衝突・歩行(`ground_altitude`)で同じ表を使う**。陸の端では、どこでも h = 0(床と同じ高さ)。陸の端に高さがあれば、
+## 段差になる(陸に貼る地形は自由に選べるので、許容する。2026-12-29 user 決定)。h は:
 ##   - 山の凹凸 k'·(標高 − 同じ ρ の全方位の平均)× w1(陸の端で 0、`RELIEF_FADE` 奥で 1)。平均の斜面は、球面が受け持つ。
 ## 山の水平距離 ρ は、球面に沿った距離に割り当てる: s = S_CAP + k'·ρ(山頂 = 高度 2500 m の灰色の縁、麓 = 陸の端)。
 ## 灰色(構造体。軸から 500 m 以内)は、凹凸の無い球面。
@@ -22,10 +22,9 @@ const COLS := 360
 ## 行の刻み(球面に沿った m)。山がある端は、細かくする。
 const ROW_STEP_MOUNTAIN := 50.0
 const ROW_STEP_PLAIN := 150.0
-## 陸の端の高さを 0 へ下げる帯・凹凸を 0 から増やす帯(球面に沿った m)。
-const EDGE_FADE := 1500.0
+## 陸の端から、凹凸を 0 から増やす帯(球面に沿った m)。
 const RELIEF_FADE := 500.0
-## 陸との境の縁(外側へ下ろす面)を、端の面からずらす距離(m)。地形のスカートと同じ面に重ねない。
+## 床との境の縁(外側へ下ろす面)を、端の面からずらす距離(m)。
 const SKIRT_OFFSET := 0.5
 const FOREST_COLOR := Color(0.17, 0.35, 0.19)
 const ROCK_COLOR := Color(0.44, 0.34, 0.25)
@@ -64,8 +63,8 @@ static func mountain_scale(mtn) -> float:
 	return (S_RIM - cap_s()) / float(mtn.foot_radius)
 
 
-## 面の表を作る。edge = 陸の端の高さ(m)を角度(度)から返す Callable(無効なら 0)。mtn = 貼る山(null なら凹凸なし)。
-func build(sign_x: float, edge := Callable(), mtn = null) -> void:
+## 面の表を作る。mtn = 貼る山(null なら凹凸なし)。
+func build(sign_x: float, mtn = null) -> void:
 	side_sign = sign_x
 	mountain = mtn
 	_build_row_s()
@@ -78,12 +77,11 @@ func build(sign_x: float, edge := Callable(), mtn = null) -> void:
 	var s0 := cap_s()
 	for i in COLS:
 		var angle := float(i) * 360.0 / float(COLS)
-		var e: float = edge.call(angle) if edge.is_valid() else 0.0
 		var lowest := INF
 		for j in _rows:
 			var s := float(row_s[j])
 			var tail := S_RIM - s
-			var h := e * clampf(1.0 - tail / EDGE_FADE, 0.0, 1.0)
+			var h := 0.0
 			if mtn != null and s > s0:
 				h += k * mtn.relief(angle, (s - s0) / k) * clampf(tail / RELIEF_FADE, 0.0, 1.0)
 			var beta := s / RADIUS
@@ -314,7 +312,7 @@ func build_mesh() -> ArrayMesh:
 	return mesh
 
 
-## 陸との境の縁: 端の列の点から、外側(床の少し下)まで下ろす。陸の端との高さの差・弦の差のすき間をふさぐ。
+## 床との境の縁: 端の列の点から、外側(床の少し下)まで下ろす。内壁の多角形との弦の差のすき間をふさぐ。
 func _skirt_arrays() -> Array:
 	var vertices := PackedVector3Array()
 	var normals := PackedVector3Array()

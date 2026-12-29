@@ -46,6 +46,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "plateau"))
 sys.path.insert(0, HERE)                                   # python -I(city.py が使う)でも、planner を読めるように
 import paths  # noqa: E402
+from strip_cut import drop_ends  # noqa: E402
 
 R = 3000.0                                  # コロニーの半径(m)
 FLAG_COVERED, FLAG_CUT, FLAG_LAKE, FLAG_RIVER = 1, 2, 4, 8
@@ -590,6 +591,8 @@ def cmd_make(arg, force=False):
         shutil.rmtree(tmp)
     shutil.copytree(base_dir, tmp)                           # 元の陸をそのまま複製してから、変えるものだけ書き換える
     try:
+        h = drop_ends(np.array(h, dtype=np.float32))
+        meta["end_drop"] = True
         h.astype("<f4").tofile(os.path.join(tmp, "height.f32"))
         fl.tofile(os.path.join(tmp, "flags.u8"))
         if len(allb) or os.path.exists(os.path.join(tmp, "buildings.f32")):       # 空でも書く(元の建物を全部外したとき、複製した元の表が残らないように)

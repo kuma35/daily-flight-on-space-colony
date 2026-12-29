@@ -28,7 +28,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bldg_to_strip as B  # noqa: E402
 from dem_to_grid import check_outside_git  # noqa: E402
-from strip_cut import FLAG_COVERED, FLAG_CUT, FLAG_LAKE, FLAG_RIVER, LENGTH, R, SECTOR_DEG  # noqa: E402
+from strip_cut import FLAG_COVERED, FLAG_CUT, FLAG_LAKE, FLAG_RIVER, LENGTH, R, SECTOR_DEG, drop_ends  # noqa: E402
 
 
 def main():
@@ -104,10 +104,12 @@ def main():
     tmp = out_dir + ".tmp"
     shutil.rmtree(tmp, ignore_errors=True)
     shutil.copytree(strip_dir, tmp)
+    drop_ends(height)
     np.save(os.path.join(tmp, "height.npy"), height)
     np.save(os.path.join(tmp, "flags.npy"), flags)
     height.astype("<f4").tofile(os.path.join(tmp, "height.f32"))
     flags.astype(np.uint8).tofile(os.path.join(tmp, "flags.u8"))
+    meta["end_drop"] = True
     meta["terrain_pads"] = list(meta.get("terrain_pads", [])) + done              # 整形済みの帯に、さらにかけても、前の記録を消さない
     for stale in ("preview.png",):                                                  # 整形前の確認用の画像は、古くなるので消す
         if os.path.exists(os.path.join(tmp, stale)):

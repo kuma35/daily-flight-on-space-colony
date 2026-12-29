@@ -274,6 +274,8 @@ def classify(fp_xy, height, base_z, strip, opts, frame=None):
     ia2 = np.clip(((inner[:, 0] + a_off + half_a) / (LENGTH / na)).astype(int), 0, na - 1)
     it2 = np.clip(((th_in + SECTOR_DEG / 2) / (SECTOR_DEG / nt)).astype(int), 0, nt - 1)
     ia_all, it_all = np.concatenate([ia, ia2]), np.concatenate([it, it2])
+    if strip.get("strip_meta", {}).get("end_drop") and (ia_all.min() == 0 or ia_all.max() == na - 1):
+        return "outside", None                            # 端の 1 行は床へ落とす行(strip_cut.drop_ends)。そこにかかる建物は置かない
     fl = strip["flags"][ia_all, it_all]
     if not (fl & FLAG_COVERED).all():
         return "nocover", None

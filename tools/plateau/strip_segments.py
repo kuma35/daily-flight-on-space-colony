@@ -36,7 +36,7 @@ from scipy import ndimage
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from dem_to_grid import LICENSE_NOTE, _tool_version, check_outside_git  # noqa: E402
 import public_meta  # noqa: E402
-from strip_cut import (FLAG_COVERED, FLAG_CUT, FLAG_LAKE, FLAG_RIVER, LENGTH, MIN_ISLAND_CELLS, R, SECTOR_DEG, cut_strip,  # noqa: E402
+from strip_cut import (drop_ends, FLAG_COVERED, FLAG_CUT, FLAG_LAKE, FLAG_RIVER, LENGTH, MIN_ISLAND_CELLS, R, SECTOR_DEG, cut_strip,  # noqa: E402
                        drop_small_islands, preview_image)
 
 MAX_SEGMENTS = 3
@@ -314,6 +314,7 @@ def main():
     na = height.shape[0]
     cut = (flags & FLAG_CUT) > 0
     seg_rows = segment_rows(segs, cell_out)
+    drop_ends(height)
     stats = {
         "covered_fraction": float(covered.mean()),
         "cut_fraction_of_covered": float(cut.sum() / max(covered.sum(), 1)),
@@ -335,7 +336,7 @@ def main():
     preview_image(height, flags).save(os.path.join(tmp, "preview.png"))
     meta = {
         "radius_m": R, "length_m": LENGTH, "sector": sector, "sector_degrees": SECTOR_DEG,
-        "axial_cells": na, "angle_cells": nt, "cell_m": cell_out,
+        "end_drop": True, "axial_cells": na, "angle_cells": nt, "cell_m": cell_out,
         "axial_range_m": [-LENGTH / 2, LENGTH / 2], "angle_range_deg": [-SECTOR_DEG / 2, SECTOR_DEG / 2],
         "axes": "height.npy / flags.npy は (軸方向, 角度)。軸方向 0 = -15 km(コロニーの x)、角度 0 = -30°(セクタの中心から。スピンワードが正)。"
                 "高さ = 床からの高さ(内壁から中心軸へ向かう向きが正)",
